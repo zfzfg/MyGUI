@@ -137,13 +137,51 @@ public final class EditorState {
     public void select(String id, boolean additive) {
         if (!additive) selection.clear();
         if (id == null) return;
-        if (additive && selection.contains(id)) selection.remove(id);
-        else selection.add(id);
+        List<String> members = groupMembers(id);
+        if (additive && selection.contains(id)) {
+            members.forEach(selection::remove);
+            return;
+        }
+        // The clicked element goes last, so it becomes the primary one
+        members.forEach(selection::remove);
+        selection.addAll(members);
     }
 
     public void selectAll() {
         selection.clear();
         for (Element e : gui.elements) if (isPickable(e.id)) selection.add(e.id);
+    }
+
+    private List<String> groupMembers(String id) {
+        List<String> out = new ArrayList<>();
+        String group = gui.find(id).map(e -> e.group).orElse(null);
+        if (group != null) {
+            for (Element e : gui.elements)
+                if (group.equals(e.group) && !e.id.equals(id) && isPickable(e.id)) out.add(e.id);
+        }
+        out.add(id);
+        return out;
+    }
+
+    /** Joins the selection into one new group. */
+    public void groupSelected() {
+        List<Element> sel = selected();
+        if (sel.size() < 2) return;
+        String group = uniqueGroup();
+        for (Element e : sel) e.group = group;
+        revalidate();
+    }
+
+    public void ungroupSelected() {
+        for (Element e : selected()) e.group = null;
+        revalidate();
+    }
+
+    private String uniqueGroup() {
+        for (int n = 1; ; n++) {
+            String group = "group_" + n;
+            if (gui.elements.stream().noneMatch(e -> group.equals(e.group))) return group;
+        }
     }
 
     /** Moves the selection to the next or previous element, skipping locked and hidden ones. */
@@ -208,6 +246,7 @@ public final class EditorState {
             e.value = 50.0;
         }
         if (type == ElementType.TOGGLE) e.checked = false;
+        if (type == ElementType.ITEM) e.item = "minecraft:diamond";
         clamp(e.rect);
         gui.elements.add(e);
         selection.clear();
@@ -238,10 +277,13 @@ public final class EditorState {
     public void paste() {
         if (clipboard.isEmpty()) return;
         selection.clear();
+        // A pasted group is a new group, or the copy would select together with its original
+        Map<String, String> groups = new HashMap<>();
         for (Element src : clipboard) {
             if (!canAdd()) break;
             Element e = GuiCodec.GSON.fromJson(GuiCodec.GSON.toJsonTree(src), Element.class);
             e.id = uniqueId(baseOf(src.id));
+            if (src.group != null) e.group = groups.computeIfAbsent(src.group, g -> uniqueGroup());
             e.rect.x += PASTE_OFFSET;
             e.rect.y += PASTE_OFFSET;
             clamp(e.rect);

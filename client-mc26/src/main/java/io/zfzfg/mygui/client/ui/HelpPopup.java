@@ -7,7 +7,7 @@ import java.util.List;
 /** Keyboard shortcuts of the editor. Closes on Esc or a click outside. */
 public final class HelpPopup implements Popup {
     private static final List<String> ROWS = List.of("palette", "save", "undo", "copy", "style", "duplicate", "delete", "move",
-            "cycle", "group", "zoom", "pan", "aspect", "free", "grid", "preview");
+            "cycle", "group", "bundle", "zoom", "pan", "aspect", "free", "grid", "preview");
     private static final int ROW = 12;
 
     private final int x, y, w, h;

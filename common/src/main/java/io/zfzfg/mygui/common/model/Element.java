@@ -21,6 +21,14 @@ public class Element {
     public String placeholder;
     /** Set by the server on the player view when {@link Action#whenDenied} is {@code disabled}. Not authored. */
     public Boolean disabled;
+    /** item: id such as {@code minecraft:diamond}. Never carries item data. */
+    public String item;
+    /** Shown while hovering. */
+    public String tooltip;
+    /** Vanilla sound ids, played on the player's client only. */
+    public String hoverSound, clickSound;
+    /** Elements with the same value select together in the editor. Players never receive it. */
+    public String group;
 
     public Element() {}
 

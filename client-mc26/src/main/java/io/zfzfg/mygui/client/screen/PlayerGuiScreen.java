@@ -8,6 +8,7 @@ import io.zfzfg.mygui.client.core.StyleResolver;
 import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.client.net.ClientSession;
 import io.zfzfg.mygui.client.render.GuiPainter;
+import io.zfzfg.mygui.client.render.Sounds;
 import io.zfzfg.mygui.client.ui.ColorPopup;
 import io.zfzfg.mygui.client.ui.ConfirmDialog;
 import io.zfzfg.mygui.client.ui.Popup;
@@ -89,7 +90,9 @@ public final class PlayerGuiScreen extends Screen {
         ui.begin(g, mouseX, mouseY);
         double gx = (mouseX - ox) / scale, gy = (mouseY - oy) / scale;
         Element hov = popup == null ? interactiveAt(gx, gy) : null;
-        state.hovered = hov == null ? null : hov.id;
+        String hovered = hov == null ? null : hov.id;
+        if (hovered != null && !hovered.equals(state.hovered) && !Boolean.TRUE.equals(hov.disabled)) Sounds.play(hov.hoverSound);
+        state.hovered = hovered;
 
         var pose = g.pose();
         pose.pushMatrix();
@@ -98,11 +101,13 @@ public final class PlayerGuiScreen extends Screen {
         GuiPainter.paint(g, gui, overrides, state);
         pose.popMatrix();
 
+        Element tip = popup == null ? tooltipAt(gx, gy) : null;
+        if (tip != null) ui.tooltip(Component.literal(tip.tooltip));
         if (versionPreview) {
             ui.text(Tr.c("mygui.preview.version", previewVersion), 6, 6, Theme.WARNING);
         } else if (previewParent != null) {
             ui.text(Tr.c("mygui.preview.banner"), 6, 6, Theme.WARNING);
-        } else if (mayCustomize && hov != null && hov.playerEditable != null && !hov.playerEditable.isEmpty()) {
+        } else if (tip == null && mayCustomize && hov != null && hov.playerEditable != null && !hov.playerEditable.isEmpty()) {
             ui.tooltip(Tr.c("mygui.player.customize_hint"));
         }
         if (popup != null) {
@@ -111,6 +116,14 @@ public final class PlayerGuiScreen extends Screen {
         }
         ui.end();
         Toasts.render(g);
+    }
+
+    private Element tooltipAt(double x, double y) {
+        for (int i = gui.elements.size() - 1; i >= 0; i--) {
+            Element e = gui.elements.get(i);
+            if (e.tooltip != null && !e.tooltip.isBlank() && e.rect.contains(x, y)) return e;
+        }
+        return null;
     }
 
     private Element interactiveAt(double x, double y) {
@@ -180,8 +193,10 @@ public final class PlayerGuiScreen extends Screen {
     }
 
     private void click(Element e) {
-        if (e.action == null || versionPreview || Boolean.TRUE.equals(e.disabled)) return;
-        minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+        if (versionPreview || Boolean.TRUE.equals(e.disabled)) return;
+        if (e.clickSound != null) Sounds.play(e.clickSound);
+        else if (e.action != null) minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+        if (e.action == null) return;
         if (previewParent != null) {
             String detail = e.action.command != null ? e.action.command : (e.action.ref == null ? "" : e.action.ref);
             Toasts.info(Tr.c("mygui.preview.action", Tr.c("mygui.action." + e.action.type.name().toLowerCase(java.util.Locale.ROOT)), detail));

@@ -9,7 +9,14 @@ public final class Ids {
     private static final Pattern ID = Pattern.compile("[a-z0-9_-]{1,32}");
     private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
 
+    private static final Pattern RESOURCE = Pattern.compile("([a-z0-9_.-]{1,32}:)?[a-z0-9_./-]{1,96}");
+
     private Ids() {}
+
+    /** A namespaced game id such as {@code minecraft:diamond}, used for items and sounds. */
+    public static boolean isResource(String id) {
+        return id != null && !id.contains("..") && RESOURCE.matcher(id).matches();
+    }
 
     public static boolean isValid(String id) {
         return id != null && ID.matcher(id).matches();

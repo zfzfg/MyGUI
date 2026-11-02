@@ -2,7 +2,7 @@ package io.zfzfg.mygui.common.protocol;
 
 /** Kanal, Version und Nachrichtentypen. Siehe docs/ARCHITEKTUR.md, Abschnitt Protokoll. */
 public final class Protocol {
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
     public static final String NAMESPACE = "mygui";
     public static final String CHANNEL = NAMESPACE + ":main";
 

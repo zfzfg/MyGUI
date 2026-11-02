@@ -351,4 +351,33 @@ class ClientCoreTest {
         assertEquals(0xFF000005, s.recentColors.getFirst());
         assertEquals(s.recentColors, EditorSettings.parse(s.toJson().toString()).recentColors);
     }
+
+    @Test
+    void groupSelectsTogetherAndPasteMakesANewGroup() {
+        EditorState s = threeInARow();
+        s.select("a", false);
+        s.select("b", true);
+        s.groupSelected();
+        s.select(null, false);
+        s.select("a", false);
+        assertEquals(2, s.selection().size());
+        assertEquals("a", s.primary().id);
+        s.copy();
+        s.paste();
+        String original = s.gui().find("a").orElseThrow().group;
+        assertEquals(2, s.selection().size());
+        for (Element e : s.selected()) assertNotEquals(original, e.group);
+    }
+
+    @Test
+    void imageFitKeepsProportions() {
+        ImageFit contain = ImageFit.of("contain", 100, 50, 0, 0, 40, 40);
+        assertEquals(40, contain.w());
+        assertEquals(20, contain.h());
+        assertEquals(10, contain.y());
+        ImageFit cover = ImageFit.of("cover", 100, 50, 0, 0, 40, 40);
+        assertEquals(40, cover.h());
+        assertEquals(0.25f, cover.u0(), 0.001f);
+        assertEquals(1f, ImageFit.of(null, 100, 50, 0, 0, 40, 40).u1());
+    }
 }

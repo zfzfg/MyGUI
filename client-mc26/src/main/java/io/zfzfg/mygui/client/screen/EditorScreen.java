@@ -14,6 +14,7 @@ import io.zfzfg.mygui.client.core.EditorSettings;
 import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.client.net.ClientSession;
 import io.zfzfg.mygui.client.render.GuiPainter;
+import io.zfzfg.mygui.client.render.Sounds;
 import io.zfzfg.mygui.client.ui.ColorPopup;
 import io.zfzfg.mygui.client.ui.CommandPalette;
 import io.zfzfg.mygui.client.ui.HelpPopup;
@@ -45,7 +46,9 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -846,6 +849,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             case TOGGLE -> "☑";
             case SLIDER -> "⊷";
             case TEXT_INPUT -> "⌨";
+            case ITEM -> "◆";
         };
     }
 
@@ -1070,6 +1074,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             if (gui.background == null) gui.background = new GuiDefinition.Background();
             GuiDefinition.Background bg = gui.background;
             in.color("bg.color", Tr.c("mygui.prop.color"), bg.color, 0, v -> bg.color = v);
+            in.color("bg.color2", Tr.c("mygui.prop.color2"), bg.color2, 0, v -> bg.color2 = v);
             in.color("bg.border", Tr.c("mygui.prop.border"), bg.border, 0, v -> bg.border = v);
             in.texture(Tr.c("mygui.prop.background_image"), bg.texture, h -> bg.texture = h);
         }
@@ -1144,10 +1149,18 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             if (t != ElementType.IMAGE) in.color("el.color", Tr.c("mygui.prop.color"), s.color, StyleResolver.defaultColor(t), v -> s.color = v);
             if (t == ElementType.BUTTON || t == ElementType.TOGGLE || t == ElementType.SLIDER)
                 in.color("el.hoverColor", Tr.c("mygui.prop.hoverColor"), s.hoverColor, StyleResolver.hoverColor(e, null), v -> s.hoverColor = v);
+            if (t == ElementType.PANEL || t == ElementType.BUTTON) in.color("el.color2", Tr.c("mygui.prop.color2"), s.color2, 0, v -> s.color2 = v);
             if (t.hasText()) in.color("el.textColor", Tr.c("mygui.prop.textColor"), s.textColor, 0xFFFFFFFF, v -> s.textColor = v);
             in.color("el.border", Tr.c("mygui.prop.border"), s.border, StyleResolver.defaultBorder(t), v -> s.border = v);
             if (t == ElementType.IMAGE || t == ElementType.BUTTON)
                 in.texture(Tr.c(t == ElementType.IMAGE ? "mygui.prop.image" : "mygui.prop.icon"), s.icon, h -> s.icon = h);
+            if (t == ElementType.IMAGE) {
+                in.label(Tr.c("mygui.prop.fit"));
+                in.buttons(List.of(Tr.c("mygui.prop.fit.stretch"), Tr.c("mygui.prop.fit.contain"), Tr.c("mygui.prop.fit.cover")),
+                        List.of(() -> setStyle(st -> st.fit = null), () -> setStyle(st -> st.fit = "contain"), () -> setStyle(st -> st.fit = "cover")),
+                        s.fit == null ? 0 : s.fit.equals("contain") ? 1 : 2);
+            }
+            if (t == ElementType.ITEM) in.picker(Tr.c("mygui.prop.item"), e.item, () -> registryEntries(BuiltInRegistries.ITEM.keySet(), id -> mutate(() -> e.item = id)), null);
         }
 
         if (t == ElementType.SLIDER || t == ElementType.TOGGLE) {
@@ -1172,6 +1185,18 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             }
         }
 
+        in.group("extra", Tr.c("mygui.inspector.group.extra"));
+        if (in.open("extra")) {
+            in.text("el.tooltip", Tr.c("mygui.prop.tooltip"), e.tooltip, Limits.MAX_TEXT_LENGTH, v -> {
+                e.tooltip = v.isBlank() ? null : v;
+                return true;
+            }, null);
+            if (t.isClickable() || t == ElementType.SLIDER) {
+                in.picker(Tr.c("mygui.prop.hover_sound"), e.hoverSound, () -> soundEntries(id -> mutate(() -> e.hoverSound = id)), () -> mutate(() -> e.hoverSound = null));
+                in.picker(Tr.c("mygui.prop.click_sound"), e.clickSound, () -> soundEntries(id -> mutate(() -> e.clickSound = id)), () -> mutate(() -> e.clickSound = null));
+            }
+        }
+
         if (t.isClickable()) {
             in.group("action", Tr.c("mygui.inspector.group.action"));
             if (in.open("action")) actionInspector(in, e);
@@ -1193,6 +1218,19 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         }
         in.gap();
         in.actionRow();
+    }
+
+    private static List<CommandPalette.Entry> registryEntries(Set<Identifier> keys, Consumer<String> pick) {
+        List<CommandPalette.Entry> list = new ArrayList<>();
+        keys.stream().map(Identifier::toString).sorted().forEach(id -> list.add(new CommandPalette.Entry(Component.literal(id), () -> pick.accept(id))));
+        return list;
+    }
+
+    private static List<CommandPalette.Entry> soundEntries(Consumer<String> pick) {
+        return registryEntries(BuiltInRegistries.SOUND_EVENT.keySet(), id -> {
+            pick.accept(id);
+            Sounds.play(id);
+        });
     }
 
     private void actionInspector(Insp in, Element e) {
@@ -1647,6 +1685,18 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             y += 18;
         }
 
+        /** Search over game ids. {@code clear} may be null when a value is required. */
+        void picker(Component label, String value, java.util.function.Supplier<List<CommandPalette.Entry>> entries, Runnable clear) {
+            label(label);
+            if (!build && visible(16)) {
+                int bw = clear == null ? w : w - 20;
+                ui.button(x, y, bw, 14, value == null ? Tr.c("mygui.inspector.choose") : Component.literal(value), Ui.Kind.NORMAL, true, null,
+                        () -> popup = new CommandPalette(width, height, entries.get(), () -> popup = null));
+                if (clear != null) ui.button(x + bw + 4, y, 16, 14, Component.literal("✕"), Ui.Kind.GHOST, value != null, null, clear);
+            }
+            y += 18;
+        }
+
         void check(Component label, boolean value, Runnable toggle) {
             if (!build && visible(11)) ui.checkbox(x, y, w, label, value, toggle);
             y += 13;
@@ -2049,6 +2099,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         cmd(list, "mygui.editor.to_back", () -> reorderToEdge(false));
         cmd(list, "mygui.editor.style.copy", doc::copyStyle);
         cmd(list, "mygui.editor.style.paste", () -> mutate(doc::pasteStyle));
+        cmd(list, "mygui.editor.group", () -> mutate(doc::groupSelected));
+        cmd(list, "mygui.editor.ungroup", () -> mutate(doc::ungroupSelected));
         cmd(list, "mygui.editor.duplicate", this::duplicateSelected);
         cmd(list, "mygui.editor.delete", this::deleteSelected);
         cmd(list, "mygui.editor.zoom_fit", this::fitZoom);
@@ -2173,6 +2225,14 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         }
         if (event.key() == InputConstants.KEY_SPACE) {
             spaceHeld = true;
+            return true;
+        }
+        if (ctrl && k == 'g') {
+            boolean ungroup = event.hasShiftDown();
+            mutate(() -> {
+                if (ungroup) doc.ungroupSelected();
+                else doc.groupSelected();
+            });
             return true;
         }
         if (ctrl && k == 'k') {

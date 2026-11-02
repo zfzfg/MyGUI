@@ -1,6 +1,7 @@
 package io.zfzfg.mygui.client.render;
 
 import com.google.gson.JsonObject;
+import io.zfzfg.mygui.client.core.ImageFit;
 import io.zfzfg.mygui.client.core.StyleResolver;
 import io.zfzfg.mygui.client.ui.Tr;
 import io.zfzfg.mygui.common.Colors;
@@ -11,6 +12,8 @@ import io.zfzfg.mygui.common.model.Rect;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
@@ -47,7 +50,11 @@ public final class GuiPainter {
         int w = gui.size.w, h = gui.size.h;
         GuiDefinition.Background bg = gui.background;
         if (bg != null) {
-            if (bg.color != null) g.fill(0, 0, w, h, Colors.parse(bg.color, 0));
+            if (bg.color != null) {
+                int top = Colors.parse(bg.color, 0);
+                if (Colors.isValid(bg.color2)) g.fillGradient(0, 0, w, h, top, Colors.parse(bg.color2, top));
+                else g.fill(0, 0, w, h, top);
+            }
             Identifier tex = bg.texture == null ? null : TextureLoader.get(bg.texture);
             if (tex != null) g.blit(tex, 0, 0, w, h, 0, 1, 0, 1);
             if (bg.border != null && (Colors.parse(bg.border, 0) >>> 24) != 0) g.outline(0, 0, w, h, Colors.parse(bg.border, 0));
@@ -71,9 +78,24 @@ public final class GuiPainter {
         String text = e.text == null ? "" : e.text;
 
         switch (e.type) {
-            case PANEL -> box(g, r, color, border);
-            case BUTTON -> {
+            case PANEL -> gradientBox(g, e, r, color, border, false);
+            case ITEM -> {
                 box(g, r, color, border);
+                ItemStack stack = stack(e);
+                if (stack.isEmpty()) {
+                    placeholder(g, r);
+                } else {
+                    float s = Math.min(r.w, r.h) / 16f;
+                    var pose = g.pose();
+                    pose.pushMatrix();
+                    pose.translate(r.x + (r.w - 16 * s) / 2, r.y + (r.h - 16 * s) / 2);
+                    pose.scale(s, s);
+                    g.item(stack, 0, 0);
+                    pose.popMatrix();
+                }
+            }
+            case BUTTON -> {
+                gradientBox(g, e, r, color, border, hovered);
                 int textLeft = r.x + 4;
                 Identifier icon = icon(e);
                 if (icon != null) {
@@ -89,7 +111,12 @@ public final class GuiPainter {
             }
             case IMAGE -> {
                 Identifier tex = icon(e);
-                if (tex != null) g.blit(tex, r.x, r.y, r.right(), r.bottom(), 0, 1, 0, 1);
+                if (tex != null) {
+                    int[] size = TextureLoader.size(e.style.icon);
+                    ImageFit fit = size == null ? ImageFit.of(null, 0, 0, r.x, r.y, r.w, r.h)
+                            : ImageFit.of(e.style.fit, size[0], size[1], r.x, r.y, r.w, r.h);
+                    g.blit(tex, fit.x(), fit.y(), fit.x() + fit.w(), fit.y() + fit.h(), fit.u0(), fit.u1(), fit.v0(), fit.v1());
+                }
                 else placeholder(g, r);
                 if ((border >>> 24) != 0) g.outline(r.x, r.y, r.w, r.h, border);
             }
@@ -131,6 +158,21 @@ public final class GuiPainter {
 
     private static Identifier icon(Element e) {
         return e.style == null || e.style.icon == null ? null : TextureLoader.get(e.style.icon);
+    }
+
+    private static ItemStack stack(Element e) {
+        Identifier key = e.item == null ? null : Identifier.tryParse(e.item);
+        return key == null ? ItemStack.EMPTY : BuiltInRegistries.ITEM.getOptional(key).map(ItemStack::new).orElse(ItemStack.EMPTY);
+    }
+
+    private static void gradientBox(GuiGraphicsExtractor g, Element e, Rect r, int color, int border, boolean hovered) {
+        String bottom = e.style == null ? null : e.style.color2;
+        if (hovered || !Colors.isValid(bottom)) {
+            box(g, r, color, border);
+            return;
+        }
+        g.fillGradient(r.x, r.y, r.right(), r.bottom(), color, Colors.parse(bottom, color));
+        if ((border >>> 24) != 0) g.outline(r.x, r.y, r.w, r.h, border);
     }
 
     private static void box(GuiGraphicsExtractor g, Rect r, int color, int border) {

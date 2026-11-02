@@ -28,6 +28,7 @@ import java.util.Set;
  */
 public final class TextureLoader {
     private static final Map<String, Identifier> LOADED = new HashMap<>();
+    private static final Map<String, int[]> SIZES = new HashMap<>();
     private static final Set<String> REQUESTED = new LinkedHashSet<>();
     private static final Set<String> PENDING = new LinkedHashSet<>();
     private static final ChunkAssembler ASSEMBLER = new ChunkAssembler(64, Limits.MAX_TEXTURE_BYTES);
@@ -50,6 +51,11 @@ public final class TextureLoader {
         if (local.isPresent() && register(hash, local.get())) return LOADED.get(hash);
         PENDING.add(hash);
         return null;
+    }
+
+    /** @return width and height of a loaded texture, or {@code null} */
+    public static int[] size(String hash) {
+        return SIZES.get(hash);
     }
 
     /** Einmal pro Client-Tick: gesammelte Anfragen verschicken. */
@@ -98,6 +104,7 @@ public final class TextureLoader {
     private static boolean register(String hash, byte[] png) {
         try {
             NativeImage img = NativeImage.read(png);
+            SIZES.put(hash, new int[]{img.getWidth(), img.getHeight()});
             Identifier id = Identifier.fromNamespaceAndPath(Protocol.NAMESPACE, "tex/" + hash);
             Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(() -> "mygui " + hash, img));
             LOADED.put(hash, id);

@@ -56,7 +56,7 @@ public final class StyleResolver {
             case BUTTON -> 0xFF28523D;
             case TOGGLE, SLIDER -> 0xFF273446;
             case TEXT_INPUT -> 0xFF101720;
-            case LABEL, IMAGE -> 0x00000000;
+            case LABEL, IMAGE, ITEM -> 0x00000000;
         };
     }
 
@@ -64,7 +64,7 @@ public final class StyleResolver {
         return switch (type) {
             case BUTTON -> 0xFF437858;
             case PANEL, TOGGLE, SLIDER, TEXT_INPUT -> 0xFF334254;
-            case LABEL, IMAGE -> 0x00000000;
+            case LABEL, IMAGE, ITEM -> 0x00000000;
         };
     }
 

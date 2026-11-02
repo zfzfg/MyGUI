@@ -26,6 +26,7 @@ public final class PlayerView {
         List<Element> kept = new ArrayList<>();
         for (Element element : copy.elements) {
             if (element == null) continue;
+            element.group = null;
             boolean blocked = denied != null && denied.test(element);
             String mode = element.action == null ? null : element.action.whenDenied;
             if (blocked && "hidden".equals(mode)) continue;

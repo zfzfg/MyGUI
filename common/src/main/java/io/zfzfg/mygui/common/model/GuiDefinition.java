@@ -6,7 +6,7 @@ import java.util.Optional;
 
 /** Eine vollständige GUI. Reihenfolge in {@link #elements}: erstes Element liegt ganz hinten. */
 public class GuiDefinition {
-    public static final int SCHEMA = 2;
+    public static final int SCHEMA = 3;
 
     public int schema = SCHEMA;
     public String id;
@@ -34,6 +34,8 @@ public class GuiDefinition {
 
     public static class Background {
         public String color = "#F01A222D";
+        /** Optional bottom colour of a vertical gradient. */
+        public String color2;
         public String border = "#FF334254";
         /** optional: SHA-256 einer Textur, gestreckt auf die GUI-Größe */
         public String texture;

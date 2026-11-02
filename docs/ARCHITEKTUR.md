@@ -53,7 +53,7 @@ Ein Kanal: `mygui:main`. Jedes Paket ist ein Umschlag:
 | 1… | UTF-8-JSON (ggf. gzip-komprimiert) |
 
 ```json
-{ "p": 2, "t": "gui.open", "id": "a1b2", "body": { … } }
+{ "p": 3, "t": "gui.open", "id": "a1b2", "body": { … } }
 ```
 
 `p` = Protokollversion, `t` = Nachrichtentyp, `id` = Anfrage-ID für Antworten.
@@ -144,11 +144,11 @@ MyGUI/
 
 ## 3. Datenmodell
 
-### GUI-Definition (Schema 2)
+### GUI-Definition (Schema 3)
 
 ```json
 {
-  "schema": 1,
+  "schema": 3,
   "id": "shop",
   "title": "Shop",
   "size": { "w": 220, "h": 140 },
@@ -174,11 +174,12 @@ MyGUI/
 }
 ```
 
-- **Elementtypen:** `panel`, `label`, `button`, `image`, `toggle`, `slider`, `text_input`.
+- **Elementtypen:** `panel`, `label`, `button`, `image`, `toggle`, `slider`, `text_input`, `item`.
+- **Schema 3 ergänzt optional:** `style.color2` und `background.color2` (vertikaler Verlauf), `style.fit` (`stretch`, `contain`, `cover`), `item` (Item-ID ohne Daten), `tooltip`, `hoverSound` und `clickSound` (Vanilla-Ton-IDs, nur beim Client), `group` (nur Editor, `PlayerView` entfernt es).
 - **Farben** werden als `#AARRGGBB` gespeichert.
 - **Koordinaten** sind GUI-Pixel relativ zur linken oberen Ecke der GUI. Die GUI wird auf dem Bildschirm zentriert.
 - **Aktionen:** `open_gui` (ref = GUI-ID), `close`, `run_player`/`run_console`. Bei `run_*` steht entweder `command` (Freitext) oder `ref` (Vorlage). Dazu optional `permission`, `closeAfter`, `cooldown`, `confirm`, `feedback`, `whenDenied`.
-- **Versionierung:** `schema` wird beim Laden geprüft. Ältere Schemata laufen durch `SchemaMigrator`, neuere werden abgelehnt. Schema 1 bleibt gültig: der Schritt auf 2 setzt nur die Nummer.
+- **Versionierung:** `schema` wird beim Laden geprüft. Ältere Schemata laufen durch `SchemaMigrator`, neuere werden abgelehnt. Ältere Schemata bleiben gültig: die Schritte setzen nur die Nummer.
 - **Spieler sehen keine Befehle.** `gui.open` geht durch `PlayerView` und enthält bei `run_*` nur `type` und `confirm`.
 
 ### Befehls-Vorlagen (`plugins/MyGUI/actions.yml`)

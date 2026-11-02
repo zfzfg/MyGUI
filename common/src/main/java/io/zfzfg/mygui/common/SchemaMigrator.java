@@ -12,6 +12,8 @@ final class SchemaMigrator {
         if (from < 1) obj.addProperty("schema", 1);
         // Schema 2 adds optional action fields. Old buttons keep their template ref.
         if (from < 2) obj.addProperty("schema", 2);
+        // Schema 3 adds optional look fields and the item element. Old GUIs look the same.
+        if (from < 3) obj.addProperty("schema", 3);
         return obj;
     }
 }

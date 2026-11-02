@@ -7,6 +7,7 @@ import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.model.Action;
 import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.Element;
+import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.model.Style;
 
@@ -22,6 +23,7 @@ import java.util.function.Predicate;
  */
 public final class GuiValidator {
     private static final Set<String> ALIGNS = Set.of("left", "center", "right");
+    private static final Set<String> FITS = Set.of("stretch", "contain", "cover");
 
     private GuiValidator() {}
 
@@ -43,6 +45,7 @@ public final class GuiValidator {
         if (gui.background != null) {
             color(out, null, gui.background.color);
             color(out, null, gui.background.border);
+            color(out, null, gui.background.color2);
             texture(out, null, gui.background.texture);
         }
         if (gui.elements == null) return out;
@@ -76,10 +79,18 @@ public final class GuiValidator {
                 color(out, id, s.textColor);
                 color(out, id, s.hoverTextColor);
                 color(out, id, s.border);
+                color(out, id, s.color2);
+                if (s.fit != null && !FITS.contains(s.fit)) out.add(new ValidationIssue(id, "mygui.validation.fit"));
                 texture(out, id, s.icon);
                 if (s.scale != null && s.scale != 1 && s.scale != 2) out.add(new ValidationIssue(id, "mygui.validation.scale"));
                 if (s.align != null && !ALIGNS.contains(s.align)) out.add(new ValidationIssue(id, "mygui.validation.align"));
             }
+            if (e.tooltip != null && e.tooltip.length() > Limits.MAX_TEXT_LENGTH)
+                out.add(new ValidationIssue(id, "mygui.validation.text_length", Limits.MAX_TEXT_LENGTH));
+            if (e.type == ElementType.ITEM ? !Ids.isResource(e.item) : e.item != null) out.add(new ValidationIssue(id, "mygui.validation.item"));
+            if ((e.hoverSound != null && !Ids.isResource(e.hoverSound)) || (e.clickSound != null && !Ids.isResource(e.clickSound)))
+                out.add(new ValidationIssue(id, "mygui.validation.sound"));
+            if (e.group != null && !Ids.isValid(e.group)) out.add(new ValidationIssue(id, "mygui.validation.group"));
             if (e.min != null && e.max != null && e.min >= e.max) out.add(new ValidationIssue(id, "mygui.validation.slider_range"));
             if (e.playerEditable != null) {
                 for (String p : e.playerEditable)

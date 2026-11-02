@@ -21,6 +21,10 @@ public class Style {
     public Boolean shadow;
     /** SHA-256 einer Textur; bei image das Bild, sonst ein Icon links */
     public String icon;
+    /** Optional bottom colour of a vertical gradient. Panels and buttons only; hovering shows the plain hover colour. */
+    public String color2;
+    /** image: {@code null} or stretch, contain, cover */
+    public String fit;
 
     public String get(String path) {
         return switch (path) {

@@ -9,7 +9,8 @@ public enum ElementType {
     @SerializedName("image") IMAGE(32, 32),
     @SerializedName("toggle") TOGGLE(60, 12),
     @SerializedName("slider") SLIDER(80, 12),
-    @SerializedName("text_input") TEXT_INPUT(80, 16);
+    @SerializedName("text_input") TEXT_INPUT(80, 16),
+    @SerializedName("item") ITEM(16, 16);
 
     /** Startgröße, wenn das Element aus der Palette gezogen wird. */
     public final int defaultWidth, defaultHeight;
@@ -24,10 +25,10 @@ public enum ElementType {
     }
 
     public boolean hasText() {
-        return this != IMAGE && this != PANEL && this != SLIDER;
+        return this != IMAGE && this != PANEL && this != SLIDER && this != ITEM;
     }
 
     public boolean isClickable() {
-        return this == BUTTON || this == IMAGE || this == TOGGLE;
+        return this == BUTTON || this == IMAGE || this == TOGGLE || this == ITEM;
     }
 }

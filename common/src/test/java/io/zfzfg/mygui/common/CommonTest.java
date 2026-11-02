@@ -220,4 +220,18 @@ class CommonTest {
         now.addAndGet(Limits.UPLOAD_TIMEOUT_MS + 1);
         assertEquals(0, asm.openUploads());
     }
+
+    @Test
+    void itemAndSoundIdsAreChecked() {
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = "g";
+        io.zfzfg.mygui.common.model.Element item = new io.zfzfg.mygui.common.model.Element("i", io.zfzfg.mygui.common.model.ElementType.ITEM,
+                new io.zfzfg.mygui.common.model.Rect(0, 0, 16, 16));
+        gui.elements.add(item);
+        assertFalse(io.zfzfg.mygui.common.validation.GuiValidator.isValid(gui));
+        item.item = "minecraft:diamond";
+        assertTrue(io.zfzfg.mygui.common.validation.GuiValidator.isValid(gui));
+        item.clickSound = "../../evil";
+        assertFalse(io.zfzfg.mygui.common.validation.GuiValidator.isValid(gui));
+    }
 }
