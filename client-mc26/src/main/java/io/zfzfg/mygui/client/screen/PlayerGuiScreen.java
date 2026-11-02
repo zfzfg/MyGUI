@@ -3,6 +3,7 @@ package io.zfzfg.mygui.client.screen;
 import io.zfzfg.mygui.client.ui.EditorLook;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
+import io.zfzfg.mygui.client.core.GuiFit;
 import io.zfzfg.mygui.client.core.StyleResolver;
 import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.client.net.ClientSession;
@@ -39,7 +40,8 @@ public final class PlayerGuiScreen extends Screen {
     private final boolean mayCustomize;
     private final GuiPainter.State state = new GuiPainter.State();
     private final Ui ui = new Ui();
-    private int ox, oy, scale = 1;
+    private int ox, oy;
+    private float scale = 1;
     private boolean closedByServer;
     private Popup popup;
     private String draggingSlider;
@@ -71,10 +73,9 @@ public final class PlayerGuiScreen extends Screen {
     @Override
     protected void init() {
         EditorLook.leave(this);
-        // Große GUIs auf kleinen Fenstern verkleinern, kleine nie aufblasen (unscharfe Schrift vermeiden)
-        scale = 1;
-        ox = (width - gui.size.w) / 2;
-        oy = (height - gui.size.h) / 2;
+        scale = GuiFit.scale(gui.size.w, gui.size.h, width, height);
+        ox = Math.round((width - gui.size.w * scale) / 2);
+        oy = Math.round((height - gui.size.h * scale) / 2);
     }
 
     @Override
@@ -86,13 +87,14 @@ public final class PlayerGuiScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partial) {
         super.extractRenderState(g, mouseX, mouseY, partial);
         ui.begin(g, mouseX, mouseY);
-        double gx = mouseX - ox, gy = mouseY - oy;
+        double gx = (mouseX - ox) / scale, gy = (mouseY - oy) / scale;
         Element hov = popup == null ? interactiveAt(gx, gy) : null;
         state.hovered = hov == null ? null : hov.id;
 
         var pose = g.pose();
         pose.pushMatrix();
         pose.translate(ox, oy);
+        pose.scale(scale, scale);
         GuiPainter.paint(g, gui, overrides, state);
         pose.popMatrix();
 
@@ -126,7 +128,7 @@ public final class PlayerGuiScreen extends Screen {
             if (!ui.click(event)) popup = null;
             return true;
         }
-        double gx = event.x() - ox, gy = event.y() - oy;
+        double gx = (event.x() - ox) / scale, gy = (event.y() - oy) / scale;
         Element e = interactiveAt(gx, gy);
         state.focusedInput = null;
         if (e == null) return super.mouseClicked(event, doubleClick);
@@ -165,7 +167,7 @@ public final class PlayerGuiScreen extends Screen {
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
         if (draggingSlider != null) {
-            gui.find(draggingSlider).ifPresent(e -> updateSlider(e, event.x() - ox));
+            gui.find(draggingSlider).ifPresent(e -> updateSlider(e, (event.x() - ox) / scale));
             return true;
         }
         return super.mouseDragged(event, dx, dy);

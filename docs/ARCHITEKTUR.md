@@ -284,7 +284,7 @@ Die Werte werden **serverseitig** gespeichert, damit Admins sie einsehen und zur
 - **Direkt bearbeiten:**
   - Elemente aus der Palette ziehen.
   - Verschieben per Maus und Größe über Ziehpunkte ändern.
-  - Einrasten am Raster (Umschalt hält das Einrasten an).
+  - Einrasten am Raster (Alt hält das Einrasten an).
 - **Shortcuts:** Strg+Z/Y, Entf, Strg+D, Strg+C/V, Pfeiltasten (Umschalt = 10 px), Strg+S, Esc (Auswahl aufheben).
 - **Leerer Zustand:** Drei Vorlagen (Menü, Shop, Info) und „Leere GUI“.
 - **Vorschau:** „Als Spieler ansehen“ zeigt die GUI genau so, wie der Spieler sie sieht.

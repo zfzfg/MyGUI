@@ -69,6 +69,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     private static final int[] GRIDS = EditorSettings.GRID_SIZES;
     private static final float[] ZOOMS = {0.5f, 1f, 2f, 3f};
     private static final Set<String> COLLAPSED = new HashSet<>();
+    private static final int DRAFT_INTERVAL_TICKS = 30 * 20;
 
     private final Ui ui = new Ui();
     private final String initialGui;
@@ -117,6 +118,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     private final Map<String, EditBox> fields = new HashMap<>();
     private EditBox newIdField;
     private Draft draft;
+    private int draftTicks;
 
     private record Draft(Path file, GuiDefinition gui) {}
 
@@ -1935,6 +1937,11 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     @Override
     public void tick() {
+        // Crash protection. A draft still waiting on the banner is not overwritten, it may be the only copy.
+        if (++draftTicks >= DRAFT_INTERVAL_TICKS) {
+            draftTicks = 0;
+            if (doc != null && draft == null && drag == Drag.NONE && doc.isDirty()) writeDraft();
+        }
         if (pendingFocus != null && !inspectorDirty) {
             EditBox b = fields.get(pendingFocus);
             if (b != null && b.isVisible()) {

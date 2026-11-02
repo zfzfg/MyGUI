@@ -242,4 +242,11 @@ class ClientCoreTest {
         assertTrue(cache.write(hash, png));
         assertArrayEquals(png, cache.read(hash).orElseThrow());
     }
+
+    @Test
+    void guiFitOnlyShrinks() {
+        assertEquals(1f, GuiFit.scale(176, 120, 480, 270));
+        assertEquals(1f, GuiFit.scale(512, 320, 512, 320));
+        assertEquals(270f / 320f, GuiFit.scale(512, 320, 480, 270));
+    }
 }
