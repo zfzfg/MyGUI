@@ -22,13 +22,14 @@ Der Server löst alle Werte auf, der Client bekommt nur fertigen Text. Er kann a
 ## Baustein 1: Platzhalter
 
 ```json
-{ "type": "label", "text": "Online: {online}/{max_players} · Dein Geld: {vault_balance}" }
+{ "type": "label", "text": "Online: {online}/{max_players} · Dein Geld: {papi:vault_eco_balance}" }
 ```
 
 - Aufgelöst wird beim Bau der Spieler-Ansicht in `PlayerView`, für jeden Spieler einzeln.
 - `{…}` ist die neue Syntax für Texte. `%player%` in Befehlen bleibt wie es ist.
 - Unbekannte Platzhalter markiert der Validator am Element, soweit der Server sie kennt.
 - Die Editor-Vorschau zeigt Beispielwerte, sonst stünde dort nur `{online}`.
+- `{papi:…}` holt einen Wert aus PlaceholderAPI, siehe [PlaceholderAPI im Einzelnen](#placeholderapi-im-einzelnen).
 
 ## Baustein 2: Live-Aktualisierung
 
@@ -77,6 +78,16 @@ PlaceholderAPI bleibt eine optionale Abhängigkeit. Ohne sie startet das Plugin 
 
 Vanilla-Statistiken offline gegangener Spieler stehen in Dateien. Eine Bestenliste darüber braucht einen Cache und darf nicht bei jedem Öffnen alle Dateien lesen.
 
+## PlaceholderAPI im Einzelnen
+
+PlaceholderAPI (PAPI) liefert Werte anderer Plugins, zum Beispiel Kontostand über Vault oder Rang über LuckPerms. Das Plugin ist eine `softdepend` in `plugin.yml`. Der Kern in `server-core` kennt nur eine Schnittstelle, die Paper-Seite ruft PAPI auf.
+
+- **Eigene Form:** PAPI nutzt `%identifier_param%`, und das kollidiert mit `%player%` in Befehlen. Deshalb heißt die Form in Texten `{papi:identifier_param}`, zum Beispiel `{papi:vault_eco_balance}`. Der Server setzt die Prozentzeichen selbst und übergibt nur diesen einen Platzhalter an PAPI, nie den ganzen Text. So greift PAPI nicht auf fremde Texte.
+- **Freigabeliste:** Nur Namen, die in der Server-Konfiguration stehen, werden aufgelöst, zum Beispiel `papi.allow: [vault_eco_balance]`. Alles andere wird vom Validator am Element markiert.
+- **Fehlt etwas:** Ist PAPI nicht installiert oder ein Name nicht erlaubt, markiert der Editor das Element mit einem übersetzten Hinweis (`mygui.validation.papi_missing`, `mygui.validation.papi_not_allowed`). Im Spiel bleibt die Stelle leer, in der Editor-Vorschau steht ein Beispielwert.
+- **Haupt-Thread:** Viele PAPI-Erweiterungen lesen Bukkit-Zustand und müssen auf dem Haupt-Thread laufen. Die Auflösung läuft deshalb dort, das Ergebnis wird kurz gecacht, und das Mindestintervall aus Baustein 2 gilt auch hier.
+- **Grenze:** PAPI liefert Einzelwerte, keine Listen. Bestenlisten bleiben bei den eingebauten Quellen (Schritt 4).
+
 ## Sicherheit
 
 - **Befehls-Injection:** Werte dürfen nie ungeprüft in Befehle gelangen. Ein Wert wie `x; op Hacker` darf keinen Schaden anrichten. `{…}` wirkt deshalb zunächst nur in Anzeigetexten.
@@ -92,18 +103,19 @@ Vanilla-Statistiken offline gegangener Spieler stehen in Dateien. Eine Bestenlis
 |---|---|---|
 | 1 | Platzhalter mit eingebauten Werten, nur beim Öffnen | 1–2 |
 | 2 | Live-Aktualisierung mit `gui.update` | 1–2 |
-| 3 | PlaceholderAPI und Freigabeliste | 1 |
+| 3 | PlaceholderAPI mit `{papi:…}` und Freigabeliste | 1–2 |
 | 4 | Listen mit Zeilenvorlage und eingebauten Quellen | 3–4 |
 | 5 | Plugin-API für eigene Quellen | 1–2 |
 | 6 | Klickbare Zeilen | 2 |
 | 7 | SQL oder Web-API, falls nötig | 3+ |
 
-Die Schritte 1 bis 3 ergeben in etwa 3 bis 5 Tagen schon einen brauchbaren Stand.
+Die Schritte 1 bis 3 ergeben in etwa 3 bis 6 Tagen schon einen brauchbaren Stand.
 
 ## Prüfung
 
-- Unit-Tests in `server-core`: Auflösung pro Spieler, nur geänderte Werte werden gesendet, Injection-Versuche, Freigabeliste.
+- Unit-Tests in `server-core`: Auflösung pro Spieler, nur geänderte Werte werden gesendet, Injection-Versuche, Freigabeliste, `{papi:…}` mit einem Fake-Resolver und ohne PAPI.
 - Testlauf `client-mc26/src/gametest` gegen `test-env/`: Ein Wert ändert sich bei offener GUI, und Scrollposition und Eingaben bleiben erhalten.
+- Mit PlaceholderAPI und einer Erweiterung wie Vault in `test-env/`: `{papi:…}` zeigt den Wert, und ein nicht freigegebener Name wird abgelehnt.
 - Last prüfen: viele offene GUIs, kurze Intervalle, lange Listen.
 - Protokoll und Datenmodell in `docs/ARCHITEKTUR.md` und im README nachtragen.
 
@@ -111,6 +123,8 @@ Die Schritte 1 bis 3 ergeben in etwa 3 bis 5 Tagen schon einen brauchbaren Stand
 
 1. Welche Daten sollen zuerst angezeigt werden: Vanilla-Statistiken, Economy oder eine eigene Datenbank?
 2. Sollen Listen klickbar sein, oder reicht zunächst die Anzeige?
+3. Eigene Form `{papi:…}` für PlaceholderAPI (Vorschlag, meidet die Kollision mit `%player%` und möglicherweise mit PAPIs eigenen `{…}`-Platzhaltern), oder `{…}` direkt mit PAPI-Namen?
+4. Welche PlaceholderAPI-Erweiterungen sollen freigegeben werden, und wer pflegt die Freigabeliste?
 
 ## Verbindung zum MCP-Konzept
 
