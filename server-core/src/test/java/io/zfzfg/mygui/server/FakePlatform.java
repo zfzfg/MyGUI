@@ -42,6 +42,7 @@ final class FakePlatform implements PlatformBridge {
         });
     }
 
+    final Set<String> onlineNames = new HashSet<>(Set.of("Tester"));
     int online = 1;
     int max = 20;
     String worldName = "world";
@@ -56,6 +57,7 @@ final class FakePlatform implements PlatformBridge {
     public void send(UUID player, byte[] payload) { sent.add(payload); }
     public boolean hasPermission(UUID player, String permission) { return perms.contains(permission); }
     public String name(UUID player) { return "Tester"; }
+    public boolean isOnline(String name) { return onlineNames.contains(name); }
     public int onlineCount() { return online; }
     public int maxPlayers() { return max; }
     public String playerWorld(UUID player) { return worldName; }

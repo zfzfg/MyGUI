@@ -74,7 +74,7 @@ class SchemaGoldenTest {
         check(GuiDefinition.Background.class, List.of(gui.background), Set.of(), unused);
         check(Element.class, gui.elements, Set.of("disabled", "rowIndex", "rowTemplate"), unused);
         check(Style.class, gui.elements.stream().map(e -> e.style).toList(), Set.of(), unused);
-        check(Action.class, gui.elements.stream().map(e -> e.action).filter(Objects::nonNull).toList(), Set.of(), unused);
+        check(Action.class, gui.elements.stream().map(e -> e.action).filter(Objects::nonNull).toList(), Set.of("inputs"), unused);
         check(Anim.class, gui.elements.stream().map(e -> e.anim).filter(Objects::nonNull).toList(), Set.of(), unused);
         check(Element.ListConfig.class, gui.elements.stream().map(e -> e.list).filter(Objects::nonNull).toList(), Set.of(), unused);
         assertEquals(List.of(), unused, "add these to the newest schema/vN.json");

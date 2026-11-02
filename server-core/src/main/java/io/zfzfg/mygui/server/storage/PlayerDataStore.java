@@ -2,6 +2,7 @@ package io.zfzfg.mygui.server.storage;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import io.zfzfg.mygui.common.GuiCodec;
 
 import java.io.IOException;
@@ -9,8 +10,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.logging.Logger;
 
 /**
  * Spieleranpassungen als {@code players/<uuid>.json}:
@@ -18,11 +22,18 @@ import java.util.UUID;
  * Serverseitig, damit Admins sie einsehen und zurücksetzen können.
  */
 public final class PlayerDataStore {
-    private final Path dir;
-    private final Map<UUID, JsonObject> cache = new HashMap<>();
+    /** Path of a field's last value. Not in {@code Style.PLAYER_EDITABLE}, so {@code gui.custom} can't write it. */
+    public static final String VALUE = "value";
 
-    public PlayerDataStore(Path dir) {
+    private final Path dir;
+    private final Logger logger;
+    private final Map<UUID, JsonObject> cache = new HashMap<>();
+    /** Players whose file could not be read. It stays untouched until they rejoin, so an admin can repair it. */
+    private final Set<UUID> broken = new HashSet<>();
+
+    public PlayerDataStore(Path dir, Logger logger) {
         this.dir = dir;
+        this.logger = logger;
     }
 
     public synchronized JsonObject forGui(UUID player, String guiId) {
@@ -42,6 +53,14 @@ public final class PlayerDataStore {
         write(player, all);
     }
 
+    /** A field's last value. Skips the write when nothing changed, so closing a GUI costs no disk access. */
+    public synchronized void setValue(UUID player, String guiId, String elementId, String value) throws IOException {
+        JsonObject all = load(player);
+        if (all.get(guiId) instanceof JsonObject gui && gui.get(elementId) instanceof JsonObject element
+                && element.get(VALUE) instanceof JsonPrimitive old && old.getAsString().equals(value)) return;
+        set(player, guiId, elementId, VALUE, value);
+    }
+
     public synchronized void reset(UUID player, String guiId) throws IOException {
         JsonObject all = load(player);
         if (guiId == null) all = new JsonObject();
@@ -52,19 +71,21 @@ public final class PlayerDataStore {
 
     public synchronized void unload(UUID player) {
         cache.remove(player);
+        broken.remove(player);
     }
 
     private JsonObject load(UUID player) {
         return cache.computeIfAbsent(player, p -> {
             Path f = dir.resolve(p + ".json");
             try {
-                if (Files.isRegularFile(f)) {
-                    var tree = JsonParser.parseString(Files.readString(f, StandardCharsets.UTF_8));
-                    if (tree.isJsonObject()) return tree.getAsJsonObject();
-                }
-            } catch (IOException | RuntimeException ignored) {
-                // defekte Datei: mit leeren Werten weitermachen, beim nächsten Speichern überschrieben
+                if (!Files.isRegularFile(f)) return new JsonObject();
+                var tree = JsonParser.parseString(Files.readString(f, StandardCharsets.UTF_8));
+                if (tree.isJsonObject()) return tree.getAsJsonObject();
+                logger.warning("Player file " + f + " is no JSON object. It stays as it is and is not used.");
+            } catch (IOException | RuntimeException e) {
+                logger.warning("Player file " + f + " is broken and stays as it is: " + e.getMessage());
             }
+            broken.add(p);
             return new JsonObject();
         });
     }
@@ -73,6 +94,7 @@ public final class PlayerDataStore {
         Files.createDirectories(dir);
         Path f = dir.resolve(player + ".json");
         try {
+            if (broken.contains(player)) throw new IOException("Not overwriting the broken file " + f);
             if (all.isEmpty()) Files.deleteIfExists(f);
             else AtomicFiles.write(f, GuiCodec.GSON.toJson(all));
         } catch (IOException e) {

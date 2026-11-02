@@ -3,6 +3,7 @@ package io.zfzfg.mygui.server;
 import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.Placeholders;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -79,6 +80,8 @@ public final class ActionWhitelist {
         if (!Ids.isValid(name) || entry == null || entry.command() == null) return null;
         String command = CommandText.normalize(entry.command());
         if (CommandText.validate(command) != null) return null;
+        // A template has no field rules of its own, and any creator could attach a field with any range
+        if (Placeholders.hasInputToken(command)) return null;
         String permission = CommandText.permission(entry.permission());
         if (permission != null && !CommandText.isPermission(permission)) return null;
         String description = entry.description();

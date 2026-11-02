@@ -4,6 +4,7 @@ import io.zfzfg.mygui.server.RateLimiter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -58,7 +59,7 @@ class SmallStoresTest {
     @Test
     void playerDataRoundTripAndReset() throws Exception {
         UUID player = UUID.randomUUID();
-        PlayerDataStore store = new PlayerDataStore(dir);
+        PlayerDataStore store = new PlayerDataStore(dir, Logger.getAnonymousLogger());
         store.set(player, "shop", "buy", "style.color", "#FF000000");
         store.unload(player);
         assertEquals("#FF000000", store.forGui(player, "shop").getAsJsonObject("buy").get("style.color").getAsString());
@@ -73,15 +74,47 @@ class SmallStoresTest {
     }
 
     @Test
-    void brokenPlayerFileStartsEmpty() throws Exception {
+    void brokenPlayerFileIsReadAsEmptyAndLeftInPlace() throws Exception {
         UUID player = UUID.randomUUID();
-        for (String content : new String[]{"{ nope", "[]", "null", "{\"shop\":5}"}) {
-            Files.writeString(dir.resolve(player + ".json"), content);
-            PlayerDataStore store = new PlayerDataStore(dir);
+        Path file = dir.resolve(player + ".json");
+        for (String content : new String[]{"{ nope", "[]", "null"}) {
+            Files.writeString(file, content);
+            PlayerDataStore store = new PlayerDataStore(dir, Logger.getAnonymousLogger());
             assertTrue(store.forGui(player, "shop").isEmpty(), content);
+            assertThrows(IOException.class, () -> store.set(player, "shop", "buy", "style.color", "#FF000000"), content);
+            assertThrows(IOException.class, () -> store.reset(player, null), content);
+            assertEquals(content, Files.readString(file), "the admin can still repair it");
+            assertTrue(store.forGui(player, "shop").isEmpty(), content);
+
+            // Repaired while the player is away
+            store.unload(player);
+            Files.writeString(file, "{}");
             store.set(player, "shop", "buy", "style.color", "#FF000000");
             assertFalse(store.forGui(player, "shop").isEmpty(), content);
         }
+    }
+
+    @Test
+    void aWrongShapeInsideAReadableFileIsReplaced() throws Exception {
+        UUID player = UUID.randomUUID();
+        Files.writeString(dir.resolve(player + ".json"), "{\"shop\":5}");
+        PlayerDataStore store = new PlayerDataStore(dir, Logger.getAnonymousLogger());
+        assertTrue(store.forGui(player, "shop").isEmpty());
+        store.set(player, "shop", "buy", "style.color", "#FF000000");
+        assertFalse(store.forGui(player, "shop").isEmpty());
+    }
+
+    @Test
+    void aKeptValueIsWrittenOnlyWhenItChanges() throws Exception {
+        UUID player = UUID.randomUUID();
+        PlayerDataStore store = new PlayerDataStore(dir, Logger.getAnonymousLogger());
+        store.setValue(player, "shop", "volume", "5");
+        Path file = dir.resolve(player + ".json");
+        Files.writeString(file, "{\"changed\":{}}");
+        store.setValue(player, "shop", "volume", "5");
+        assertEquals("{\"changed\":{}}", Files.readString(file), "same value, no write");
+        store.setValue(player, "shop", "volume", "6");
+        assertEquals("6", store.forGui(player, "shop").getAsJsonObject("volume").get(PlayerDataStore.VALUE).getAsString());
     }
 
     @Test

@@ -17,4 +17,9 @@ public interface DataSource {
      * Each row is a map with keys such as "rank", "name", "value", etc.
      */
     List<Map<String, String>> fetch(UUID player, int limit);
+
+    /** Row keys this source fills. The editor offers them as {@code {row.<key>}}. */
+    default List<String> columns() {
+        return List.of("rank", "name", "value");
+    }
 }

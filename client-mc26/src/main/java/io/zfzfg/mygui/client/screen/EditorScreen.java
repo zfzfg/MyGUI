@@ -5,7 +5,10 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
+import io.zfzfg.mygui.client.MyGuiClient;
+import io.zfzfg.mygui.client.core.BlockStore;
 import io.zfzfg.mygui.client.core.CommandSearch;
+import io.zfzfg.mygui.client.core.ValueCatalog;
 import io.zfzfg.mygui.client.core.EditorState;
 import io.zfzfg.mygui.common.PreviewView;
 import io.zfzfg.mygui.client.core.Snapping;
@@ -31,6 +34,8 @@ import io.zfzfg.mygui.common.Colors;
 import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Ids;
+import io.zfzfg.mygui.common.InputRules;
+import io.zfzfg.mygui.common.Placeholders;
 import io.zfzfg.mygui.common.Skins;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.ListExpander;
@@ -45,6 +50,7 @@ import io.zfzfg.mygui.common.model.Rect;
 import io.zfzfg.mygui.common.model.Style;
 import io.zfzfg.mygui.common.protocol.Envelope;
 import io.zfzfg.mygui.common.protocol.Protocol;
+import io.zfzfg.mygui.common.validation.GuiValidator;
 import io.zfzfg.mygui.common.validation.ValidationIssue;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
@@ -95,6 +101,11 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     private final Map<String, String> serverGuis = new LinkedHashMap<>();
     private final List<String> actionNames = new ArrayList<>();
     private final List<JsonObject> actionInfo = new ArrayList<>();
+    private ValueCatalog catalog = ValueCatalog.EMPTY;
+    private String resolveRequest;
+    /** Open while a placeholder is being typed. Not {@link #popup}, because the field has to keep receiving keys. */
+    private SuggestPopup valueSuggest;
+    private EditBox valueSuggestBox;
     private final List<String> commandNames = new ArrayList<>();
     private final List<JsonObject> guiRows = new ArrayList<>();
     private final Set<String> baselineConsole = new HashSet<>();
@@ -274,10 +285,19 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                 }
                 commandNames.clear();
                 for (JsonElement e : env.arr("commands")) if (e.isJsonPrimitive()) commandNames.add(e.getAsString());
+                catalog = ValueCatalog.of(env.obj("catalog"));
                 if (!ClientSession.isCreator() && ClientSession.canManage() && doc == null && !routedToList) {
                     routedToList = true;
                     minecraft.gui.setScreen(new GuiListScreen(this));
                 }
+            }
+            case Protocol.EDITOR_RESOLVE_RESULT -> {
+                if (!env.id().equals(resolveRequest) || doc == null) return;
+                resolveRequest = null;
+                Map<String, String> real = new HashMap<>();
+                JsonObject values = env.obj("values");
+                if (values != null) for (var entry : values.entrySet()) if (entry.getValue().isJsonPrimitive()) real.put(entry.getKey(), entry.getValue().getAsString());
+                minecraft.gui.setScreen(new PlayerGuiScreen(PreviewView.sample(doc.gui(), real), new JsonObject(), false, this));
             }
             case Protocol.EDITOR_LOAD_RESULT -> {
                 if (!env.id().equals(loadRequest)) return;
@@ -483,9 +503,13 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             g.fill(mouseX - w / 2, mouseY - h / 2, mouseX + w / 2, mouseY + h / 2, Theme.ACCENT_BG & 0xFFFFFF | 0x60000000);
             g.outline(mouseX - w / 2, mouseY - h / 2, w, h, Theme.ACCENT);
         }
+        if (valueSuggestBox != null && !(getFocused() == valueSuggestBox && valueSuggestBox.isVisible())) closeValueSuggest();
         if (popup != null) {
             ui.overlay();
             popup.render(ui);
+        } else if (valueSuggest != null) {
+            ui.overlay();
+            valueSuggest.render(ui);
         }
         ui.end();
         Toasts.render(g);
@@ -700,6 +724,22 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     private void preview() {
         minecraft.gui.setScreen(new PlayerGuiScreen(PreviewView.sample(doc.gui()), new JsonObject(), false, this));
+    }
+
+    /** The same preview with the creator's own numbers. Only the placeholders in use are asked for. */
+    private void previewReal() {
+        Set<String> keys = new java.util.LinkedHashSet<>(Placeholders.extract(doc.gui().title));
+        for (Element e : doc.gui().elements) {
+            keys.addAll(Placeholders.extract(e.text));
+            keys.addAll(Placeholders.extract(e.tooltip));
+            keys.addAll(Placeholders.extract(e.placeholder));
+        }
+        com.google.gson.JsonArray array = new com.google.gson.JsonArray();
+        keys.stream().filter(key -> !Placeholders.isRow(key) && !Placeholders.isInput(key)).limit(Limits.MAX_RESOLVE_KEYS).forEach(array::add);
+        JsonObject body = new JsonObject();
+        body.add("keys", array);
+        resolveRequest = ClientSession.request(Protocol.EDITOR_RESOLVE, body);
+        Toasts.info(Tr.c("mygui.editor.preview_real.note"));
     }
 
     private void undo() {
@@ -1146,25 +1186,142 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         return Language.getInstance().has(key) ? Tr.c(key) : Component.literal(source);
     }
 
-    /** Row fields only make sense inside a list, the others everywhere. */
-    private List<ListPopup.Option> placeholderOptions(Element e) {
-        List<String> keys = new ArrayList<>();
-        if (e.parent != null && ListExpander.isList(doc.gui().find(e.parent).orElse(null))) {
-            keys.addAll(List.of("row.rank", "row.name", "row.value"));
-        }
-        keys.addAll(List.of("player", "online", "max_players", "world", "ping", "tps",
-                "stat:deaths", "stat:mob_kills", "stat:player_kills", "stat:play_time", "stat:jump"));
-        if (ClientSession.isPapiEnabled()) keys.add("papi:player_name");
-        List<ListPopup.Option> opts = new ArrayList<>();
-        for (String key : keys) {
-            String token = "{" + key + "}";
-            Component label = Component.literal(token + "  ").append(Tr.c("mygui.placeholder." + key.replace(':', '.')));
-            opts.add(new ListPopup.Option(label, () -> {
-                String text = e.text == null ? "" : e.text;
-                if (text.length() + token.length() <= Limits.MAX_TEXT_LENGTH) mutate(() -> e.text = text + token);
+    /** Searchable list of everything this field can show. Inserts at the cursor. */
+    private List<CommandPalette.Entry> valueEntries(String field, Element e) {
+        List<String> keys = catalog.keysFor(doc.gui(), e);
+        List<CommandPalette.Entry> list = new ArrayList<>();
+        for (String recent : EditorLook.settings().recentValues) if (keys.contains(recent)) list.add(valueEntry(field, recent, true));
+        for (String key : keys) list.add(valueEntry(field, key, false));
+        if (catalog.isPapiEnabled()) {
+            list.add(new CommandPalette.Entry(Tr.c("mygui.placeholder.papi_custom"), () -> {
+                EditBox box = insertAtCursor(field, "{papi:}");
+                if (box != null) box.moveCursor(-1, false);
             }));
         }
+        return list;
+    }
+
+    private CommandPalette.Entry valueEntry(String field, String key, boolean recent) {
+        String token = "{" + key + "}";
+        Component label = Component.literal((recent ? "★ " : "") + token + "  ").append(valueName(key));
+        return new CommandPalette.Entry(label, () -> {
+            EditorLook.settings().addRecentValue(key);
+            EditorLook.save();
+            insertAtCursor(field, token);
+        });
+    }
+
+    private static Component valueName(String key) {
+        if (Placeholders.isInput(key)) return Tr.c("mygui.placeholder.input");
+        String translation = "mygui.placeholder." + key.replace(':', '.');
+        return Language.getInstance().has(translation) ? Tr.c(translation) : Component.empty();
+    }
+
+    /** Goes through the field, so it counts as typing there: one undo step, length limit, validation. */
+    private EditBox insertAtCursor(String field, String text) {
+        EditBox box = fields.get(field);
+        if (box == null) return null;
+        setFocused(box);
+        box.setFocused(true);
+        box.insertText(text);
+        return box;
+    }
+
+    /** Offers values while a placeholder is typed. Fields that can't hold one are not asked about. */
+    private void updateValueSuggest(String field, EditBox box) {
+        valueSuggest = null;
+        valueSuggestBox = null;
+        if (doc == null || popup != null) return;
+        boolean command = field.equals("el.command") || field.startsWith("el.more.");
+        if (!command && !field.equals("el.text") && !field.equals("el.tooltip")) return;
+        ValueCatalog.Typing typing = ValueCatalog.typingAt(box.getValue(), box.getCursorPosition());
+        if (typing == null) return;
+        List<String> keys = command ? ValueCatalog.commandKeys(doc.gui()) : catalog.keysFor(doc.gui(), doc.primary());
+        List<String> matches = typing.matches(keys);
+        if (matches.isEmpty()) return;
+        SuggestPopup suggest = new SuggestPopup(box.getX(), box.getY() + box.getHeight() + 1, box.getWidth(), this::closeValueSuggest,
+                chosen -> applyValueSuggest(box, chosen.substring(1, chosen.length() - 1)));
+        suggest.setOptions(matches.stream().map(key -> "{" + key + "}").toList());
+        valueSuggest = suggest;
+        valueSuggestBox = box;
+    }
+
+    private void closeValueSuggest() {
+        valueSuggest = null;
+        valueSuggestBox = null;
+    }
+
+    private void applyValueSuggest(EditBox box, String key) {
+        int cursor = box.getCursorPosition();
+        ValueCatalog.Typing typing = ValueCatalog.typingAt(box.getValue(), cursor);
+        if (typing == null) return;
+        box.setValue(typing.apply(box.getValue(), cursor, key));
+        box.setCursorPosition(typing.start() + key.length() + 2);
+        box.setHighlightPos(box.getCursorPosition());
+        closeValueSuggest();
+    }
+
+    private BlockStore blocks() {
+        return new BlockStore(minecraft.gameDirectory.toPath().resolve("mygui-blocks"));
+    }
+
+    private void saveBlock() {
+        List<Element> selected = doc.selectionCopy();
+        if (selected.isEmpty()) {
+            Toasts.info(Tr.c("mygui.block.nothing_selected"));
+            return;
+        }
+        try {
+            Toasts.info(Tr.c("mygui.block.saved", blocks().save(selected.getFirst().id, selected)));
+        } catch (java.io.IOException ex) {
+            MyGuiClient.LOG.warn("Could not save a block", ex);
+            Toasts.error(Tr.c("mygui.block.save_failed"));
+        }
+    }
+
+    private void blockPicker(boolean delete) {
+        List<CommandPalette.Entry> list = new ArrayList<>();
+        BlockStore store = blocks();
+        for (String name : store.names()) {
+            list.add(new CommandPalette.Entry(Component.literal(name), delete ? () -> deleteBlock(store, name) : () -> mutate(() -> doc.insert(store.load(name)))));
+        }
+        if (list.isEmpty()) {
+            Toasts.info(Tr.c("mygui.block.none"));
+            return;
+        }
+        popup = new CommandPalette(width, height, list, () -> popup = null);
+    }
+
+    private void deleteBlock(BlockStore store, String name) {
+        popup = new ConfirmDialog(Tr.c("mygui.block.delete.title"), Tr.c("mygui.block.delete.body", name), Tr.c("mygui.block.delete.yes"), Tr.c("mygui.block.delete.no"), true, () -> {
+            popup = null;
+            try {
+                store.delete(name);
+            } catch (java.io.IOException ex) {
+                MyGuiClient.LOG.warn("Could not delete a block", ex);
+                Toasts.error(Tr.c("mygui.block.delete_failed"));
+            }
+        }, () -> popup = null);
+    }
+
+    /** Fields a command can read. Free text is left out, the validator would reject it anyway. */
+    private List<ListPopup.Option> commandInputOptions(Action action) {
+        List<ListPopup.Option> opts = new ArrayList<>();
+        for (Element o : doc.gui().elements) {
+            if (!InputRules.usableInCommand(o) || GuiValidator.inList(o, doc.gui())) continue;
+            String token = Placeholders.inputToken(o.id);
+            opts.add(new ListPopup.Option(Component.literal(token + "  ").append(Tr.c("mygui.element." + o.type.id())), () -> mutate(() -> appendToLastCommand(action, token))));
+        }
         return opts;
+    }
+
+    private static void appendToLastCommand(Action action, String token) {
+        boolean chained = action.more != null && !action.more.isEmpty();
+        String last = chained ? action.more.getLast() : action.command;
+        String joined = last == null || last.isEmpty() ? token : last + " " + token;
+        if (joined.length() > Limits.MAX_COMMAND_LENGTH) return;
+        if (chained) action.more.set(action.more.size() - 1, joined);
+        else action.command = joined;
     }
 
     private void elementInspector(Insp in, Element e) {
@@ -1210,7 +1367,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                     List<String> sources = ClientSession.availableDataSources();
                     if (sources.isEmpty()) sources = List.of("online_players", "top_kills", "top_deaths", "top_play_time", "top_jumps");
                     for (String src : sources) {
-                        opts.add(new ListPopup.Option(sourceName(src), () -> mutate(() -> doc.setListSource(e, src)), src.equals(currentSource), false));
+                        opts.add(new ListPopup.Option(sourceName(src), () -> mutate(() -> doc.setListSource(e, src, catalog.columns(src))), src.equals(currentSource), false));
                     }
                     return opts;
                 });
@@ -1231,11 +1388,11 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         if (t.hasText()) {
             in.group("text", Tr.c("mygui.inspector.group.text"));
             if (in.open("text")) {
-                in.text("el.text", Tr.c("mygui.prop.text"), e.text, Limits.MAX_TEXT_LENGTH, v -> {
+                in.text("el.text", Tr.c(t == ElementType.TEXT_INPUT ? "mygui.prop.start_value" : "mygui.prop.text"), e.text, Limits.MAX_TEXT_LENGTH, v -> {
                     e.text = v;
                     return true;
                 }, null);
-                in.dropdown(Tr.c("mygui.placeholder.insert"), () -> placeholderOptions(e));
+                in.valuePicker("el.text", e);
                 if (t == ElementType.TEXT_INPUT) {
                     in.text("el.placeholder", Tr.c("mygui.prop.placeholder"), e.placeholder, Limits.MAX_TEXT_LENGTH, v -> {
                         e.placeholder = v.isEmpty() ? null : v;
@@ -1288,7 +1445,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             if (t == ElementType.ITEM) in.picker(Tr.c("mygui.prop.item"), e.item, () -> registryEntries(BuiltInRegistries.ITEM.keySet(), id -> mutate(() -> e.item = id)), null);
         }
 
-        if (t == ElementType.SLIDER || t == ElementType.TOGGLE) {
+        if (InputRules.isInput(e)) {
             in.group("widget", Tr.c("mygui.inspector.group.widget"));
             if (in.open("widget")) {
                 if (t == ElementType.SLIDER) {
@@ -1303,10 +1460,16 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                         e.value = (double) v;
                         return true;
                     });
-                } else {
+                    stepField(in, e);
+                } else if (t == ElementType.TOGGLE) {
                     in.check(Tr.c("mygui.prop.checked"), Boolean.TRUE.equals(e.checked), () -> mutate(() -> e.checked = !Boolean.TRUE.equals(e.checked)));
+                } else {
+                    inputFormatFields(in, e);
                 }
-                in.hint(Tr.c("mygui.inspector.widget.hint"));
+                if (InputRules.canPersist(e)) {
+                    in.check(Tr.c("mygui.prop.persist"), Boolean.TRUE.equals(e.persist), () -> mutate(() -> e.persist = Boolean.TRUE.equals(e.persist) ? null : Boolean.TRUE));
+                }
+                in.hint(Tr.c(InputRules.usableInCommand(e) ? "mygui.inspector.widget.hint" : "mygui.inspector.widget.hint_text", Placeholders.inputToken(e.id)));
             }
         }
 
@@ -1316,6 +1479,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                 e.tooltip = v.isBlank() ? null : v;
                 return true;
             }, null);
+            in.valuePicker("el.tooltip", e);
             in.label(Tr.c("mygui.prop.anim"));
             String preset = e.anim == null ? null : e.anim.preset;
             in.dropdown(Tr.c("mygui.prop.anim." + (preset == null ? "none" : preset)), () -> {
@@ -1365,6 +1529,41 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         }
         in.gap();
         in.actionRow();
+    }
+
+    private void stepField(Insp in, Element e) {
+        in.number("el.step", Tr.c("mygui.prop.step"), InputRules.step(e), v -> {
+            e.step = v == 1 ? null : Integer.valueOf(v);
+            return v >= 1;
+        });
+    }
+
+    private void inputFormatFields(Insp in, Element e) {
+        String type = InputRules.inputType(e);
+        in.label(Tr.c("mygui.prop.input_type"));
+        in.dropdown(Tr.c("mygui.prop.input_type." + type), () -> {
+            List<ListPopup.Option> opts = new ArrayList<>();
+            for (String option : List.of(InputRules.TEXT, InputRules.INTEGER, InputRules.PLAYER))
+                opts.add(new ListPopup.Option(Tr.c("mygui.prop.input_type." + option), () -> mutate(() -> doc.setInputType(e, option)), option.equals(type), false));
+            return opts;
+        });
+        switch (type) {
+            case InputRules.INTEGER -> {
+                in.pair("el.min", Tr.c("mygui.prop.min"), (int) InputRules.min(e), v -> {
+                    e.min = (double) v;
+                    return true;
+                }, "el.max", Tr.c("mygui.prop.max"), (int) InputRules.max(e), v -> {
+                    e.max = (double) v;
+                    return true;
+                });
+                stepField(in, e);
+            }
+            case InputRules.TEXT -> in.number("el.maxLength", Tr.c("mygui.prop.max_length"), InputRules.maxLength(e), v -> {
+                e.maxLength = v == Limits.MAX_TEXT_LENGTH ? null : Integer.valueOf(v);
+                return v >= 1 && v <= Limits.MAX_TEXT_LENGTH;
+            });
+            default -> { }
+        }
     }
 
     private static List<CommandPalette.Entry> registryEntries(Set<Identifier> keys, Consumer<String> pick) {
@@ -1509,6 +1708,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                     return next != null && !next.isBlank() && CommandText.validate(next) == null;
                 }, null);
             }
+            in.dropdown(Tr.c("mygui.placeholder.insert_input"), () -> commandInputOptions(action), Tr.c("mygui.placeholder.no_inputs"));
             in.buttons(List.of(Tr.c("mygui.inspector.chain.add"), Tr.c("mygui.inspector.chain.remove")), List.of(() -> {
                 if ((action.more == null ? 1 : action.more.size() + 1) >= Limits.MAX_CHAIN_COMMANDS) {
                     Toasts.info(Tr.c("mygui.validation.chain_length", Limits.MAX_CHAIN_COMMANDS));
@@ -1533,6 +1733,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                     new ListPopup.Option(Tr.c("mygui.action.run_console"), allowed ? () -> mutate(() -> setConsole(e, true)) : () -> {},
                             console, false, allowed, allowed ? null : Tr.c("mygui.inspector.command.console_locked"))));
             in.note(Tr.c(console ? "mygui.inspector.command.console" : "mygui.inspector.command.player"), console ? Theme.WARNING : Theme.TEXT_MUTED);
+            if (console && !action.inputIds().isEmpty()) in.note(Tr.c("mygui.inspector.command.console_input"), Theme.WARNING);
         }
         boolean everyone = isEveryone(action);
         in.label(Tr.c("mygui.prop.click_who"));
@@ -1651,11 +1852,22 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         });
     }
 
+    /** Runs with the start values. An empty field has none, and a command must not run with the reference in it. */
+    private String commandForTest(Element e) {
+        return Placeholders.fillInputs(e.action.command, id -> doc.gui().find(id).map(InputRules::startValue).filter(v -> !v.isEmpty())
+                .or(() -> doc.gui().find(id).filter(o -> o.min != null).map(o -> String.valueOf(InputRules.min(o)))).orElse(null));
+    }
+
     private void testCommand(Element e) {
+        String command = commandForTest(e);
+        if (Placeholders.hasInputToken(command)) {
+            Toasts.info(Tr.c("mygui.inspector.test.needs_values"));
+            return;
+        }
         popup = new ConfirmDialog(Tr.c("mygui.inspector.test.title"), Tr.c("mygui.inspector.test.body"),
                 Tr.c("mygui.inspector.test.yes"), Tr.c("mygui.inspector.test.no"), true, () -> {
             JsonObject body = new JsonObject();
-            body.addProperty("command", e.action.command);
+            body.addProperty("command", command);
             body.addProperty("mode", e.action.type == ActionType.RUN_CONSOLE ? "console" : "player");
             ClientSession.request(Protocol.EDITOR_TEST, body);
             popup = null;
@@ -1793,7 +2005,10 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             label(label);
             if (build) {
                 EditBox box = box(key, x, y, w, value == null ? "" : value, maxLen, label);
-                box.setResponder(v -> edit(key, box, () -> apply.apply(v)));
+                box.setResponder(v -> {
+                    edit(key, box, () -> apply.apply(v));
+                    if (!syncing) updateValueSuggest(key, box);
+                });
             } else if (tip != null && ui.hover(x, y - 10, w, 10)) {
                 ui.tooltip(tip);
             }
@@ -1880,6 +2095,14 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                 ui.button(x, y, bw, 14, value == null ? Tr.c("mygui.inspector.choose") : Component.literal(value), Ui.Kind.NORMAL, true, null,
                         () -> popup = new CommandPalette(width, height, entries.get(), () -> popup = null));
                 if (clear != null) ui.button(x + bw + 4, y, 16, 14, Component.literal("✕"), Ui.Kind.GHOST, value != null, null, clear);
+            }
+            y += 18;
+        }
+
+        void valuePicker(String field, Element e) {
+            if (!build && visible(14)) {
+                ui.button(x, y, w, 14, Tr.c("mygui.placeholder.insert"), Ui.Kind.GHOST, true, null,
+                        () -> popup = new CommandPalette(width, height, valueEntries(field, e), () -> popup = null));
             }
             y += 18;
         }
@@ -2217,6 +2440,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     @Override
     public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
         if (popup != null) return popup.scrolled(scrollY);
+        closeValueSuggest();
         if (doc == null) return super.mouseScrolled(x, y, scrollX, scrollY);
         if (inCanvas(x, y)) {
             stepZoom(scrollY > 0 ? 1 : -1);
@@ -2269,6 +2493,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         cmd(list, "mygui.editor.save", this::save);
         cmd(list, "mygui.editor.save_release", () -> save(true));
         cmd(list, "mygui.editor.preview", this::preview);
+        cmd(list, "mygui.editor.preview_real", this::previewReal);
         for (ElementType t : PALETTE) {
             list.add(new CommandPalette.Entry(Tr.c("mygui.palette.add", Tr.c("mygui.element." + t.id())), () -> {
                 if (doc.canAdd()) mutate(() -> doc.add(t, doc.gui().size.w / 2, doc.gui().size.h / 2, t.hasText() ? Tr.s("mygui.element." + t.id() + ".default") : null));
@@ -2290,6 +2515,9 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         cmd(list, "mygui.editor.ungroup", () -> mutate(doc::ungroupSelected));
         cmd(list, "mygui.editor.duplicate", this::duplicateSelected);
         cmd(list, "mygui.editor.delete", this::deleteSelected);
+        cmd(list, "mygui.block.save", this::saveBlock);
+        cmd(list, "mygui.block.insert", () -> blockPicker(false));
+        cmd(list, "mygui.block.delete", () -> blockPicker(true));
         cmd(list, "mygui.editor.zoom_fit", this::fitZoom);
         cmd(list, "mygui.editor.zoom_selection", this::zoomToSelection);
         cmd(list, "mygui.editor.gui.duplicate", this::duplicateGui);
@@ -2383,6 +2611,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             if (event.isEscape()) popup = null;
             return true;
         }
+        if (valueSuggest != null && valueSuggest.keyPressed(event)) return true;
         boolean ctrl = event.hasControlDown();
         int k = event.shortcutKey();
         if (doc == null) {

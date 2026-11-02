@@ -8,12 +8,15 @@ import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.GuiDiff;
 import io.zfzfg.mygui.common.Ids;
+import io.zfzfg.mygui.common.InputRules;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.ListExpander;
+import io.zfzfg.mygui.common.Placeholders;
 import io.zfzfg.mygui.common.PreviewView;
 import io.zfzfg.mygui.common.model.Action;
 import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.Element;
+import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.model.Style;
 import io.zfzfg.mygui.common.protocol.ChunkAssembler;
@@ -77,7 +80,7 @@ public final class MyGuiServer {
         this.meta = new GuiMetaStore(dataDir.resolve("guis"), platform.logger());
         this.versions = new VersionStore(dataDir.resolve("versions"), platform.logger());
         this.textures = new TextureStore(dataDir.resolve("textures"));
-        this.playerData = new PlayerDataStore(dataDir.resolve("players"));
+        this.playerData = new PlayerDataStore(dataDir.resolve("players"), platform.logger());
 
         registerDefaultDataSources();
     }
@@ -90,6 +93,8 @@ public final class MyGuiServer {
             public List<Map<String, String>> fetch(UUID player, int limit) {
                 return platform.onlinePlayers(limit);
             }
+            @Override
+            public List<String> columns() { return List.of("rank", "name", "value", "ping", "world"); }
         });
         dataSources.register(new DataSource() {
             @Override
@@ -375,6 +380,7 @@ public final class MyGuiServer {
                 case Protocol.GUI_CLICK -> onClick(session, env);
                 case Protocol.GUI_CLOSED -> {
                     if (session.openGui != null && session.openGui.equals(env.str("gui"))) {
+                        guis.get(session.openGui).ifPresent(gui -> savePersisted(session, gui, env.obj("persist")));
                         session.clearOpenGui();
                     }
                 }
@@ -384,7 +390,7 @@ public final class MyGuiServer {
                 case Protocol.EDITOR_LIST, Protocol.EDITOR_LOAD, Protocol.EDITOR_DELETE,
                      Protocol.EDITOR_CHUNK, Protocol.EDITOR_COMMIT, Protocol.EDITOR_ACCESS,
                      Protocol.EDITOR_VERSIONS, Protocol.EDITOR_RELEASE, Protocol.EDITOR_VERSION_DELETE,
-                     Protocol.EDITOR_SUGGEST, Protocol.EDITOR_TEST -> onEditor(session, env);
+                     Protocol.EDITOR_SUGGEST, Protocol.EDITOR_TEST, Protocol.EDITOR_RESOLVE -> onEditor(session, env);
                 default -> { }
             }
         } catch (IOException e) {
@@ -423,12 +429,15 @@ public final class MyGuiServer {
         limits.addProperty("maxTextureBytes", Limits.MAX_TEXTURE_BYTES);
         body.add("limits", limits);
         body.addProperty("papiEnabled", platform.isPapiAvailable());
-        JsonArray allowedPapi = new JsonArray();
-        for (String p : platform.allowedPapi()) allowedPapi.add(p);
-        body.add("allowedPapi", allowedPapi);
-        JsonArray sources = new JsonArray();
-        for (String s : dataSources.names()) sources.add(s);
-        body.add("dataSources", sources);
+        // Only the editor needs these, and a player has no reason to learn what the server allows
+        if (isCreator(session.player) || isManage(session.player)) {
+            JsonArray allowedPapi = new JsonArray();
+            for (String p : platform.allowedPapi()) allowedPapi.add(p);
+            body.add("allowedPapi", allowedPapi);
+            JsonArray sources = new JsonArray();
+            for (String s : dataSources.names()) sources.add(s);
+            body.add("dataSources", sources);
+        }
         send(session.player, Envelope.reply(env, Protocol.WELCOME, body));
     }
 
@@ -455,6 +464,7 @@ public final class MyGuiServer {
         Long previous = session.lastAttempt.get(clickKey);
         if (previous != null && now - previous < Limits.MIN_CLICK_GAP_MS) return;
         session.lastAttempt.put(clickKey, now);
+        savePersisted(session, gui.get(), env.obj("persist"));
         if (action.cooldown != null && action.cooldown > 0) {
             Long ran = session.lastRun.get(clickKey);
             if (ran != null) {
@@ -466,6 +476,10 @@ public final class MyGuiServer {
             }
         }
 
+        if (action.type.isRun()) {
+            action = withInputs(session, env, gui.get(), action);
+            if (action == null) return;
+        }
         switch (action.type) {
             case CLOSE -> {
                 session.lastRun.put(clickKey, now);
@@ -487,6 +501,62 @@ public final class MyGuiServer {
                 send(session.player, Envelope.of(Protocol.GUI_OPEN_URL, body));
             }
             case RUN_PLAYER, RUN_CONSOLE -> runClick(session, env, elementToRun, action, clickKey, now);
+        }
+    }
+
+    /**
+     * Copies an action with the player's values filled in, or returns null after telling the player why it can't run.
+     * Rules come from the stored GUI and are checked here as well, because a hand-edited file can skip the validator.
+     */
+    private Action withInputs(Session session, Envelope env, GuiDefinition gui, Action action) {
+        List<String> ids = action.inputIds();
+        Map<String, String> filled = new HashMap<>();
+        JsonObject values = env.obj("values");
+        for (String id : ids) {
+            Element input = gui.find(id).orElse(null);
+            if (!InputRules.usableInCommand(input) || GuiValidator.inList(input, gui)) {
+                brokenButton(session, env, "mygui.error.input_broken", id);
+                return null;
+            }
+            InputRules.Result result = InputRules.check(input, values == null ? null : values.get(id));
+            if (!result.isOk()) {
+                error(session.player, env, result.error(), result.args());
+                return null;
+            }
+            if (InputRules.PLAYER.equals(InputRules.inputType(input)) && input.type == ElementType.TEXT_INPUT && !platform.isOnline(result.value())) {
+                error(session.player, env, "mygui.error.input_offline", result.value());
+                return null;
+            }
+            filled.put(id, result.value());
+        }
+        Action copy = GuiCodec.GSON.fromJson(GuiCodec.GSON.toJsonTree(action), Action.class);
+        copy.command = Placeholders.fillInputs(copy.command, filled::get);
+        if (copy.more != null) copy.more = copy.more.stream().map(next -> Placeholders.fillInputs(next, filled::get)).toList();
+        copy.feedback = Placeholders.fillInputs(copy.feedback, filled::get);
+        // Anything left is a broken reference, and it must not run as literal text
+        boolean left = Placeholders.hasInputToken(copy.feedback) || copy.commands().stream().anyMatch(Placeholders::hasInputToken);
+        if (left) {
+            brokenButton(session, env, "mygui.error.input_broken", "?");
+            return null;
+        }
+        return copy;
+    }
+
+    /** Stores what the player set in fields marked for it. Only their own file, and only values that pass the field's rules. */
+    private void savePersisted(Session session, GuiDefinition gui, JsonObject values) {
+        if (values == null) return;
+        int n = 0;
+        for (var entry : values.entrySet()) {
+            if (n++ >= Limits.MAX_PERSISTED_PER_MESSAGE) return;
+            Element input = gui.find(entry.getKey()).orElse(null);
+            if (input == null || !Boolean.TRUE.equals(input.persist) || !InputRules.canPersist(input) || GuiValidator.inList(input, gui)) continue;
+            InputRules.Result result = InputRules.check(input, entry.getValue());
+            if (!result.isOk()) continue;
+            try {
+                playerData.setValue(session.player, gui.id, input.id, result.value());
+            } catch (IOException e) {
+                platform.logger().warning("Could not store a value for " + platform.name(session.player) + ": " + e.getMessage());
+            }
         }
     }
 
@@ -732,6 +802,7 @@ public final class MyGuiServer {
             case Protocol.EDITOR_RELEASE -> onRelease(session, env);
             case Protocol.EDITOR_VERSION_DELETE -> onDeleteVersions(session, env);
             case Protocol.EDITOR_SUGGEST -> onSuggest(session, env);
+            case Protocol.EDITOR_RESOLVE -> onResolve(session, env);
             case Protocol.EDITOR_TEST -> onTest(session, env);
             default -> { }
         }
@@ -754,12 +825,37 @@ public final class MyGuiServer {
             info.add(row);
         }
         body.add("actionInfo", info);
+        body.add("catalog", catalog());
         if (isCreator(session.player)) {
             JsonArray commands = new JsonArray();
             platform.runnableCommands(session.player).forEach(commands::add);
             body.add("commands", commands);
         }
         send(session.player, Envelope.reply(env, Protocol.EDITOR_LIST_RESULT, body));
+    }
+
+    /** What only the server knows about insertable values. Part of the list reply, so it is current whenever the editor opens. */
+    private JsonObject catalog() {
+        JsonObject sources = new JsonObject();
+        for (String name : dataSources.names()) {
+            JsonArray columns = new JsonArray();
+            dataSources.get(name).ifPresent(source -> {
+                try {
+                    source.columns().stream().filter(Placeholders::isValidSyntax).forEach(columns::add);
+                } catch (RuntimeException e) {
+                    // A foreign source must not take the editor down
+                    platform.logger().warning("Data source " + name + " failed to list its columns: " + e);
+                }
+            });
+            sources.add(name, columns);
+        }
+        JsonArray papi = new JsonArray();
+        platform.allowedPapi().forEach(papi::add);
+        JsonObject catalog = new JsonObject();
+        catalog.add("sources", sources);
+        catalog.add("papi", papi);
+        catalog.addProperty("papiEnabled", platform.isPapiAvailable());
+        return catalog;
     }
 
     private JsonObject guiSummary(UUID viewer, String id) {
@@ -1019,6 +1115,26 @@ public final class MyGuiServer {
         saved(session, env, Protocol.KIND_VERSION_DELETE, id, null);
     }
 
+    /** Values for the creator asking, resolved as for a player in a GUI. No draft is uploaded, and PlaceholderAPI's allow list still holds. */
+    private void onResolve(Session session, Envelope env) {
+        if (!session.suggests.tryAcquire()) return;
+        JsonObject values = new JsonObject();
+        int n = 0;
+        for (var raw : env.arr("keys")) {
+            if (n++ >= Limits.MAX_RESOLVE_KEYS) break;
+            if (!raw.isJsonPrimitive()) continue;
+            String key = raw.getAsString();
+            if (!Placeholders.isValidSyntax(key)) continue;
+            String value = PlayerView.resolveScalar(session.player, key, platform);
+            if (value == null) continue;
+            String clean = Placeholders.clean(value);
+            values.addProperty(key, clean.length() > Limits.MAX_TEXT_LENGTH ? clean.substring(0, Limits.MAX_TEXT_LENGTH) : clean);
+        }
+        JsonObject body = new JsonObject();
+        body.add("values", values);
+        send(session.player, Envelope.reply(env, Protocol.EDITOR_RESOLVE_RESULT, body));
+    }
+
     private void onSuggest(Session session, Envelope env) {
         if (!session.suggests.tryAcquire()) return;
         String partial = env.str("partial");
@@ -1087,7 +1203,7 @@ public final class MyGuiServer {
         return switch (type) {
             case Protocol.EDITOR_LIST -> isCreator(player) || isManage(player);
             case Protocol.EDITOR_LOAD, Protocol.EDITOR_CHUNK, Protocol.EDITOR_COMMIT,
-                 Protocol.EDITOR_SUGGEST, Protocol.EDITOR_TEST, Protocol.EDITOR_RELEASE -> isCreator(player);
+                 Protocol.EDITOR_SUGGEST, Protocol.EDITOR_TEST, Protocol.EDITOR_RESOLVE, Protocol.EDITOR_RELEASE -> isCreator(player);
             case Protocol.EDITOR_DELETE, Protocol.EDITOR_VERSION_DELETE -> isCreator(player) || isManage(player);
             case Protocol.EDITOR_ACCESS -> isManage(player);
             case Protocol.EDITOR_VERSIONS -> canVersions(player);
@@ -1104,6 +1220,7 @@ public final class MyGuiServer {
             element.rowTemplate = null;
             if (element.action == null) continue;
             Action action = element.action;
+            action.inputs = null;
             if (action.command != null) {
                 action.command = CommandText.normalize(action.command);
                 if (action.command.isBlank()) action.command = null;
@@ -1148,7 +1265,7 @@ public final class MyGuiServer {
         List<ValidationIssue> out = new ArrayList<>();
         if (gui.elements == null) return out;
         for (Element element : gui.elements) {
-            String tuple = GuiDiff.tuple(element);
+            String tuple = GuiDiff.tuple(gui, element);
             if (tuple == null || known.contains(tuple)) continue;
             Action action = element.action;
             if (action.command == null || action.command.isBlank()) continue;
@@ -1185,7 +1302,7 @@ public final class MyGuiServer {
         Map<String, String> out = new LinkedHashMap<>();
         if (gui == null || gui.elements == null) return out;
         for (Element element : gui.elements) {
-            String tuple = GuiDiff.tuple(element);
+            String tuple = GuiDiff.tuple(gui, element);
             if (tuple != null && element.id != null) out.put(element.id, tuple);
         }
         return out;
@@ -1194,7 +1311,7 @@ public final class MyGuiServer {
     private static void collectTuples(Set<String> into, GuiDefinition gui) {
         if (gui == null || gui.elements == null) return;
         for (Element element : gui.elements) {
-            String tuple = GuiDiff.tuple(element);
+            String tuple = GuiDiff.tuple(gui, element);
             if (tuple != null) into.add(tuple);
         }
     }
@@ -1360,7 +1477,7 @@ public final class MyGuiServer {
         int n = 0;
         if (gui == null || gui.elements == null) return 0;
         for (Element element : gui.elements) {
-            if (GuiDiff.tuple(element) == null) continue;
+            if (GuiDiff.tuple(gui, element) == null) continue;
             if (!consoleOnly || element.action.type == ActionType.RUN_CONSOLE) n++;
         }
         return n;

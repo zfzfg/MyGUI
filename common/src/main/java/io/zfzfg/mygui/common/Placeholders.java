@@ -10,11 +10,14 @@ import java.util.regex.Pattern;
 /**
  * Parsing and replacement for live data placeholders in GUI texts.
  * Syntax: {key}, e.g. {online}, {max_players}, {player}, {world}, {tps}, {ping},
- * {stat:deaths}, {row.rank}, {row.name}, {row.value}, {papi:vault_eco_balance}.
+ * {stat:deaths}, {row.rank}, {row.name}, {row.value}, {papi:vault_eco_balance}, {input.amount}.
  */
 public final class Placeholders {
     private static final Pattern PATTERN = Pattern.compile("\\{([a-zA-Z0-9_:.-]+)\\}");
     private static final Pattern KEY_SYNTAX = Pattern.compile("^[a-zA-Z0-9_:.-]{1,64}$");
+    /** Wider than {@link #PATTERN}, so a misspelled reference is reported and not silently left in a command. */
+    private static final Pattern INPUT = Pattern.compile("\\{input\\.([^{}]*)\\}");
+    private static final String INPUT_PREFIX = "input.";
 
     public static final Set<String> BUILT_IN_SCALARS = Set.of(
             "online", "max_players", "player", "world", "tps", "ping"
@@ -65,6 +68,84 @@ public final class Placeholders {
 
     public static boolean isPapi(String key) {
         return key != null && key.startsWith("papi:") && key.length() > 5;
+    }
+
+    public static boolean isInput(String key) {
+        return key != null && key.startsWith(INPUT_PREFIX) && key.length() > INPUT_PREFIX.length();
+    }
+
+    /** The element id inside {@code input.<id>}. */
+    public static String inputId(String key) {
+        return key.substring(INPUT_PREFIX.length());
+    }
+
+    public static String inputToken(String elementId) {
+        return "{" + INPUT_PREFIX + elementId + "}";
+    }
+
+    /** Element ids referenced through {@code {input.<id>}}, in order. */
+    public static List<String> inputIds(String text) {
+        if (!hasInputToken(text)) return List.of();
+        List<String> ids = new ArrayList<>();
+        Matcher m = INPUT.matcher(text);
+        while (m.find()) ids.add(m.group(1));
+        return ids;
+    }
+
+    /** True when the text still holds an input reference, also a broken one such as an unclosed brace. */
+    public static boolean hasInputToken(String text) {
+        return text != null && text.contains("{" + INPUT_PREFIX);
+    }
+
+    /** Fills only input references, in one pass, so an inserted value is never read again. A null value keeps the reference. */
+    public static String fillInputs(String text, Function<String, String> valueOf) {
+        if (!hasInputToken(text)) return text;
+        Matcher m = INPUT.matcher(text);
+        StringBuilder sb = new StringBuilder();
+        while (m.find()) {
+            String value = valueOf.apply(m.group(1));
+            m.appendReplacement(sb, Matcher.quoteReplacement(value == null ? m.group() : value));
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
+    /** The known key a typo most likely meant, or null when none is close. */
+    public static String closestKnown(String key) {
+        if (key == null) return null;
+        String best = null;
+        int bestDistance = Math.max(1, key.length() / 3) + 1;
+        for (String known : BUILT_IN_SCALARS) {
+            int d = distance(key.toLowerCase(java.util.Locale.ROOT), known);
+            if (d < bestDistance) {
+                bestDistance = d;
+                best = known;
+            }
+        }
+        for (String stat : SUPPORTED_STATS) {
+            int d = distance(key.toLowerCase(java.util.Locale.ROOT), "stat:" + stat);
+            if (d < bestDistance) {
+                bestDistance = d;
+                best = "stat:" + stat;
+            }
+        }
+        return best;
+    }
+
+    /** Edit distance. Keys are limited to 64 characters by the syntax check, so this stays cheap. */
+    private static int distance(String a, String b) {
+        int[] previous = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) previous[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            int[] row = new int[b.length() + 1];
+            row[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int swap = previous[j - 1] + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1);
+                row[j] = Math.min(swap, Math.min(previous[j], row[j - 1]) + 1);
+            }
+            previous = row;
+        }
+        return previous[b.length()];
     }
 
     /** Cleans dynamic text against formatting codes, control characters and line breaks. */

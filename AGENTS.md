@@ -65,6 +65,12 @@ errors shown on the element, clear German and English texts.
   Players receive `PlayerView` only: `gui.open` keeps `type` and `confirm` on every action and strips
   everything else (`Action.forPlayer`). Error messages name a command or template only to creators.
   `editor.load` still sends the full GUI.
+- **Inputs**: a command or feedback text reads a slider, toggle or text field through `{input.<elementId>}`. `Action.forPlayer` lists those ids in `inputs`,
+  the client sends their values with `gui.click`, and the server checks each with `InputRules` against its stored GUI and inserts the rewritten value. Free text never
+  reaches a command, also not from a hand-edited file, and `actions.yml` templates can't read fields. `GuiDiff.tuple(gui, element)` includes the rules of the fields it reads, so widening one
+  passes the rights check again. In display texts the client fills `{input.<id>}` itself. See "Eingaben" in `docs/ARCHITEKTUR.md`.
+- **Value catalog**: what the editor offers to insert comes from `ValueCatalog` plus `catalog` in `editor.list.result`. It only offers: saving is checked as before. Built-in names are translated in the client,
+  so the catalog carries only list columns (`DataSource.columns`) and `papi.allow` entries. See "Einfügbare Werte im Editor" in `docs/ARCHITEKTUR.md`.
 - **GUI access**: who may open a GUI is stored server-side in `guis/<id>.meta.json` and changed through
   `editor.access` or `/mygui access`. Both need `mygui.manage`. Saving a GUI's design never changes its access.
 - **Versions**: saving creates a new version under `versions/<id>/` and does not change what players see.
@@ -162,7 +168,7 @@ build_all.bat            # Windows: same build, then copies the jars to JARS/Cli
 ## Data
 
 - Don't commit build output (`build/`, `dist/`, `JARS/`), `run/` folders, logs or server files.
-- The client writes `.minecraft/mygui-cache`, `mygui-drafts`, `mygui-exports`, `mygui-images` and `config/mygui-editor.json`. The server writes
+- The client writes `.minecraft/mygui-cache`, `mygui-drafts`, `mygui-exports`, `mygui-images`, `mygui-blocks` and `config/mygui-editor.json`. The server writes
   `plugins/MyGUI/guis` (released GUI JSON plus `<id>.meta.json` with access rules), `versions/<id>/`
   (history; saving is not releasing), `textures`, `players` and `actions.yml`. Don't commit any of them.
 

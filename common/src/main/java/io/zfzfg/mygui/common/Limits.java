@@ -17,6 +17,12 @@ public final class Limits {
     public static final int MAX_URL_LENGTH = 512;
     /** Commands per button, including the first. */
     public static final int MAX_CHAIN_COMMANDS = 8;
+    /** Fields one button can read through {@code {input.<id>}}. Keeps the click far below the packet limit. */
+    public static final int MAX_INPUTS_PER_ACTION = 8;
+    /** Values one click or close can store. Fields of a GUI are limited anyway, this bounds a forged packet. */
+    public static final int MAX_PERSISTED_PER_MESSAGE = 32;
+    /** Placeholders one {@code editor.resolve} can ask for. */
+    public static final int MAX_RESOLVE_KEYS = 64;
     /** Lowest y a child of a scroll element may reach. */
     public static final int MAX_SCROLL_BOTTOM = 1024;
     public static final int MAX_ANIM_MS = 2000;

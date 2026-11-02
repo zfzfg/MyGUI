@@ -182,6 +182,11 @@ final class PaperBridge implements PlatformBridge {
     }
 
     @Override
+    public boolean isOnline(String name) {
+        return Bukkit.getPlayerExact(name) != null;
+    }
+
+    @Override
     public boolean isPapiAllowed(String identifier) {
         return plugin.isPapiAllowed(identifier);
     }

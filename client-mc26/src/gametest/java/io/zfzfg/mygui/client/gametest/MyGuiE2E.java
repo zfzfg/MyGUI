@@ -37,11 +37,18 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import io.zfzfg.mygui.client.core.GuiFit;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
+
+import java.lang.reflect.Field;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 
 /** Scripted run against the server from test-env: upload, player view, appear effects, editor look, the whole release flow and the rights. */
 public class MyGuiE2E implements FabricClientGameTest {
@@ -73,6 +80,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         ctx.waitTicks(10);
 
         actions(ctx);
+        inputReachesTheCommand(ctx);
         fadingImage(ctx);
         lookSurvivesPreview(ctx);
         shortcuts(ctx);
@@ -137,6 +145,36 @@ public class MyGuiE2E implements FabricClientGameTest {
         });
         ctx.waitTicks(5);
         ctx.takeScreenshot("scrolled");
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(10);
+    }
+
+    /** Drags a slider to its middle and clicks a button that reads it. The server log shows the value that arrived. */
+    private void inputReachesTheCommand(ClientGameTestContext ctx) {
+        GuiDefinition g = new GuiDefinition();
+        g.id = "e2e_input";
+        g.size = new GuiDefinition.Size(200, 80);
+        Element slider = new Element("amount", ElementType.SLIDER, new Rect(4, 4, 100, 12));
+        slider.min = 0.0;
+        slider.max = 10.0;
+        slider.value = 1.0;
+        g.elements.add(slider);
+        Element label = new Element("shown", ElementType.LABEL, new Rect(110, 4, 80, 10));
+        label.text = "Amount: {input.amount}";
+        g.elements.add(label);
+        Element send = new Element("send", ElementType.BUTTON, new Rect(4, 24, 100, 20));
+        send.text = "Send {input.amount}";
+        send.action = new Action(ActionType.RUN_PLAYER, null);
+        send.action.command = "say e2e-input-{input.amount}";
+        g.elements.add(send);
+        upload(ctx, g);
+        ctx.runOnClient(mc -> mc.player.connection.sendCommand("mygui open e2e_input"));
+        ctx.waitFor(mc -> mc.gui.screen() instanceof PlayerGuiScreen, 200);
+        mouseClick(ctx, g, 54, 10);
+        ctx.waitTicks(5);
+        ctx.takeScreenshot("input_value_shown");
+        mouseClick(ctx, g, 54, 34);
+        ctx.waitTicks(20);
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(10);
     }
@@ -327,6 +365,18 @@ public class MyGuiE2E implements FabricClientGameTest {
         if (!"mygui.error.no_permission".equals(env.str("key"))) throw new AssertionError(step + ": " + env.body());
     }
 
+    /** A real press at GUI coordinates, through the same code path as the mouse. */
+    private void mouseClick(ClientGameTestContext ctx, GuiDefinition g, int gx, int gy) {
+        ctx.runOnClient(mc -> {
+            Screen s = mc.gui.screen();
+            float scale = GuiFit.scale(g.size.w, g.size.h, s.width, s.height);
+            double x = Math.round((s.width - g.size.w * scale) / 2) + gx * scale, y = Math.round((s.height - g.size.h * scale) / 2) + gy * scale;
+            MouseButtonEvent event = new MouseButtonEvent(x, y, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+            s.mouseClicked(event, false);
+            s.mouseReleased(event);
+        });
+    }
+
     private void click(ClientGameTestContext ctx, GuiDefinition g, String id) {
         ctx.runOnClient(mc -> {
             try {
@@ -391,10 +441,42 @@ public class MyGuiE2E implements FabricClientGameTest {
         key(ctx, InputConstants.KEY_C, 'c', ctrl | InputConstants.MOD_ALT);
         boolean copied = this.<EditorState>field(ctx, "doc").hasStyleClipboard();
         if (!copied) throw new AssertionError("Ctrl+Alt+C did not copy the style");
+        valueSuggestFollowsTyping(ctx);
         ctx.runOnClient(mc -> {
             EditorState.class.cast(read(mc.gui.screen(), "doc")).markSaved();
             mc.gui.setScreen(null);
         });
+    }
+
+    /** Typing a brace in a text field offers values, the field keeps the keys, and Enter takes the first one. */
+    @SuppressWarnings("unchecked")
+    private void valueSuggestFollowsTyping(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            doc.add(ElementType.LABEL, 20, 20, "");
+            try {
+                Field dirty = EditorScreen.class.getDeclaredField("inspectorDirty");
+                dirty.setAccessible(true);
+                dirty.setBoolean(mc.gui.screen(), true);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.waitTicks(5);
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.text");
+            if (box == null) throw new AssertionError("no text field for a selected label");
+            mc.gui.screen().setFocused(box);
+            box.setFocused(true);
+            box.insertText("{onl");
+        });
+        ctx.waitTicks(3);
+        ctx.takeScreenshot("value_suggest");
+        if (field(ctx, "valueSuggest") == null) throw new AssertionError("typing a brace offered no values");
+        key(ctx, InputConstants.KEY_RETURN, 13, 0);
+        String text = ctx.computeOnClient(mc -> ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.text").getValue());
+        if (!"{online}".equals(text)) throw new AssertionError("Enter left the text at " + text);
+        if (field(ctx, "valueSuggest") != null) throw new AssertionError("the list stayed open after choosing");
     }
 
     /** The event the window delivers: scancode, layout keycode, modifiers. TestInput can't set the keycode. */

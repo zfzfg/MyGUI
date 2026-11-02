@@ -18,6 +18,9 @@ public interface PlatformBridge {
 
     String name(UUID player);
 
+    /** Whether a player with exactly this name is on the server right now. */
+    boolean isOnline(String name);
+
     /**
      * Runs a command as the player. The command has no leading slash.
      *

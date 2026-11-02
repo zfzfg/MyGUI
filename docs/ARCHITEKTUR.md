@@ -40,7 +40,7 @@ Die Editor-Oberfläche und alle Systemmeldungen sind zweisprachig (Deutsch/Engli
 
 1. **Join:** Der Client sendet `hello`. Der Server antwortet mit `welcome` (Protokoll, Serverart, Creator-Recht, Limits). Kommt nach 5 Sekunden kein `hello`, gilt der Spieler als „ohne Mod“ und erhält beim Öffnen einer GUI eine Chat-Meldung in seiner Sprache.
 2. **GUI öffnen:** Der Server sendet `gui.open` mit der Spielersicht (`PlayerView`) und den Spielerwerten. Befehlstext, Vorlagenname und Permission-Node stehen darin nicht. Der Client fragt fehlende Texturen per `texture.request` an. Der Server antwortet mit `texture.chunk`-Paketen. Der Client speichert sie nach SHA-256 im Cache. Geöffnet wird immer die freigegebene Version.
-3. **Klick:** Der Client sendet `gui.click{gui, element}`. Der Server sucht die Aktion in seiner freigegebenen Kopie, prüft Öffnen-Regel, Abstand, Rechte und führt den gespeicherten Befehl aus.
+3. **Klick:** Der Client sendet `gui.click{gui, element, values}`. Der Server sucht die Aktion in seiner freigegebenen Kopie, prüft Öffnen-Regel, Abstand, Eingabewerte und Rechte und führt den gespeicherten Befehl aus.
 4. **Editor:** `welcome` meldet `creator`, `manage`, `console` und `versions`. Der Client lädt per `editor.list`/`editor.load`, speichert per `editor.commit` (in Chunks). Speichern legt eine neue Version an und ändert für Spieler nichts. Erst Freigeben schreibt `guis/<id>.json`. Der Server prüft jede Anfrage erneut gegen das passende Recht.
 
 ### Protokoll
@@ -78,26 +78,28 @@ Ein Kanal: `mygui:main`. Jedes Paket ist ein Umschlag:
 
 Das letzte Paket `editor.commit{upload, kind, sha256, message, release, baseVersion, force}` schließt den Upload ab. Der Server setzt die Teile zusammen, prüft den Hash und verarbeitet erst danach.
 
-**Nachrichtentypen (Protokoll 4):**
+**Nachrichtentypen (Protokoll 5):**
 
 | Richtung | Typ | Zweck |
 |---|---|---|
 | C→S | `hello` | Protokoll, Mod-Version, MC-Version, Sprache |
-| S→C | `welcome` | Protokoll, `serverType`, `creator`, `manage`, `console`, `versions`, Limits, `papiEnabled`, `allowedPapi`, `dataSources` |
+| S→C | `welcome` | Protokoll, `serverType`, `creator`, `manage`, `console`, `versions`, Limits, `papiEnabled`. Nur an Creator und Verwalter: `allowedPapi`, `dataSources` |
 | S→C | `error` / `toast` | Übersetzungsschlüssel + Argumente |
 | S→C | `gui.open` / `gui.close` | Spielersicht anzeigen / schließen. `preview` markiert eine alte Version |
 | S→C | `gui.update` | Live-Aktualisierung geänderter Textwerte oder Listen-Elemente bei offener GUI |
-| C→S | `gui.click` | Element angeklickt |
+| C→S | `gui.click` | Element angeklickt. `values` trägt die Felder aus `action.inputs`, `persist` die Felder, die der Server behalten soll |
+| C→S | `gui.closed` | GUI geschlossen, optional mit `persist` |
 | C→S | `gui.view` | Alte Version nur ansehen, führt nichts aus |
 | C→S | `gui.custom` | Spieleranpassung setzen |
 | C→S | `texture.request` | fehlende Hashes |
 | S→C | `texture.chunk` | Texturdaten |
 | C→S | `editor.list` / `editor.load` / `editor.delete` | Editor-Verwaltung. `load` kann eine Version nennen |
-| S→C | `editor.list.result` / `editor.load.result` / `editor.saved` | Antworten, inklusive Rechte-Flags und Versionsstand |
+| S→C | `editor.list.result` / `editor.load.result` / `editor.saved` | Antworten, inklusive Rechte-Flags und Versionsstand. `editor.list.result` trägt `catalog`: Spalten pro Datenquelle, Einträge aus `papi.allow`, `papiEnabled` |
 | C→S | `editor.chunk` / `editor.commit` | Upload von GUI-JSON oder PNG |
 | C→S | `editor.access` | Öffnen-Regel ändern (`mygui.manage`) |
 | C→S | `editor.versions` / `editor.release` / `editor.version.delete` | Verlauf, Freigeben, Löschen |
 | C→S | `editor.suggest` / `editor.test` | Befehlsvorschläge und ein echter Testlauf |
+| C→S | `editor.resolve` | Echte Werte von bis zu 64 Platzhaltern für den fragenden Creator, Antwort `editor.resolve.result` |
 
 ### Editor-Einstellungen (nur Client)
 
@@ -145,11 +147,11 @@ MyGUI/
 
 ## 3. Datenmodell
 
-### GUI-Definition (Schema 6)
+### GUI-Definition (Schema 7)
 
 ```json
 {
-  "schema": 6,
+  "schema": 7,
   "id": "shop",
   "title": "Shop ({online}/{max_players})",
   "size": { "w": 220, "h": 140 },
@@ -190,6 +192,7 @@ MyGUI/
 ```
 
 - **Elementtypen:** `panel`, `label`, `button`, `image`, `toggle`, `slider`, `text_input`, `item`, `scroll`.
+- **Schema 7 ergänzt optional:** `step`, `inputType` (`text`, `integer`, `player`), `maxLength` und `persist` an Eingabefeldern, dazu den Platzhalter `{input.<id>}`. In Texten und Tooltips zeigt ihn der Client mit dem aktuellen Wert, in Befehlen und `feedback` setzt ihn der Server nach der Prüfung ein. `text` ist bei `text_input` der Startwert. Regeln und Ablauf stehen unter [Eingaben](#eingaben).
 - **Schema 6:** Fehlt `background.color` oder `background.border`, heißt das jetzt "keine Farbe" bzw. unter einem Design "Farbe der Palette". Vorher setzte das Laden still die Standardfarbe ein und überdeckte so jedes Design. Die Migration trägt bei GUIs ohne Design die Standardfarbe ein und entfernt sie bei GUIs mit Design.
 - **Schema 5 ergänzt optional:** `background.skin` und `style.skin` (Pixel-Designs: `vanilla`, `deepslate`, `stone`, `oak`, `parchment`, `nether`, `end`, `prismarine`; bei Elementen zusätzlich `flat`). Ohne Design bleibt das alte flache Aussehen, ein Element ohne eigenes Design folgt der GUI. Eigene Farben überschreiben die Palette, die Kanten werden daraus abgeleitet. Die Paletten liegen im Client (`Skin`), der Server prüft nur die IDs (`Skins`).
 - **Schema 4 ergänzt:**
@@ -204,7 +207,7 @@ MyGUI/
 - **Einblend-Effekt:** `anim` mit `preset` (`fade`, `slide_up`, `slide_down`, `slide_left`, `slide_right`, `scale`), `duration` und `delay` bis 2000 ms. Läuft nur beim Client, dort abschaltbar. Items haben keine Deckkraft und erscheinen deshalb nach der halben Einblendung.
 - **Aktionen:** `open_gui` (ref = GUI-ID), `close`, `open_url` (`url`, nur http/https; der Server schickt `gui.open_url` erst nach dem Klick, der Client fragt immer nach), `run_player`/`run_console`. Bei `run_*` steht entweder `command` (Freitext) oder `ref` (Vorlage). Zu `command` kann `more` bis zu 7 weitere Befehle mit demselben Modus ergänzen: Der Server prüft vor dem Start alle Rechte und stoppt beim ersten Fehler. Dazu optional `permission`, `closeAfter`, `cooldown`, `confirm`, `feedback`, `whenDenied`.
 - **Versionierung:** `schema` wird beim Laden geprüft. Ältere Schemata laufen durch `SchemaMigrator`, neuere werden abgelehnt. Ältere Schemata bleiben gültig: die Schritte setzen meist nur die Nummer.
-- **Spieler sehen keine Befehle.** `gui.open` geht durch `PlayerView` und enthält bei jeder Aktion nur `type` und `confirm`. Kann ein Knopf nicht laufen, nennt die Fehlermeldung den Befehl oder die Vorlage nur Spielern mit `mygui.creator`, alle anderen bekommen `mygui.error.button_broken`.
+- **Spieler sehen keine Befehle.** `gui.open` geht durch `PlayerView` und enthält bei jeder Aktion nur `type`, `confirm` und `inputs` (IDs der Felder, die der Knopf liest). Kann ein Knopf nicht laufen, nennt die Fehlermeldung den Befehl oder die Vorlage nur Spielern mit `mygui.creator`, alle anderen bekommen `mygui.error.button_broken`.
 
 ### Befehls-Vorlagen (`plugins/MyGUI/actions.yml`)
 
@@ -218,6 +221,38 @@ shop_buy:
 
 Vorlagen sind optional. Ein Creator mit `mygui.creator` kann den Befehl auch direkt am Button eintragen. Bei einer Vorlage entscheidet `as` in dieser Datei, nicht der Button. Konsolen-Freitext braucht zusätzlich `mygui.command.console` und immer eine Permission (`mygui.public` heißt: jeder mit GUI-Zugriff).
 
+### Eingaben
+
+Ein Slider, Schalter oder Textfeld löst nie selbst einen Befehl aus. Ein Knopf liest den Wert über `{input.<Element-ID>}`.
+
+| Feld | Wert im Befehl | Prüfung beim Klick |
+|---|---|---|
+| Slider, Zahlenfeld (`inputType: integer`) | Zahl, neu geschrieben (`007` wird `7`) | nur ASCII-Ziffern, `min`, `max` (höchstens ±2147483647), `step` |
+| Schalter | `true` oder `false` | genau diese Werte |
+| Spielername (`inputType: player`) | Name | `^[a-zA-Z0-9_]{1,16}$` und der Spieler ist online |
+| Freier Text (`inputType: text`) | nicht erlaubt | Klick wird abgelehnt |
+
+**Ablauf:** `gui.open` nennt pro Knopf in `action.inputs` die Felder, die er liest, höchstens 8. Der Client prüft sie mit denselben Regeln (`InputRules`) und markiert ein falsches Feld, das ist nur Hilfe. `gui.click` trägt die Werte als Strings in `values`. Der Server nimmt Regeln und Befehl aus seiner gespeicherten GUI, prüft jeden Wert und setzt ihn ein. Danach laufen die üblichen Rechteprüfungen auf dem fertigen Text. Ein ungültiger oder fehlender Wert lehnt den Klick ab und startet keinen Cooldown. Bleibt ein `{input.` übrig, läuft nichts.
+
+**Regeln:**
+- Felder in einer Listenzeile sind nicht lesbar, weil jede Zeile eine eigene Kopie hat. Ein Knopf in einer Zeile darf ein Feld außerhalb der Liste lesen.
+- `GuiDiff.tuple` enthält Typ, `min`, `max` und `step` jedes gelesenen Felds. Wer ein Feld eines freigegebenen Konsolenbefehls weitet, durchläuft die Rechteprüfung erneut.
+- Der Klick hält alle Regeln selbst ein, weil von Hand geänderte Dateien auch mit Validator-Problemen laden.
+- `actions.yml` lehnt `{input.…}` beim Laden ab. Eine Vorlage legt keine Grenzen fest, und jeder Creator könnte ein Feld mit beliebigem Bereich anhängen.
+- Es gibt keine Regex vom Creator, weil sie im Haupt-Thread gegen Spielereingaben laufen würden.
+
+**Werte behalten (`persist`):** Der Creator schaltet es pro Slider, Schalter oder Zahlenfeld ein, ein neues Recht gibt es nicht. `gui.click` und `gui.closed` tragen die Werte in `persist`, denn ein Schließen-Knopf lässt den Server schließen, und danach kommt kein `gui.closed`. Der Server prüft gegen die gespeicherte GUI und schreibt nur bei einer Änderung. Der Wert gilt nur in dieser GUI. Passt er nach einer GUI-Änderung nicht mehr, wird er beim Slider eingepasst, beim Zahlenfeld gilt wieder der Startwert.
+
+**Noch nicht gebaut, jeweils eine eigene Entscheidung:** Formulare mit Freitext (neue Aktionsart, Ziel, Begrenzung, Moderation), Suche in Listen, Rechnungen wie eine Preisanzeige, Vorlagen mit eigenen Feldgrenzen, behaltene Werte in anderen GUIs, Fortschrittsbalken.
+
+### Einfügbare Werte im Editor
+
+Der Picker und die Vorschläge beim Tippen von `{` nutzen `ValueCatalog`. Eingebaute Namen sind im Client übersetzt. `catalog` in `editor.list.result` ergänzt nur, was der Client nicht wissen kann: Spalten pro Datenquelle (`DataSource.columns`) und Einträge aus `papi.allow`. Der Katalog bietet nur an und ändert keine Rechte, jede Speicherung wird weiter geprüft. PlaceholderAPI kennt keine Liste aller Platzhalter, deshalb gibt es zusätzlich ein freies Eintippen.
+
+`editor.resolve` schickt nur Schlüssel, höchstens 64, und braucht so keinen Upload eines unfertigen Entwurfs. Es verlangt `mygui.creator`, hält `papi.allow` ein und liefert Werte nur an den Fragenden. Bausteine liegen in `.minecraft/mygui-blocks` und bleiben im Client. Enthaltene Befehle durchlaufen beim Speichern der GUI die normale Rechteprüfung.
+
+**Plugin-Schnittstelle für fremde Werte: bewusst nicht gebaut.** `PlayerView` läuft synchron im Haupt-Thread, ein Zeitlimit bräuchte also einen Cache wie `papiCache`. Andere Plugins bräuchten `softdepend`, und der Validator einen Namensraum wie `{ext:…}`. PlaceholderAPI deckt viele Werte schon ab, und `registerDataSource` gibt es für Listen. Deshalb erst bauen, wenn ein konkretes Plugin es braucht.
+
 ### Versionen und Zugriff
 
 `guis/<id>.json` ist die freigegebene Fassung. `guis/<id>.meta.json` enthält nur, wer öffnen darf (`all`, `permission`, `admin`). Der Verlauf liegt in `versions/<id>/`. Speichern erzeugt eine neue Version und ändert die freigegebene Datei nicht. `/mygui open` und `open_gui` öffnen immer die freigegebene Version. Alte Versionen sind reine Ansicht (`gui.view`, Recht `mygui.versions`).
@@ -227,10 +262,10 @@ Fällt ein Schritt beim Speichern aus, geht der Index im Speicher auf den Stand 
 ### Spieleranpassungen (`plugins/MyGUI/players/<uuid>.json`)
 
 ```json
-{ "shop": { "btn_buy": { "style.color": "#FF3A7BD5" } } }
+{ "shop": { "btn_buy": { "style.color": "#FF3A7BD5" }, "volume": { "value": "70" } } }
 ```
 
-Die Werte werden **serverseitig** gespeichert, damit Admins sie einsehen und zurücksetzen können und sie auf jedem Gerät gelten. Gespeichert wird nur, was das Element in `playerEditable` freigibt.
+Die Werte werden **serverseitig** gespeichert, damit Admins sie einsehen und zurücksetzen können und sie auf jedem Gerät gelten. Gespeichert wird nur, was das Element in `playerEditable` freigibt, und unter `value` der letzte Wert eines Felds mit `persist`. Eine defekte Datei wird gemeldet und nicht überschrieben: Der Spieler arbeitet ohne Anpassungen weiter, Änderungen schlagen fehl, bis ein Admin sie repariert hat und der Spieler neu joint.
 
 ---
 
@@ -239,7 +274,7 @@ Die Werte werden **serverseitig** gespeichert, damit Admins sie einsehen und zur
 | Schutz | Umsetzung |
 |---|---|
 | Rechte | Jede Editor-Anfrage prüft das passende Recht erneut: `mygui.creator` für Entwurf und Befehle, `mygui.command.console` für Konsolen-Freitext, `mygui.manage` für die Öffnen-Regel und das Löschen, `mygui.versions` für den Verlauf. `mygui.admin` darf jede GUI öffnen. Die Flags im Client steuern nur die Anzeige. |
-| Befehle | Der Client sendet beim Klick nur `gui` + `element`. Der Server nimmt die Aktion aus der **freigegebenen** Kopie. Freitext wird beim Speichern geprüft (nur neue oder geänderte Tupel) und beim Klick noch einmal für den Klicker. `%player%` ist der einzige Platzhalter. Konsolen-Freitext ohne Permission läuft nie. |
+| Befehle | Der Client sendet beim Klick `gui`, `element` und die Werte der Felder, die der Knopf liest. Der Server nimmt die Aktion aus der **freigegebenen** Kopie. Freitext wird beim Speichern geprüft (nur neue oder geänderte Tupel) und beim Klick noch einmal für den Klicker. Platzhalter sind `%player%` und `{input.<id>}`. Eingaben prüft `InputRules` bei jedem Klick gegen die gespeicherte GUI, und der Server setzt nur den neu geschriebenen Wert ein. Freitext erreicht nie einen Befehl. Das Tupel enthält die Regeln gelesener Felder, ein geweitetes Feld wird also neu geprüft. Konsolen-Freitext ohne Permission läuft nie. |
 | Offene GUI | Ein Klick zählt nur, wenn der Server diese GUI dem Spieler gerade geöffnet hat. |
 | Validierung | `GuiValidator` prüft beim Speichern: IDs `[a-z0-9_-]{1,32}`, ≤ 256 Elemente, Texte ≤ 256 Zeichen, Rechtecke innerhalb der GUI, Größe ≤ 512 × 320, bekannte Typen, Farben im Format, Aktionsziel existiert. |
 | Pakete | Größe ≤ 32 KiB vom Client, entpackt ≤ 1 MiB (gegen Zip-Bomben), JSON-Tiefe begrenzt, unbekannte Typen werden ignoriert. |

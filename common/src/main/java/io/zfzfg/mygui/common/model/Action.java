@@ -1,7 +1,12 @@
 package io.zfzfg.mygui.common.model;
 
+import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.Placeholders;
+
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * What a click does. A button runs either a template ({@link #ref}) from the server's
@@ -34,15 +39,27 @@ public class Action {
      * {@code null} or {@code normal}, {@code disabled}, {@code hidden}.
      */
     public String whenDenied;
+    /** Set by the server on the player view: the fields the client sends with a click. Not authored. */
+    public List<String> inputs;
 
     public Action() {}
 
-    /** What a player's client gets: the kind and the confirm text. The server keeps the rest for the click. */
+    /** What a player's client gets: the kind, the confirm text and which fields to send. The server keeps the rest for the click. */
     public Action forPlayer() {
         Action view = new Action();
         view.type = type;
         view.confirm = confirm;
+        List<String> needed = inputIds();
+        view.inputs = needed.isEmpty() ? null : needed;
         return view;
+    }
+
+    /** Elements this action reads through {@code {input.<id>}}. Capped, so a hand-edited file can't make the click packet too large. */
+    public List<String> inputIds() {
+        Set<String> ids = new LinkedHashSet<>();
+        for (String text : commands()) ids.addAll(Placeholders.inputIds(text));
+        if (feedback != null) ids.addAll(Placeholders.inputIds(feedback));
+        return ids.stream().limit(Limits.MAX_INPUTS_PER_ACTION).toList();
     }
 
     /** All free-text commands in run order. */

@@ -27,18 +27,24 @@ public final class GuiDiff {
             Element prev = older.get(entry.getKey());
             if (prev == null) {
                 added++;
-                if (tuple(entry.getValue()) != null) commands++;
+                if (tuple(after, entry.getValue()) != null) commands++;
             } else if (!same(prev, entry.getValue())) {
                 changed++;
-                if (commandChanged(prev, entry.getValue())) commands++;
+                if (commandChanged(before, prev, after, entry.getValue())) commands++;
+            } else if (commandChanged(before, prev, after, entry.getValue())) {
+                // The button looks the same, but a field it reads got other rules
+                commands++;
             }
         }
         for (String id : older.keySet()) if (!newer.containsKey(id)) removed++;
         return new Changes(added, removed, changed, commands);
     }
 
-    /** Identity of a runnable action: type, command text, template name, permission. */
-    public static String tuple(Element element) {
+    /**
+     * Identity of a runnable action: type, command text, template name, permission and the rules of the fields it reads.
+     * Widening a field widens what the command can do, so that has to count as new and pass the rights check again.
+     */
+    public static String tuple(GuiDefinition gui, Element element) {
         if (element == null) return null;
         Action a = element.action;
         if (a == null || a.type == null || !a.type.isRun()) return null;
@@ -47,12 +53,26 @@ public final class GuiDiff {
         if (command == null && ref == null) return null;
         // Includes the chained commands: a changed chain must count as new, or it would skip the rights check
         return a.type.name() + "\0" + n(command) + "\0" + n(ref) + "\0" + n(blank(a.permission))
-                + (a.more == null || a.more.isEmpty() ? "" : "\0" + String.join("\0", a.commands()));
+                + (a.more == null || a.more.isEmpty() ? "" : "\0" + String.join("\0", a.commands()))
+                + inputRules(gui, a);
     }
 
-    private static boolean commandChanged(Element before, Element after) {
-        String next = tuple(after);
-        return next != null && !next.equals(tuple(before));
+    /** Empty without inputs, so tuples of older GUIs stay what they were. */
+    private static String inputRules(GuiDefinition gui, Action a) {
+        StringBuilder out = new StringBuilder();
+        for (String id : a.inputIds()) {
+            Element input = gui == null ? null : gui.find(id).orElse(null);
+            out.append('\0').append(id).append('=');
+            if (input == null) out.append('?');
+            else out.append(input.type).append(' ').append(InputRules.inputType(input)).append(' ')
+                    .append(InputRules.min(input)).append(' ').append(InputRules.max(input)).append(' ').append(InputRules.step(input));
+        }
+        return out.toString();
+    }
+
+    private static boolean commandChanged(GuiDefinition beforeGui, Element before, GuiDefinition afterGui, Element after) {
+        String next = tuple(afterGui, after);
+        return next != null && !next.equals(tuple(beforeGui, before));
     }
 
     private static boolean same(Element a, Element b) {

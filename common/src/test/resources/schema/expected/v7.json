@@ -1,0 +1,441 @@
+{
+  "schema": 7,
+  "id": "v7",
+  "title": "Schema 7",
+  "size": {
+    "w": 300,
+    "h": 200
+  },
+  "background": {
+    "color": "#FF101010",
+    "color2": "#FF000000",
+    "border": "#FF202020",
+    "texture": "abababababababababababababababababababababababababababababababab",
+    "skin": "oak"
+  },
+  "refresh": 5,
+  "elements": [
+    {
+      "id": "panel",
+      "type": "panel",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 50,
+        "h": 50
+      },
+      "style": {
+        "color": "#FF112233",
+        "hoverColor": "#FF223344",
+        "textColor": "#FFFFFFFF",
+        "hoverTextColor": "#FFEEEEEE",
+        "border": "#FF000000",
+        "align": "center",
+        "scale": 2,
+        "shadow": true,
+        "icon": "abababababababababababababababababababababababababababababababab"
+      },
+      "playerEditable": [
+        "style.color",
+        "style.border"
+      ]
+    },
+    {
+      "id": "label",
+      "type": "label",
+      "rect": {
+        "x": 60,
+        "y": 0,
+        "w": 50,
+        "h": 10
+      },
+      "text": "Label",
+      "style": {},
+      "playerEditable": []
+    },
+    {
+      "id": "image",
+      "type": "image",
+      "rect": {
+        "x": 60,
+        "y": 15,
+        "w": 16,
+        "h": 16
+      },
+      "style": {
+        "icon": "abababababababababababababababababababababababababababababababab"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "buy",
+      "type": "button",
+      "rect": {
+        "x": 60,
+        "y": 35,
+        "w": 50,
+        "h": 20
+      },
+      "text": "Buy",
+      "style": {},
+      "action": {
+        "type": "run_console",
+        "ref": "shop_buy"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "kit",
+      "type": "button",
+      "rect": {
+        "x": 60,
+        "y": 60,
+        "w": 50,
+        "h": 20
+      },
+      "text": "Kit",
+      "style": {},
+      "action": {
+        "type": "run_player",
+        "ref": "vip"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "next",
+      "type": "button",
+      "rect": {
+        "x": 60,
+        "y": 85,
+        "w": 50,
+        "h": 20
+      },
+      "text": "Next",
+      "style": {},
+      "action": {
+        "type": "open_gui",
+        "ref": "v1"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "close",
+      "type": "button",
+      "rect": {
+        "x": 60,
+        "y": 110,
+        "w": 50,
+        "h": 20
+      },
+      "text": "Close",
+      "style": {},
+      "action": {
+        "type": "close"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "toggle",
+      "type": "toggle",
+      "rect": {
+        "x": 120,
+        "y": 0,
+        "w": 50,
+        "h": 12
+      },
+      "style": {},
+      "playerEditable": [],
+      "checked": true
+    },
+    {
+      "id": "slider",
+      "type": "slider",
+      "rect": {
+        "x": 120,
+        "y": 20,
+        "w": 50,
+        "h": 12
+      },
+      "style": {},
+      "playerEditable": [],
+      "min": 0.0,
+      "max": 10.0,
+      "value": 2.5,
+      "step": 2,
+      "persist": true
+    },
+    {
+      "id": "input",
+      "type": "text_input",
+      "rect": {
+        "x": 120,
+        "y": 40,
+        "w": 50,
+        "h": 16
+      },
+      "style": {},
+      "playerEditable": [],
+      "placeholder": "Name",
+      "maxLength": 12
+    },
+    {
+      "id": "cmd",
+      "type": "button",
+      "rect": {
+        "x": 180,
+        "y": 0,
+        "w": 50,
+        "h": 20
+      },
+      "text": "Cmd",
+      "style": {},
+      "action": {
+        "type": "run_console",
+        "command": "warp spawn %player%",
+        "permission": "mygui.public",
+        "closeAfter": true,
+        "cooldown": 30,
+        "confirm": "Sure?",
+        "feedback": "Done",
+        "whenDenied": "disabled"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "item",
+      "type": "item",
+      "rect": {
+        "x": 180,
+        "y": 25,
+        "w": 16,
+        "h": 16
+      },
+      "style": {},
+      "playerEditable": [],
+      "item": "minecraft:diamond",
+      "tooltip": "Shiny",
+      "hoverSound": "minecraft:ui.button.click",
+      "clickSound": "minecraft:ui.button.click",
+      "group": "g1"
+    },
+    {
+      "id": "picture",
+      "type": "image",
+      "rect": {
+        "x": 200,
+        "y": 25,
+        "w": 16,
+        "h": 16
+      },
+      "style": {
+        "icon": "abababababababababababababababababababababababababababababababab",
+        "color2": "#FF445566",
+        "fit": "cover"
+      },
+      "playerEditable": [],
+      "group": "g1"
+    },
+    {
+      "id": "scroll",
+      "type": "scroll",
+      "rect": {
+        "x": 0,
+        "y": 100,
+        "w": 50,
+        "h": 50
+      },
+      "style": {},
+      "playerEditable": []
+    },
+    {
+      "id": "inside",
+      "type": "label",
+      "rect": {
+        "x": 2,
+        "y": 180,
+        "w": 40,
+        "h": 10
+      },
+      "text": "Inside",
+      "style": {},
+      "playerEditable": [],
+      "parent": "scroll",
+      "anim": {
+        "preset": "fade",
+        "duration": 500,
+        "delay": 100
+      }
+    },
+    {
+      "id": "chain",
+      "type": "button",
+      "rect": {
+        "x": 180,
+        "y": 45,
+        "w": 50,
+        "h": 20
+      },
+      "style": {},
+      "action": {
+        "type": "run_player",
+        "command": "warp a",
+        "more": [
+          "warp b"
+        ]
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "link",
+      "type": "button",
+      "rect": {
+        "x": 180,
+        "y": 70,
+        "w": 50,
+        "h": 20
+      },
+      "style": {},
+      "action": {
+        "type": "open_url",
+        "url": "https://example.com/"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "list",
+      "type": "scroll",
+      "rect": {
+        "x": 180,
+        "y": 100,
+        "w": 100,
+        "h": 50
+      },
+      "style": {},
+      "playerEditable": [],
+      "list": {
+        "source": "online",
+        "limit": 5,
+        "rowHeight": 12
+      }
+    },
+    {
+      "id": "row",
+      "type": "label",
+      "rect": {
+        "x": 182,
+        "y": 102,
+        "w": 90,
+        "h": 10
+      },
+      "text": "{row.name} {online}",
+      "style": {},
+      "playerEditable": [],
+      "parent": "list"
+    },
+    {
+      "id": "default",
+      "type": "scroll",
+      "rect": {
+        "x": 60,
+        "y": 140,
+        "w": 50,
+        "h": 50
+      },
+      "style": {},
+      "playerEditable": [],
+      "list": {
+        "source": "online",
+        "limit": 10,
+        "rowHeight": 16
+      }
+    },
+    {
+      "id": "stat",
+      "type": "label",
+      "rect": {
+        "x": 120,
+        "y": 60,
+        "w": 50,
+        "h": 10
+      },
+      "text": "{stat:deaths} {player} {tps}",
+      "style": {},
+      "playerEditable": []
+    },
+    {
+      "id": "skinned",
+      "type": "panel",
+      "rect": {
+        "x": 120,
+        "y": 75,
+        "w": 50,
+        "h": 20
+      },
+      "style": {
+        "skin": "deepslate"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "amount",
+      "type": "text_input",
+      "rect": {
+        "x": 120,
+        "y": 125,
+        "w": 50,
+        "h": 16
+      },
+      "text": "1",
+      "style": {},
+      "playerEditable": [],
+      "min": 1.0,
+      "max": 64.0,
+      "inputType": "integer"
+    },
+    {
+      "id": "target",
+      "type": "text_input",
+      "rect": {
+        "x": 120,
+        "y": 145,
+        "w": 50,
+        "h": 16
+      },
+      "style": {},
+      "playerEditable": [],
+      "inputType": "player"
+    },
+    {
+      "id": "give",
+      "type": "button",
+      "rect": {
+        "x": 120,
+        "y": 165,
+        "w": 50,
+        "h": 20
+      },
+      "text": "Give {input.amount}",
+      "style": {},
+      "action": {
+        "type": "run_player",
+        "command": "give {input.target} diamond {input.amount} {input.slider}",
+        "feedback": "{input.toggle}"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "flat",
+      "type": "panel",
+      "rect": {
+        "x": 120,
+        "y": 100,
+        "w": 50,
+        "h": 20
+      },
+      "style": {
+        "skin": "flat"
+      },
+      "playerEditable": []
+    }
+  ]
+}

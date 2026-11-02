@@ -1,8 +1,10 @@
 package io.zfzfg.mygui.client.core;
 
 import io.zfzfg.mygui.common.GuiCodec;
+import io.zfzfg.mygui.common.InputRules;
 import io.zfzfg.mygui.common.ListExpander;
 import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.Placeholders;
 import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.ElementType;
@@ -238,6 +240,8 @@ public final class EditorState {
 
     // ── Änderungen (Aufrufer setzt vorher checkpoint()) ─────────────────────────
 
+    /** Labels the first source creates. A source can have more columns, they stay available through the value picker. */
+    private static final int MAX_WIZARD_COLUMNS = 3;
     private static final String STARTER_ROW = "{row.rank}. {row.name}: {row.value}";
 
     public boolean canAdd() {
@@ -289,7 +293,11 @@ public final class EditorState {
     }
 
     public void copy() {
-        clipboard = selected().stream().map(e -> GuiCodec.GSON.fromJson(GuiCodec.GSON.toJsonTree(e), Element.class)).toList();
+        clipboard = selectionCopy();
+    }
+
+    public List<Element> selectionCopy() {
+        return selected().stream().map(e -> GuiCodec.GSON.fromJson(GuiCodec.GSON.toJsonTree(e), Element.class)).toList();
     }
 
     public boolean hasClipboard() {
@@ -297,20 +305,35 @@ public final class EditorState {
     }
 
     public void paste() {
-        if (clipboard.isEmpty()) return;
+        insert(clipboard);
+    }
+
+    /** Adds copies of elements, from the clipboard or a saved block, and selects them. */
+    public void insert(List<Element> source) {
+        if (source.isEmpty()) return;
         selection.clear();
         // A pasted group is a new group, or the copy would select together with its original
         Map<String, String> groups = new HashMap<>();
-        for (Element src : clipboard) {
+        Map<String, String> ids = new HashMap<>();
+        List<Element> added = new ArrayList<>();
+        for (Element src : source) {
             if (!canAdd()) break;
             Element e = GuiCodec.GSON.fromJson(GuiCodec.GSON.toJsonTree(src), Element.class);
             e.id = uniqueId(baseOf(src.id));
+            ids.put(src.id, e.id);
             if (src.group != null) e.group = groups.computeIfAbsent(src.group, g -> uniqueGroup());
             e.rect.x += PASTE_OFFSET;
             e.rect.y += PASTE_OFFSET;
-            clamp(e);
             gui.elements.add(e);
+            added.add(e);
             selection.add(e.id);
+        }
+        // Copied together, a button keeps reading its own copy of the field, and a row its own list
+        for (Element e : added) {
+            if (ids.containsKey(e.parent)) e.parent = ids.get(e.parent);
+            else if (e.parent != null && gui.find(e.parent).isEmpty()) e.parent = null;
+            rewriteInputReferences(e, ids);
+            clamp(e);
         }
         revalidate();
     }
@@ -457,10 +480,40 @@ public final class EditorState {
         if (locked.remove(e.id)) locked.add(newId);
         if (hidden.remove(e.id)) hidden.add(newId);
         for (Element child : gui.elements) if (e.id.equals(child.parent)) child.parent = newId;
+        for (Element o : gui.elements) rewriteInputReferences(o, Map.of(e.id, newId));
         e.id = newId;
         if (wasSelected) selection.add(newId);
         revalidate();
         return true;
+    }
+
+    /** Texts and commands read a field by its id, and a changed id must not silently break them. */
+    private static void rewriteInputReferences(Element o, Map<String, String> ids) {
+        java.util.function.UnaryOperator<String> rewrite = text -> Placeholders.fillInputs(text, id -> ids.containsKey(id) ? Placeholders.inputToken(ids.get(id)) : null);
+        o.text = rewrite.apply(o.text);
+        o.tooltip = rewrite.apply(o.tooltip);
+        if (o.action == null) return;
+        o.action.command = rewrite.apply(o.action.command);
+        o.action.confirm = rewrite.apply(o.action.confirm);
+        o.action.feedback = rewrite.apply(o.action.feedback);
+        if (o.action.more != null) o.action.more = new ArrayList<>(o.action.more.stream().map(rewrite).toList());
+    }
+
+    /** Changes a field's format. Only a number has a range, only free text a length limit. */
+    public void setInputType(Element e, String type) {
+        e.inputType = InputRules.TEXT.equals(type) ? null : type;
+        boolean number = InputRules.INTEGER.equals(type);
+        if (number) {
+            if (e.min == null) e.min = 1.0;
+            if (e.max == null) e.max = 64.0;
+        } else {
+            e.min = null;
+            e.max = null;
+            e.step = null;
+            e.persist = null;
+        }
+        if (!InputRules.TEXT.equals(type)) e.maxLength = null;
+        revalidate();
     }
 
     /** Lowest y the element may reach. Children of a scroll element can go below the GUI. */
@@ -514,6 +567,37 @@ public final class EditorState {
             row.parent = scroll.id;
             clamp(row);
             gui.elements.add(row);
+        }
+        revalidate();
+    }
+
+    /**
+     * Same, but the first source brings one label per column, spread across the row, so the list shows its data
+     * right away. Each label is a normal element the creator can move or delete afterwards.
+     */
+    public void setListSource(Element scroll, String source, List<String> columns) {
+        boolean hasRow = gui.elements.stream().anyMatch(o -> scroll.id.equals(o.parent));
+        List<String> shown = columns.stream().limit(MAX_WIZARD_COLUMNS).toList();
+        if (hasRow || shown.isEmpty() || gui.elements.size() + shown.size() > Limits.MAX_ELEMENTS) {
+            setListSource(scroll, source);
+            return;
+        }
+        if (scroll.list == null) scroll.list = new Element.ListConfig();
+        scroll.list.source = source;
+        Rect r = scroll.rect;
+        int inner = Math.max(shown.size(), r.w - 6);
+        // The first column is usually a short rank, the others share what is left
+        int first = shown.size() == 1 ? inner : Math.min(inner / shown.size(), 20);
+        int rest = shown.size() == 1 ? 0 : (inner - first) / (shown.size() - 1);
+        int x = r.x + 3;
+        for (int i = 0; i < shown.size(); i++) {
+            int w = Math.max(1, i == 0 ? first : rest);
+            Element cell = new Element(uniqueId(ElementType.LABEL.id()), ElementType.LABEL, new Rect(x, r.y + 3, w, 10));
+            cell.text = "{row." + shown.get(i) + "}";
+            cell.parent = scroll.id;
+            clamp(cell);
+            gui.elements.add(cell);
+            x += w;
         }
         revalidate();
     }

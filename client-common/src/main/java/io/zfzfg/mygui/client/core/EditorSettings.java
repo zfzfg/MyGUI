@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import io.zfzfg.mygui.common.Colors;
+import io.zfzfg.mygui.common.Placeholders;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,6 +17,7 @@ public final class EditorSettings {
     public static final int SCALE_GAME = 0;
     public static final int MAX_SCALE = 8;
     public static final int MAX_RECENT_COLORS = 8;
+    public static final int MAX_RECENT_VALUES = 6;
     public static final int[] GRID_SIZES = {1, 2, 4, 8};
     public static final int GRID_WEAK = 0, GRID_MEDIUM = 1, GRID_STRONG = 2;
 
@@ -31,6 +33,8 @@ public final class EditorSettings {
     public boolean reduceMotion;
     /** Newest first, as chosen in the colour popup. */
     public List<Integer> recentColors = new ArrayList<>();
+    /** Newest first, placeholder keys as inserted from the value picker. */
+    public List<String> recentValues = new ArrayList<>();
 
     public ThemePalette palette() {
         return ThemePalette.byId(preset);
@@ -45,6 +49,12 @@ public final class EditorSettings {
         recentColors.remove((Integer) argb);
         recentColors.addFirst(argb);
         while (recentColors.size() > MAX_RECENT_COLORS) recentColors.removeLast();
+    }
+
+    public void addRecentValue(String key) {
+        recentValues.remove(key);
+        recentValues.addFirst(key);
+        while (recentValues.size() > MAX_RECENT_VALUES) recentValues.removeLast();
     }
 
     public static EditorSettings parse(String json) {
@@ -72,6 +82,13 @@ public final class EditorSettings {
                 if (e.isJsonPrimitive() && Colors.isValid(e.getAsString())) s.recentColors.add(Colors.parse(e.getAsString(), 0));
             }
         }
+        JsonElement values = o.get("recentValues");
+        if (values != null && values.isJsonArray()) {
+            for (JsonElement e : values.getAsJsonArray()) {
+                if (s.recentValues.size() >= MAX_RECENT_VALUES) break;
+                if (e.isJsonPrimitive() && Placeholders.isValidSyntax(e.getAsString())) s.recentValues.add(e.getAsString());
+            }
+        }
         return s;
     }
 
@@ -88,6 +105,9 @@ public final class EditorSettings {
         JsonArray recent = new JsonArray();
         for (int color : recentColors) recent.add(Colors.format(color));
         o.add("recentColors", recent);
+        JsonArray values = new JsonArray();
+        recentValues.forEach(values::add);
+        o.add("recentValues", values);
         return o;
     }
 

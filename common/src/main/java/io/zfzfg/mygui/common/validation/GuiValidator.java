@@ -3,6 +3,7 @@ package io.zfzfg.mygui.common.validation;
 import io.zfzfg.mygui.common.Colors;
 import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.Ids;
+import io.zfzfg.mygui.common.InputRules;
 import io.zfzfg.mygui.common.Skins;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.Placeholders;
@@ -16,6 +17,7 @@ import io.zfzfg.mygui.common.model.Style;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
@@ -56,7 +58,7 @@ public final class GuiValidator {
         if (!Ids.isValid(gui.id)) out.add(new ValidationIssue(null, "mygui.validation.gui_id"));
         if (gui.title == null || gui.title.length() > Limits.MAX_TITLE_LENGTH)
             out.add(new ValidationIssue(null, "mygui.validation.title_length", Limits.MAX_TITLE_LENGTH));
-        checkPlaceholders(out, null, gui.title, null, gui, papiAvailable, papiAllowed);
+        checkPlaceholders(out, null, gui.title, null, gui, papiAvailable, papiAllowed, false);
         if (gui.refresh != null && gui.refresh != 0 && (gui.refresh < Limits.MIN_REFRESH_SECONDS || gui.refresh > Limits.MAX_REFRESH_SECONDS))
             out.add(new ValidationIssue(null, "mygui.validation.refresh", Limits.MIN_REFRESH_SECONDS, Limits.MAX_REFRESH_SECONDS));
         if (gui.size == null || gui.size.w < Limits.MIN_GUI_SIZE || gui.size.h < Limits.MIN_GUI_SIZE
@@ -95,9 +97,9 @@ public final class GuiValidator {
                 out.add(new ValidationIssue(id, "mygui.validation.text_length", Limits.MAX_TEXT_LENGTH));
             if (e.placeholder != null && e.placeholder.length() > Limits.MAX_TEXT_LENGTH)
                 out.add(new ValidationIssue(id, "mygui.validation.text_length", Limits.MAX_TEXT_LENGTH));
-            checkPlaceholders(out, id, e.text, e, gui, papiAvailable, papiAllowed);
-            checkPlaceholders(out, id, e.tooltip, e, gui, papiAvailable, papiAllowed);
-            checkPlaceholders(out, id, e.placeholder, e, gui, papiAvailable, papiAllowed);
+            checkPlaceholders(out, id, e.text, e, gui, papiAvailable, papiAllowed, e.type != ElementType.TEXT_INPUT);
+            checkPlaceholders(out, id, e.tooltip, e, gui, papiAvailable, papiAllowed, true);
+            checkPlaceholders(out, id, e.placeholder, e, gui, papiAvailable, papiAllowed, false);
             if (e.list != null) {
                 if (e.type != ElementType.SCROLL) {
                     out.add(new ValidationIssue(id, "mygui.validation.list_not_scroll"));
@@ -141,25 +143,82 @@ public final class GuiValidator {
             if (e.anim != null && (e.anim.preset == null || !Anim.PRESETS.contains(e.anim.preset) || outOfRange(e.anim.duration) || outOfRange(e.anim.delay)))
                 out.add(new ValidationIssue(id, "mygui.validation.anim", Limits.MAX_ANIM_MS));
             if (e.group != null && !Ids.isValid(e.group)) out.add(new ValidationIssue(id, "mygui.validation.group"));
-            if (e.min != null && e.max != null && e.min >= e.max) out.add(new ValidationIssue(id, "mygui.validation.slider_range"));
+            input(out, id, e);
             if (e.playerEditable != null) {
                 for (String p : e.playerEditable)
                     if (p == null || !Style.PLAYER_EDITABLE.contains(p)) out.add(new ValidationIssue(id, "mygui.validation.player_editable"));
             }
             action(out, id, e.action, actionExists, guiExists);
+            if (e.action != null) inputRefs(out, id, e.action, gui);
         }
         return out;
     }
 
+    private static void input(List<ValidationIssue> out, String id, Element e) {
+        boolean slider = e.type == ElementType.SLIDER;
+        boolean field = e.type == ElementType.TEXT_INPUT;
+        if (field ? !InputRules.isKnownType(e.inputType) : e.inputType != null) out.add(new ValidationIssue(id, "mygui.validation.input_type"));
+        boolean number = field && InputRules.INTEGER.equals(e.inputType);
+        if (number && (e.min == null || e.max == null)) out.add(new ValidationIssue(id, "mygui.validation.input_range_required"));
+        if (outsideBounds(e.min) || outsideBounds(e.max) || outsideBounds(e.value))
+            out.add(new ValidationIssue(id, "mygui.validation.input_bounds", InputRules.MAX_BOUND));
+        // A slider without values falls back to the defaults, so one value alone can already conflict with them
+        boolean ranged = slider || (number && e.min != null && e.max != null);
+        if ((e.min != null && e.max != null && e.min >= e.max) || (ranged && InputRules.min(e) >= InputRules.max(e)))
+            out.add(new ValidationIssue(id, "mygui.validation.slider_range"));
+        else if (ranged && e.step != null && (e.step < 1 || e.step > InputRules.max(e) - InputRules.min(e)))
+            out.add(new ValidationIssue(id, "mygui.validation.input_step"));
+        if (slider && e.value != null && (e.value < InputRules.min(e) || e.value > InputRules.max(e)))
+            out.add(new ValidationIssue(id, "mygui.validation.input_value"));
+        if (e.maxLength != null && (e.maxLength < 1 || e.maxLength > Limits.MAX_TEXT_LENGTH))
+            out.add(new ValidationIssue(id, "mygui.validation.input_length", Limits.MAX_TEXT_LENGTH));
+        if (Boolean.TRUE.equals(e.persist) && !InputRules.canPersist(e)) out.add(new ValidationIssue(id, "mygui.validation.input_persist"));
+    }
+
+    private static boolean outsideBounds(Double value) {
+        return value != null && (value.isNaN() || Math.abs(value) > InputRules.MAX_BOUND);
+    }
+
+    /** Fields a command or feedback text reads. The server repeats this on every click, because files can be edited by hand. */
+    private static void inputRefs(List<ValidationIssue> out, String id, Action a, GuiDefinition gui) {
+        List<String> texts = new ArrayList<>(a.commands());
+        if (a.feedback != null) texts.add(a.feedback);
+        Set<String> ids = new LinkedHashSet<>();
+        for (String text : texts) {
+            ids.addAll(Placeholders.inputIds(text));
+            if (Placeholders.hasInputToken(Placeholders.fillInputs(text, any -> "")))
+                out.add(new ValidationIssue(id, "mygui.validation.input_unknown", text));
+        }
+        if (ids.size() > Limits.MAX_INPUTS_PER_ACTION) out.add(new ValidationIssue(id, "mygui.validation.input_too_many", Limits.MAX_INPUTS_PER_ACTION));
+        for (String ref : ids) inputRef(out, id, ref, gui, true);
+        // Only shown, so it may read any field. Other placeholders were never resolved here and stay plain text.
+        for (String ref : new LinkedHashSet<>(Placeholders.inputIds(a.confirm))) inputRef(out, id, ref, gui, false);
+    }
+
+    private static void inputRef(List<ValidationIssue> out, String id, String ref, GuiDefinition gui, boolean inCommand) {
+        Element target = gui.find(ref).orElse(null);
+        if (!InputRules.isInput(target)) out.add(new ValidationIssue(id, "mygui.validation.input_unknown", ref));
+        else if (inList(target, gui)) out.add(new ValidationIssue(id, "mygui.validation.input_in_list", ref));
+        else if (inCommand && !InputRules.usableInCommand(target)) out.add(new ValidationIssue(id, "mygui.validation.input_text_in_command", ref));
+    }
+
+    /** Each row gets its own copy, so a field in a row template has no single value to read. */
+    public static boolean inList(Element e, GuiDefinition gui) {
+        return e != null && e.parent != null && gui.find(e.parent).filter(p -> p.type == ElementType.SCROLL && p.list != null).isPresent();
+    }
+
     private static void checkPlaceholders(List<ValidationIssue> out, String id, String text, Element e, GuiDefinition gui,
-                                          BooleanSupplier papiAvailable, Predicate<String> papiAllowed) {
+                                          BooleanSupplier papiAvailable, Predicate<String> papiAllowed, boolean inputs) {
         if (!Placeholders.hasPlaceholders(text)) return;
         for (String key : Placeholders.extract(text)) {
             if (!Placeholders.isValidSyntax(key)) {
                 out.add(new ValidationIssue(id, "mygui.validation.placeholder_unknown", key));
                 continue;
             }
-            if (Placeholders.isRow(key)) {
+            if (Placeholders.isInput(key)) {
+                if (inputs) inputRef(out, id, Placeholders.inputId(key), gui, false);
+                else out.add(new ValidationIssue(id, "mygui.validation.placeholder_unknown", key));
+            } else if (Placeholders.isRow(key)) {
                 boolean inList = false;
                 if (e != null && e.parent != null) {
                     var parent = gui.find(e.parent);
@@ -176,7 +235,9 @@ public final class GuiValidator {
                     out.add(new ValidationIssue(id, "mygui.validation.papi_not_allowed", ident));
                 }
             } else if (!Placeholders.isBuiltIn(key) && !Placeholders.isSupportedStat(key)) {
-                out.add(new ValidationIssue(id, "mygui.validation.placeholder_unknown", key));
+                String meant = Placeholders.closestKnown(key);
+                out.add(meant == null ? new ValidationIssue(id, "mygui.validation.placeholder_unknown", key)
+                        : new ValidationIssue(id, "mygui.validation.placeholder_meant", key, "{" + meant + "}"));
             }
         }
     }

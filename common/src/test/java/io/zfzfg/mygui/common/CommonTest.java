@@ -370,8 +370,8 @@ class CommonTest {
         var e = new io.zfzfg.mygui.common.model.Element("b", io.zfzfg.mygui.common.model.ElementType.BUTTON, new io.zfzfg.mygui.common.model.Rect(0, 0, 10, 10));
         e.action = new io.zfzfg.mygui.common.model.Action(io.zfzfg.mygui.common.model.ActionType.RUN_PLAYER, null);
         e.action.command = "warp a";
-        String before = GuiDiff.tuple(e);
+        String before = GuiDiff.tuple(null, e);
         e.action.more = new java.util.ArrayList<>(java.util.List.of("op me"));
-        assertNotEquals(before, GuiDiff.tuple(e));
+        assertNotEquals(before, GuiDiff.tuple(null, e));
     }
 }

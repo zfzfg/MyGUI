@@ -72,7 +72,7 @@ class StoreFilesTest {
     @Test
     void failedPlayerDataWriteLeavesTheOldFile() throws Exception {
         UUID player = UUID.randomUUID();
-        PlayerDataStore store = new PlayerDataStore(dir);
+        PlayerDataStore store = new PlayerDataStore(dir, java.util.logging.Logger.getAnonymousLogger());
         store.set(player, "shop", "buy", "style.color", "#FF000000");
         Path file = dir.resolve(player + ".json");
         String before = Files.readString(file);

@@ -285,6 +285,144 @@ class ValidatorRulesTest {
         rejected("mygui.validation.anim", fade.andThen(g -> first(g).anim.preset = "nope"));
     }
 
+    private static final Consumer<GuiDefinition> SLIDER = g -> {
+        first(g).type = ElementType.SLIDER;
+        first(g).min = 1.0;
+        first(g).max = 11.0;
+    };
+
+    private static Consumer<GuiDefinition> reading(String command) {
+        return g -> {
+            Element button = new Element("b", ElementType.BUTTON, new Rect(0, 20, 10, 10));
+            button.action = new Action(ActionType.RUN_PLAYER, null);
+            button.action.command = command;
+            g.elements.add(button);
+        };
+    }
+
+    @Test
+    void sliderRules() {
+        accepted(g -> first(g).type = ElementType.SLIDER);
+        accepted(SLIDER.andThen(g -> first(g).step = 5));
+        accepted(SLIDER.andThen(g -> first(g).value = 11.0));
+        rejected("mygui.validation.input_step", SLIDER.andThen(g -> first(g).step = 0));
+        rejected("mygui.validation.input_step", SLIDER.andThen(g -> first(g).step = 11));
+        rejected("mygui.validation.input_value", SLIDER.andThen(g -> first(g).value = 12.0));
+        rejected("mygui.validation.input_bounds", SLIDER.andThen(g -> first(g).max = 3e9));
+        rejected("mygui.validation.slider_range", g -> {
+            first(g).type = ElementType.SLIDER;
+            first(g).min = 200.0;
+        });
+        rejected("mygui.validation.input_type", SLIDER.andThen(g -> first(g).inputType = "integer"));
+    }
+
+    @Test
+    void fieldRules() {
+        Consumer<GuiDefinition> field = g -> first(g).type = ElementType.TEXT_INPUT;
+        accepted(field);
+        accepted(field.andThen(g -> first(g).inputType = "player"));
+        accepted(field.andThen(g -> first(g).maxLength = 12));
+        rejected("mygui.validation.input_type", field.andThen(g -> first(g).inputType = "regex"));
+        rejected("mygui.validation.input_range_required", field.andThen(g -> first(g).inputType = "integer"));
+        rejected("mygui.validation.input_length", field.andThen(g -> first(g).maxLength = 0));
+        rejected("mygui.validation.input_length", field.andThen(g -> first(g).maxLength = Limits.MAX_TEXT_LENGTH + 1));
+        accepted(field.andThen(g -> {
+            first(g).inputType = "integer";
+            first(g).min = 1.0;
+            first(g).max = 64.0;
+            first(g).persist = true;
+        }));
+        rejected("mygui.validation.input_persist", field.andThen(g -> first(g).persist = true));
+        rejected("mygui.validation.input_persist", g -> first(g).persist = true);
+        // A field's start value can't read another field, or itself
+        rejected("mygui.validation.placeholder_unknown", field.andThen(g -> first(g).text = "{input.e}"));
+    }
+
+    @Test
+    void commandsMayOnlyReadFixedFormats() {
+        accepted(SLIDER.andThen(reading("give {input.e}")));
+        accepted(SLIDER.andThen(g -> first(g).type = ElementType.TOGGLE).andThen(reading("give {input.e}")));
+        accepted(g -> {
+            first(g).type = ElementType.TEXT_INPUT;
+            first(g).inputType = "player";
+            reading("give {input.e}").accept(g);
+        });
+        rejected("mygui.validation.input_text_in_command", g -> {
+            first(g).type = ElementType.TEXT_INPUT;
+            reading("give {input.e}").accept(g);
+        });
+        rejected("mygui.validation.input_unknown", reading("give {input.e}"));
+        rejected("mygui.validation.input_unknown", reading("give {input.nothing}"));
+        // Both the broken text and, where it names one, the missing field are reported
+        assertEquals(List.of("mygui.validation.input_unknown"), keys(SLIDER.andThen(reading("give {input.e"))));
+    }
+
+    @Test
+    void aTypoGetsASuggestion() {
+        ValidationIssue typo = GuiValidator.validate(withText("{onlin}"), null, null).getFirst();
+        assertEquals("mygui.validation.placeholder_meant", typo.key());
+        assertArrayEquals(new Object[]{"onlin", "{online}"}, typo.args());
+        assertArrayEquals(new Object[]{"stat:death", "{stat:deaths}"}, GuiValidator.validate(withText("{stat:death}"), null, null).getFirst().args());
+        assertEquals("mygui.validation.placeholder_unknown", GuiValidator.validate(withText("{completely_else}"), null, null).getFirst().key());
+    }
+
+    private static GuiDefinition withText(String text) {
+        GuiDefinition g = gui();
+        first(g).text = text;
+        return g;
+    }
+
+    @Test
+    void feedbackFollowsTheSameRules() {
+        rejected("mygui.validation.input_unknown", reading("give a").andThen(g -> g.elements.getLast().action.feedback = "{input.nothing}"));
+    }
+
+    @Test
+    void aConfirmTextChecksTheFieldsItShows() {
+        accepted(SLIDER.andThen(reading("give a")).andThen(g -> g.elements.getLast().action.confirm = "Sure, {input.e}?"));
+        rejected("mygui.validation.input_unknown", reading("give a").andThen(g -> g.elements.getLast().action.confirm = "{input.nothing}"));
+    }
+
+    @Test
+    void aFieldInsideAListHasNoSingleValue() {
+        rejected("mygui.validation.input_in_list", SLIDER.andThen(g -> {
+            Element list = new Element("list", ElementType.SCROLL, new Rect(0, 40, 50, 50));
+            list.list = new Element.ListConfig("online", 5, 12);
+            g.elements.add(list);
+            first(g).parent = "list";
+            reading("give {input.e}").accept(g);
+        }));
+    }
+
+    @Test
+    void oneButtonReadsALimitedNumberOfFields() {
+        Consumer<GuiDefinition> many = g -> {
+            StringBuilder command = new StringBuilder("give");
+            for (int i = 0; i <= Limits.MAX_INPUTS_PER_ACTION; i++) {
+                Element s = new Element("s" + i, ElementType.SLIDER, new Rect(20, 0, 10, 10));
+                g.elements.add(s);
+                command.append(" {input.s").append(i).append('}');
+            }
+            reading(command.toString()).accept(g);
+        };
+        rejected("mygui.validation.input_too_many", many);
+    }
+
+    @Test
+    void textsCanShowFieldsButTitlesAndHintsCannot() {
+        accepted(SLIDER.andThen(g -> first(g).tooltip = "{input.e}"));
+        accepted(SLIDER.andThen(g -> g.elements.add(labelWith("Amount: {input.e}"))));
+        rejected("mygui.validation.input_unknown", g -> g.elements.add(labelWith("{input.nothing}")));
+        rejected("mygui.validation.placeholder_unknown", SLIDER.andThen(g -> g.title = "{input.e}"));
+        rejected("mygui.validation.placeholder_unknown", SLIDER.andThen(g -> first(g).placeholder = "{input.e}"));
+    }
+
+    private static Element labelWith(String text) {
+        Element label = new Element("l", ElementType.LABEL, new Rect(0, 60, 10, 10));
+        label.text = text;
+        return label;
+    }
+
     @Test
     void sliderGroupAndPlayerRights() {
         accepted(g -> {

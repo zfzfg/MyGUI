@@ -2,6 +2,7 @@ package io.zfzfg.mygui.client.screen;
 
 import io.zfzfg.mygui.client.ui.EditorLook;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.zfzfg.mygui.client.core.GuiFit;
 import io.zfzfg.mygui.client.core.Skin;
@@ -17,7 +18,7 @@ import io.zfzfg.mygui.client.ui.Toasts;
 import io.zfzfg.mygui.client.ui.Tr;
 import io.zfzfg.mygui.client.ui.Ui;
 import io.zfzfg.mygui.common.Colors;
-import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.InputRules;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
@@ -33,7 +34,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 
 /**
- * Die GUI, wie der Server sie dem Spieler schickt. Klicks gehen nur als „Element X angeklickt“ an den Server.
+ * The GUI as the server sends it. A click says which element was hit, plus the field values its button reads.
  * Rechtsklick auf ein freigegebenes Element öffnet die eigene Farbanpassung.
  */
 public final class PlayerGuiScreen extends Screen {
@@ -72,6 +73,32 @@ public final class PlayerGuiScreen extends Screen {
         this.previewParent = previewParent;
         this.versionPreview = versionPreview;
         this.previewVersion = previewVersion;
+        fillFields();
+    }
+
+    /** Start values, then what the server kept for this player. A kept value from before a GUI change is fitted to the new range. */
+    private void fillFields() {
+        for (Element e : gui.elements) {
+            if (e.type == ElementType.TEXT_INPUT && e.text != null) state.inputs.putIfAbsent(e.id, e.text);
+            if (!Boolean.TRUE.equals(e.persist) || overrides == null || !overrides.has(e.id) || !overrides.get(e.id).isJsonObject()) continue;
+            JsonObject kept = overrides.getAsJsonObject(e.id);
+            if (!(kept.get("value") instanceof JsonPrimitive saved) || !saved.isString()) continue;
+            String value = saved.getAsString();
+            switch (e.type) {
+                case SLIDER -> {
+                    try {
+                        state.sliders.put(e.id, (double) InputRules.snap(e, Double.parseDouble(value)));
+                    } catch (NumberFormatException ignored) {
+                        // Hand-edited player file: the start value stays
+                    }
+                }
+                case TOGGLE -> state.toggles.put(e.id, "true".equals(value));
+                case TEXT_INPUT -> {
+                    if (InputRules.check(e, saved).isOk()) state.inputs.put(e.id, value);
+                }
+                default -> { }
+            }
+        }
     }
 
     @Override
@@ -110,13 +137,15 @@ public final class PlayerGuiScreen extends Screen {
         pose.popMatrix();
 
         Element tip = popup == null ? tooltipAt(gx, gy) : null;
-        if (tip != null) ui.tooltip(Component.literal(tip.tooltip));
+        if (tip != null) ui.tooltip(Component.literal(GuiPainter.resolveInputs(gui, state, tip.tooltip)));
         if (versionPreview) {
             ui.text(Tr.c("mygui.preview.version", previewVersion), 6, 6, Theme.WARNING);
         } else if (previewParent != null) {
             ui.text(Tr.c("mygui.preview.banner"), 6, 6, Theme.WARNING);
         } else if (tip == null && mayCustomize && hov != null && hov.playerEditable != null && !hov.playerEditable.isEmpty()) {
             ui.tooltip(Tr.c("mygui.player.customize_hint"));
+        } else if (tip == null && hov != null && hov.type == ElementType.SLIDER) {
+            ui.tooltip(Component.literal(state.value(hov)));
         }
         if (popup != null) {
             ui.overlay();
@@ -224,35 +253,66 @@ public final class PlayerGuiScreen extends Screen {
     }
 
     private void updateSlider(Element e, double gx) {
-        double min = e.min == null ? 0 : e.min, max = e.max == null ? 100 : e.max;
+        double min = InputRules.min(e), max = InputRules.max(e);
         double t = Math.max(0, Math.min(1, (gx - e.rect.x - 2) / Math.max(1, e.rect.w - 4)));
-        state.sliders.put(e.id, Math.round(min + t * (max - min)) * 1.0);
+        state.sliders.put(e.id, (double) InputRules.snap(e, min + t * (max - min)));
     }
 
     private void click(Element e) {
         if (versionPreview || Boolean.TRUE.equals(e.disabled)) return;
         if (e.clickSound != null) Sounds.play(e.clickSound);
         else if (e.action != null) minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
-        if (e.action == null) return;
+        if (e.action == null || !inputsValid(e)) return;
         if (previewParent != null) {
             String detail = e.action.url != null ? e.action.url : e.action.command != null ? String.join(" ; ", e.action.commands()) : (e.action.ref == null ? "" : e.action.ref);
             Toasts.info(Tr.c("mygui.preview.action", Tr.c("mygui.action." + e.action.type.name().toLowerCase(java.util.Locale.ROOT)), detail));
             return;
         }
         if (e.action.confirm != null && !e.action.confirm.isBlank()) {
-            Component yes = e.text == null || e.text.isBlank() ? Tr.c("mygui.action.confirm.title") : Component.literal(e.text);
-            popup = new ConfirmDialog(Tr.c("mygui.action.confirm.title"), Component.literal(e.action.confirm), yes,
+            Component yes = e.text == null || e.text.isBlank() ? Tr.c("mygui.action.confirm.title") : Component.literal(GuiPainter.resolveInputs(gui, state, e.text));
+            popup = new ConfirmDialog(Tr.c("mygui.action.confirm.title"), Component.literal(GuiPainter.resolveInputs(gui, state, e.action.confirm)), yes,
                     Tr.c("mygui.action.confirm.no"), false, () -> sendClick(e), () -> popup = null);
             return;
         }
         sendClick(e);
     }
 
+    /** Saves a round trip and points at the field. The server checks again, this is only help. */
+    private boolean inputsValid(Element e) {
+        state.invalidInput = null;
+        if (e.action.inputs == null) return true;
+        for (String id : e.action.inputs) {
+            Element input = gui.find(id).orElse(null);
+            if (input == null) continue;
+            InputRules.Result result = InputRules.check(input, new JsonPrimitive(state.value(input)));
+            if (result.isOk()) continue;
+            state.invalidInput = id;
+            if (input.type == ElementType.TEXT_INPUT) state.focusedInput = id;
+            Toasts.info(Tr.c(result.error(), result.args()));
+            return false;
+        }
+        return true;
+    }
+
     private void sendClick(Element e) {
         JsonObject b = new JsonObject();
         b.addProperty("gui", gui.id);
         b.addProperty("element", e.id);
+        if (e.action.inputs != null) {
+            JsonObject values = new JsonObject();
+            for (String id : e.action.inputs) gui.find(id).ifPresent(input -> values.addProperty(id, state.value(input)));
+            b.add("values", values);
+        }
+        addPersisted(b);
         ClientSession.send(Envelope.of(Protocol.GUI_CLICK, b));
+    }
+
+    /** With every click and every close: a close button makes the server close the GUI, and then no {@code gui.closed} follows. */
+    private void addPersisted(JsonObject body) {
+        JsonObject kept = new JsonObject();
+        for (Element e : gui.elements)
+            if (Boolean.TRUE.equals(e.persist) && e.rowIndex == null) kept.addProperty(e.id, state.value(e));
+        if (!kept.isEmpty()) body.add("persist", kept);
     }
 
     private void openCustomize(Element e, int x, int y) {
@@ -308,7 +368,14 @@ public final class PlayerGuiScreen extends Screen {
                 list.add(io.zfzfg.mygui.common.GuiCodec.GSON.fromJson(je, Element.class));
             }
             gui.elements = list;
+            fillNewFields();
         }
+    }
+
+    /** New rows from a live update. What the player typed so far stays. */
+    private void fillNewFields() {
+        for (Element e : gui.elements)
+            if (e.type == ElementType.TEXT_INPUT && e.text != null) state.inputs.putIfAbsent(e.id, e.text);
     }
 
     @Override
@@ -316,7 +383,8 @@ public final class PlayerGuiScreen extends Screen {
         if (state.focusedInput != null) {
             if (event.key() == InputConstants.KEY_BACKSPACE) {
                 String v = state.inputs.getOrDefault(state.focusedInput, "");
-                if (!v.isEmpty()) state.inputs.put(state.focusedInput, v.substring(0, v.length() - 1));
+                if (!v.isEmpty()) state.inputs.put(state.focusedInput, v.substring(0, v.offsetByCodePoints(v.length(), -1)));
+                state.invalidInput = null;
                 return true;
             }
             if (event.isEscape() || event.isConfirmation()) {
@@ -335,8 +403,12 @@ public final class PlayerGuiScreen extends Screen {
     @Override
     public boolean charTyped(CharacterEvent event) {
         if (state.focusedInput != null && event.isAllowedChatCharacter()) {
+            Element field = gui.find(state.focusedInput).orElse(null);
+            if (!InputRules.accepts(field, event.codepoint())) return true;
             String v = state.inputs.getOrDefault(state.focusedInput, "");
-            if (v.length() < Limits.MAX_TEXT_LENGTH) state.inputs.put(state.focusedInput, v + event.codepointAsString());
+            String typed = event.codepointAsString();
+            if (v.length() + typed.length() <= InputRules.maxLength(field)) state.inputs.put(state.focusedInput, v + typed);
+            state.invalidInput = null;
             return true;
         }
         return super.charTyped(event);
@@ -370,6 +442,7 @@ public final class PlayerGuiScreen extends Screen {
         if (previewParent == null && !closedByServer) {
             JsonObject b = new JsonObject();
             b.addProperty("gui", gui.id);
+            addPersisted(b);
             ClientSession.send(Envelope.of(Protocol.GUI_CLOSED, b));
         }
     }

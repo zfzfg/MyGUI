@@ -8,11 +8,12 @@ Dieses Dokument legt fest, was MyGUI zusichert und welcher Test das jeweils bele
 |---|---|---|
 | Q1 | Kein Client-Paket kann den Server-Ablauf stören oder eine Exception nach außen tragen. | `HostileInputTest`, `ProtocolFuzzTest`, `PayloadSafetyTest`, `TextureStoreTest` |
 | Q2 | Ohne Rechte ändert keine Anfrage etwas, und Spieler sehen nie Befehle, Templates, Rechte-Nodes oder Links. | `PermissionMatrixTest`, `ProtocolFuzzTest.withoutRightsNoFileChanges`, `PlayerViewLeakTest`, `MyGuiE2E.rightsAreCheckedOnTheServer` |
+| Q2a | Ein Eingabewert erreicht einen Befehl nur geprüft und neu geschrieben. Freitext nie, auch nicht aus von Hand geänderten Dateien. Ein geweitetes Feld verlangt die Rechte erneut. | `InputRulesTest`, `InputClickTest`, `ValidatorRulesTest`, `MyGuiE2E.inputReachesTheCommand` |
 | Q3 | Eine defekte Datei betrifft nur sich selbst. Sie legt das Plugin nicht lahm und überschreibt keine Daten. | `StoreFilesTest`, `SmallStoresTest`, `VersionStoreTest`, `NullSafetyTest`, Smoke-Lauf „damaged data“ |
 | Q4 | Ein Absturz oder IO-Fehler beim Speichern verliert keine Daten und hinterlässt einen konsistenten Stand. | `VersionStoreTest` (fehlgeschlagener Publish, Index-Schreibfehler, Absturz zwischen den Schritten, verwaiste `.tmp`-Dateien) |
 | Q5 | Jedes je gespeicherte GUI bleibt nach Updates ladbar und sieht gleich aus. | `SchemaGoldenTest`, `DataUpgradeTest` |
 | Q6 | Alte Clients werden sauber abgelehnt, das Protokoll ändert sich nicht versehentlich. | `ProtocolContractTest`, `DataUpgradeTest.anOldClientIsToldSoAndGetsNoFurther` |
-| Q7 | Editor-Aktionen lassen sich immer rückgängig machen und erzeugen keine ungültigen Zustände. | `EditorStateModelTest`, `ClientCoreTest` |
+| Q7 | Editor-Aktionen lassen sich immer rückgängig machen und erzeugen keine ungültigen Zustände. | `EditorStateModelTest`, `ClientCoreTest`, `ValueCatalogTest` |
 | Q8 | Plugin und Mod starten und funktionieren zusammen auf der echten Zielversion. | `run.ps1 smoke`, `run.ps1 e2e-full` |
 | Q9 | Jeder sichtbare Text ist in beiden Sprachen vorhanden, Platzhalter stimmen überein. | `checkLang` |
 
@@ -47,9 +48,9 @@ Die Werte gelten je Modul und zählen nur Tests dieses Moduls. Die Grenzen stehe
 
 | Modul | Zeilen vorher | Zeilen jetzt | Zweige vorher | Zweige jetzt |
 |---|---|---|---|---|
-| `common` | 70,9 % | 91,3 % | 49,6 % | 84,5 % |
-| `server-core` | 78,7 % | 89,4 % | 57,5 % | 73,1 % |
-| `client-common` | 78,0 % | 88,6 % | 60,2 % | 77,9 % |
+| `common` | 70,9 % | 92,7 % | 49,6 % | 86,6 % |
+| `server-core` | 78,7 % | 89,6 % | 57,5 % | 73,8 % |
+| `client-common` | 78,0 % | 90,1 % | 60,2 % | 80,1 % |
 
 `./gradlew coverageReport` zeigt die aktuellen Werte, die Details liegen in `<modul>/build/reports/jacoco/test/html`.
 

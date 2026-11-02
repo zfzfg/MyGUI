@@ -64,8 +64,17 @@ GUIs können dynamische Inhalte und Platzhalter anzeigen (`{...}`-Syntax), die s
 - **Eingebaute Platzhalter:** `{online}`, `{max_players}`, `{player}`, `{world}`, `{tps}`, `{ping}` und die Statistiken `{stat:deaths}`, `{stat:mob_kills}`, `{stat:player_kills}`, `{stat:play_time}` und `{stat:jump}`. Andere `{stat:…}`-Namen lehnt das Speichern ab. Unbekannte `{…}`-Schlüssel bleiben im Text stehen, damit Tippfehler sichtbar sind.
 - **PlaceholderAPI (optional):** Beliebige PAPI-Werte über `{papi:<identifier>}` (z. B. `{papi:vault_eco_balance}`). Standardmäßig sind alle Platzhalter für Creator erlaubt; in `plugins/MyGUI/config.yml` kann über `papi.allow` bei Bedarf eine einschränkende Erlaubnisliste definiert werden.
 - **Live-Aktualisierung:** Über die GUI-Eigenschaft `refresh` (1–3600 Sekunden) werden offene GUIs automatisch via diff-basiertem `gui.update` aktualisiert, ohne dass Scrollposition, Fokus oder Eingaben verloren gehen.
-- **Dynamische Listen:** Scroll-Bereiche unterstützen das Attribut `list` (`source`, `limit`, `rowHeight`). Die enthaltenen Kind-Elemente dienen als Zeilenvorlage und nutzen Platzhalter wie `{row.rank}`, `{row.name}` und `{row.value}`. Wählst du eine Quelle, legt der Editor eine Startzeile an; weitere Platzhalter fügst du über „Platzhalter einfügen“ am Textfeld ein. Eingebaute Quellen umfassen `online_players`, `top_kills`, `top_deaths`, `top_play_time` und `top_jumps`. Weitere Datenquellen können über die `DataSource`-API anderer Plugins registriert werden.
+- **Dynamische Listen:** Scroll-Bereiche unterstützen das Attribut `list` (`source`, `limit`, `rowHeight`). Die enthaltenen Kind-Elemente dienen als Zeilenvorlage und nutzen Platzhalter wie `{row.rank}`, `{row.name}` und `{row.value}`. Wählst du eine Quelle, legt der Editor pro Spalte ein Label an; Tippe `{` in einem Textfeld oder nutze „Platzhalter einfügen“, um Werte aus einer durchsuchbaren Liste zu wählen. Über das Befehlsmenü (Strg+K) gibt es eine Vorschau mit deinen echten Werten und Bausteine: gespeicherte Element-Gruppen für andere GUIs. Eingebaute Quellen umfassen `online_players`, `top_kills`, `top_deaths`, `top_play_time` und `top_jumps`. Weitere Datenquellen können über die `DataSource`-API anderer Plugins registriert werden.
 - **Sichere Interaktion:** Klickbare Buttons in dynamischen Zeilen (z. B. zur Spieler-Interaktion mit `{row.name}`) werden serverseitig validiert, um Command-Injection zuverlässig auszuschließen. In Befehlen sind nur `{row.name}` und `{row.rank}` erlaubt. Die Vorlage selbst lässt sich nicht auslösen, nur ihre Zeilen.
+
+### Eingaben: Slider, Schalter und Textfelder
+
+Ein Knopf kann lesen, was ein Spieler in ein Feld eingestellt hat. Jedes Feld hat dafür den Platzhalter `{input.<Element-ID>}`:
+
+- **Anzeigen:** `Menge: {input.amount}` in einem Label, Knopf, Tooltip oder Bestätigungstext zeigt den aktuellen Wert.
+- **In Befehlen:** `give %player% diamond {input.amount}`. Im Inspector fügt „Eingabefeld einfügen“ den Platzhalter ein. Der Server prüft den Wert bei jedem Klick und führt bei einem ungültigen Wert nichts aus.
+- **Erlaubt in Befehlen:** Slider, Schalter (`true`/`false`), Textfelder mit dem Format „Ganze Zahl“ (Min und Max sind Pflicht) oder „Spielername“ (der Spieler muss online sein). Freier Text geht nie in Befehle, auch nicht in Vorlagen aus `actions.yml`.
+- **Wert behalten:** Mit „Wert pro Spieler behalten“ merkt sich der Server den letzten Wert eines Sliders, Schalters oder Zahlenfelds für diese GUI.
 
 ### Bilder
 

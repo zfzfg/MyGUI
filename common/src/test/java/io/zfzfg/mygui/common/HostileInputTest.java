@@ -48,7 +48,7 @@ class HostileInputTest {
             GuiDiff.between(gui, null);
             if (gui.elements != null) {
                 ListExpander.expand(gui.elements, e -> List.of(Map.of("name", "n")), key -> "v");
-                for (Element element : gui.elements) GuiDiff.tuple(element);
+                for (Element element : gui.elements) GuiDiff.tuple(gui, element);
             }
         } catch (Throwable t) {
             throw new AssertionError(hint + "\n" + json, t);

@@ -13,12 +13,20 @@ public class Element {
     /** Vom Creator freigegebene Eigenschaften, siehe {@link Style#PLAYER_EDITABLE} */
     public List<String> playerEditable = new ArrayList<>();
 
-    /** slider: Bereich und Startwert */
+    /** slider and number field: range. slider: start value. */
     public Double min, max, value;
+    /** slider and number field: allowed values are {@code min + n * step}. */
+    public Integer step;
     /** toggle: Startzustand */
     public Boolean checked;
     /** text_input: hint shown in an empty field */
     public String placeholder;
+    /** text_input: format of the value, see {@code InputRules}. {@link #text} is the start value. */
+    public String inputType;
+    /** text_input of type text: longest value. */
+    public Integer maxLength;
+    /** slider, toggle and number field: the server keeps each player's last value for this GUI. */
+    public Boolean persist;
     /** Set by the server on the player view when {@link Action#whenDenied} is {@code disabled}. Not authored. */
     public Boolean disabled;
     /** item: id such as {@code minecraft:diamond}. Never carries item data. */

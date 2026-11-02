@@ -241,7 +241,16 @@ class MyGuiServerTest {
     }
 
     @Test
+    void welcomeTellsOnlyCreatorsWhatTheServerAllows() throws Exception {
+        platform.allowedPapiList.add("vault_eco_balance");
+        hello();
+        assertFalse(last().body().has("allowedPapi"));
+        assertFalse(last().body().has("dataSources"));
+    }
+
+    @Test
     void welcomeIncludesPapiAndDataSources() throws Exception {
+        platform.perms.add(Permissions.CREATOR);
         platform.papiActive = true;
         platform.allowedPapiList.add("vault_eco_balance");
         hello();

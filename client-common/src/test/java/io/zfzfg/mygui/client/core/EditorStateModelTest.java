@@ -261,4 +261,56 @@ class EditorStateModelTest {
             }
         });
     }
+
+    @Test
+    void renamingAFieldUpdatesEverythingThatReadsIt() {
+        io.zfzfg.mygui.common.model.GuiDefinition g = new io.zfzfg.mygui.common.model.GuiDefinition();
+        g.id = "g";
+        var field = new io.zfzfg.mygui.common.model.Element("amount", io.zfzfg.mygui.common.model.ElementType.SLIDER, new io.zfzfg.mygui.common.model.Rect(0, 0, 10, 10));
+        var button = new io.zfzfg.mygui.common.model.Element("b", io.zfzfg.mygui.common.model.ElementType.BUTTON, new io.zfzfg.mygui.common.model.Rect(0, 20, 10, 10));
+        button.text = "Buy {input.amount} of {input.other}";
+        button.tooltip = "{input.amount}";
+        button.action = new io.zfzfg.mygui.common.model.Action(io.zfzfg.mygui.common.model.ActionType.RUN_PLAYER, null);
+        button.action.command = "give {input.amount}";
+        button.action.more = new java.util.ArrayList<>(java.util.List.of("say {input.amount}"));
+        button.action.confirm = "{input.amount}?";
+        button.action.feedback = "{input.amount}!";
+        g.elements.add(field);
+        g.elements.add(button);
+        EditorState doc = new EditorState(g);
+
+        assertTrue(doc.rename(field, "count"));
+
+        assertEquals("Buy {input.count} of {input.other}", button.text);
+        assertEquals("{input.count}", button.tooltip);
+        assertEquals("give {input.count}", button.action.command);
+        assertEquals("say {input.count}", button.action.more.getFirst());
+        assertEquals("{input.count}?", button.action.confirm);
+        assertEquals("{input.count}!", button.action.feedback);
+    }
+
+    @Test
+    void theFormatDecidesWhichLimitsAFieldHas() {
+        io.zfzfg.mygui.common.model.GuiDefinition g = new io.zfzfg.mygui.common.model.GuiDefinition();
+        g.id = "g";
+        var field = new io.zfzfg.mygui.common.model.Element("f", io.zfzfg.mygui.common.model.ElementType.TEXT_INPUT, new io.zfzfg.mygui.common.model.Rect(0, 0, 10, 10));
+        field.maxLength = 5;
+        g.elements.add(field);
+        EditorState doc = new EditorState(g);
+
+        doc.setInputType(field, io.zfzfg.mygui.common.InputRules.INTEGER);
+        assertEquals("integer", field.inputType);
+        assertNotNull(field.min);
+        assertNotNull(field.max);
+        assertNull(field.maxLength);
+        assertTrue(doc.issuesOf("f").isEmpty(), "a new number field is valid right away");
+
+        field.persist = true;
+        doc.setInputType(field, io.zfzfg.mygui.common.InputRules.PLAYER);
+        assertNull(field.min);
+        assertNull(field.persist);
+
+        doc.setInputType(field, io.zfzfg.mygui.common.InputRules.TEXT);
+        assertNull(field.inputType);
+    }
 }

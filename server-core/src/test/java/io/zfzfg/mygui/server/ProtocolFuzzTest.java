@@ -31,11 +31,11 @@ class ProtocolFuzzTest {
             Protocol.HELLO, Protocol.GUI_CLICK, Protocol.GUI_CLOSED, Protocol.GUI_CUSTOM, Protocol.GUI_VIEW, Protocol.TEXTURE_REQUEST,
             Protocol.EDITOR_LIST, Protocol.EDITOR_LOAD, Protocol.EDITOR_DELETE, Protocol.EDITOR_CHUNK, Protocol.EDITOR_COMMIT,
             Protocol.EDITOR_ACCESS, Protocol.EDITOR_VERSIONS, Protocol.EDITOR_RELEASE, Protocol.EDITOR_VERSION_DELETE,
-            Protocol.EDITOR_SUGGEST, Protocol.EDITOR_TEST);
+            Protocol.EDITOR_SUGGEST, Protocol.EDITOR_TEST, Protocol.EDITOR_RESOLVE);
 
     private static final List<String> KEYS = List.of("gui", "element", "upload", "seq", "total", "data", "kind", "sha256", "version", "versions",
             "hashes", "path", "value", "message", "mode", "permission", "release", "force", "baseVersion", "protocol", "locale", "text", "command",
-            "as", "index", "rowIndex", "row", "old", "modVersion");
+            "as", "index", "rowIndex", "row", "old", "modVersion", "values", "persist", "keys");
 
     private static final List<JsonElement> VALUES = List.of(JsonNull.INSTANCE, new JsonPrimitive(""), new JsonPrimitive("rich"), new JsonPrimitive("shop"),
             new JsonPrimitive("run"), new JsonPrimitive("../../evil"), new JsonPrimitive("CON"), new JsonPrimitive("x".repeat(3000)), new JsonPrimitive("gui"),

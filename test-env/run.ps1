@@ -217,7 +217,7 @@ function Invoke-E2eFull {
     Assert-CleanLog $Server 'e2e'
     $log = Read-Log $Server
     # What the client cannot see for itself: these ran on the server, in order
-    foreach ($line in 'chain-one', 'chain-two', 'e2e-flow-clicked') {
+    foreach ($line in 'chain-one', 'chain-two', 'e2e-flow-clicked', 'e2e-input-5') {
         if ($log -notmatch $line) { throw "e2e: the server never ran '$line'`n$log" }
     }
     if ($log.IndexOf('chain-one') -gt $log.IndexOf('chain-two')) { throw 'e2e: the chain ran in the wrong order' }

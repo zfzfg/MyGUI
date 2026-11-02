@@ -6,7 +6,9 @@ import io.zfzfg.mygui.client.core.ImageFit;
 import io.zfzfg.mygui.client.core.Skin;
 import io.zfzfg.mygui.client.core.StyleResolver;
 import io.zfzfg.mygui.client.ui.Tr;
+import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.common.Colors;
+import io.zfzfg.mygui.common.InputRules;
 import io.zfzfg.mygui.common.ListExpander;
 import io.zfzfg.mygui.common.Placeholders;
 import io.zfzfg.mygui.common.model.Element;
@@ -38,6 +40,8 @@ public final class GuiPainter {
         public String hovered;
         public String pressed;
         public String focusedInput;
+        /** Field the player has to fix before the last click can go out. */
+        public String invalidInput;
         public final Map<String, Boolean> toggles = new HashMap<>();
         public final Map<String, Double> sliders = new HashMap<>();
         public final Map<String, String> inputs = new HashMap<>();
@@ -45,13 +49,31 @@ public final class GuiPainter {
         public final Map<String, Integer> scrolls = new HashMap<>();
         /** When the GUI opened, 0 = no appear effects. */
         public long openedAt;
+
+        /** What a field holds right now, in the form the server expects. */
+        public String value(Element e) {
+            return switch (e.type) {
+                case SLIDER -> sliders.containsKey(e.id) ? String.valueOf(Math.round(sliders.get(e.id))) : InputRules.startValue(e);
+                case TOGGLE -> toggles.containsKey(e.id) ? String.valueOf(toggles.get(e.id)) : InputRules.startValue(e);
+                default -> inputs.getOrDefault(e.id, InputRules.startValue(e));
+            };
+        }
     }
 
     /** Opacity of the element being painted. Rendering is single-threaded and it is reset after each element. */
     private static float alpha = 1;
+    /** GUI being painted, so texts can read the fields they mention. Single-threaded like {@link #alpha}. */
+    private static GuiDefinition painting;
     private static final int GHOST_ROWS = 2;
 
     private GuiPainter() {}
+
+    /** Shows the current field values in a text. Stays in the client: nothing here goes to the server. */
+    public static String resolveInputs(GuiDefinition gui, State state, String text) {
+        if (gui == null || !Placeholders.hasInputToken(text)) return text;
+        return Placeholders.fillInputs(text, id -> gui.find(id).filter(InputRules::isInput)
+                .map(e -> state == null ? InputRules.startValue(e) : state.value(e)).orElse(null));
+    }
 
     private static int a(int argb) {
         if (alpha >= 1) return argb;
@@ -120,6 +142,7 @@ public final class GuiPainter {
     /** @param skip elements left out, for layers hidden in the editor */
     public static void paint(GuiGraphicsExtractor g, GuiDefinition gui, JsonObject overrides, State state, java.util.function.Predicate<Element> skip) {
         Font font = Minecraft.getInstance().font;
+        painting = gui;
         int w = gui.size.w, h = gui.size.h;
         GuiDefinition.Background bg = gui.background;
         Skin guiSkin = Skin.of(gui);
@@ -209,8 +232,8 @@ public final class GuiPainter {
                 textBlock(g, font, e, text, r.x + s + 4, r.y, r.w - s - 4, r.h, textColor, false, skin);
             }
             case SLIDER -> {
-                double min = e.min == null ? 0 : e.min, max = e.max == null ? 100 : e.max;
-                double v = state != null && state.sliders.containsKey(e.id) ? state.sliders.get(e.id) : (e.value == null ? min : e.value);
+                double min = InputRules.min(e), max = InputRules.max(e);
+                double v = state != null ? Double.parseDouble(state.value(e)) : Double.parseDouble(InputRules.startValue(e));
                 double t = max > min ? (v - min) / (max - min) : 0;
                 int ty = r.y + r.h / 2;
                 SkinPainter.inset(g, r.x, ty - 3, r.w, 6, a(skin.inset()), 0);
@@ -240,7 +263,7 @@ public final class GuiPainter {
         int color = a(hovered ? StyleResolver.hoverColor(e, ov, skin) : StyleResolver.color(e, ov, skin));
         int border = a(StyleResolver.border(e, ov, skin));
         int textColor = a(hovered ? StyleResolver.hoverTextColor(e, ov, skin) : StyleResolver.textColor(e, ov, skin));
-        String text = e.text == null ? "" : (state == null ? Placeholders.preview(e.text) : e.text);
+        String text = e.text == null ? "" : resolveInputs(painting, state, state == null ? Placeholders.preview(e.text) : e.text);
         boolean skinned = skin != null && paintSkinned(g, font, e, skin, state, color, border, textColor, hovered, pressed, text);
 
         if (!skinned) switch (e.type) {
@@ -308,8 +331,8 @@ public final class GuiPainter {
                 textBlock(g, font, e, text, r.x + s + 4, r.y, r.w - s - 4, r.h, textColor, false, skin);
             }
             case SLIDER -> {
-                double min = e.min == null ? 0 : e.min, max = e.max == null ? 100 : e.max;
-                double v = state != null && state.sliders.containsKey(e.id) ? state.sliders.get(e.id) : (e.value == null ? min : e.value);
+                double min = InputRules.min(e), max = InputRules.max(e);
+                double v = state != null ? Double.parseDouble(state.value(e)) : Double.parseDouble(InputRules.startValue(e));
                 double t = max > min ? (v - min) / (max - min) : 0;
                 int ty = r.y + r.h / 2;
                 g.fill(r.x, ty - 1, r.right(), ty + 1, border == 0 ? a(0xFF334254) : border);
@@ -318,9 +341,10 @@ public final class GuiPainter {
             }
             case TEXT_INPUT -> {
                 boolean focused = state != null && e.id.equals(state.focusedInput);
-                if (skin != null) SkinPainter.inset(g, r.x, r.y, r.w, r.h, color, focused ? textColor : border);
-                else box(g, r, color, focused ? 0xFFFFFFFF : border);
-                String value = state != null ? state.inputs.getOrDefault(e.id, "") : "";
+                boolean invalid = state != null && e.id.equals(state.invalidInput);
+                if (skin != null) SkinPainter.inset(g, r.x, r.y, r.w, r.h, color, invalid ? Theme.ERROR : focused ? textColor : border);
+                else box(g, r, color, invalid ? Theme.ERROR : focused ? 0xFFFFFFFF : border);
+                String value = state != null ? state.value(e) : (e.text == null ? "" : Placeholders.preview(e.text));
                 boolean empty = value.isEmpty();
                 String shown = empty ? (e.placeholder == null ? "" : e.placeholder) : value;
                 // A fixed grey is unreadable on light designs like parchment

@@ -480,7 +480,7 @@ public final class VersionStore {
     private static void collect(Set<String> into, GuiDefinition gui) {
         if (gui == null || gui.elements == null) return;
         for (Element element : gui.elements) {
-            String tuple = GuiDiff.tuple(element);
+            String tuple = GuiDiff.tuple(gui, element);
             if (tuple != null) into.add(tuple);
         }
     }
@@ -489,7 +489,7 @@ public final class VersionStore {
         int n = 0;
         if (gui.elements == null) return 0;
         for (Element element : gui.elements) {
-            if (GuiDiff.tuple(element) == null) continue;
+            if (GuiDiff.tuple(gui, element) == null) continue;
             if (!consoleOnly || element.action.type == ActionType.RUN_CONSOLE) n++;
         }
         return n;

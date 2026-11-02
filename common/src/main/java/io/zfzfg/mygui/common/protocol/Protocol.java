@@ -2,7 +2,7 @@ package io.zfzfg.mygui.common.protocol;
 
 /** Kanal, Version und Nachrichtentypen. Siehe docs/ARCHITEKTUR.md, Abschnitt Protokoll. */
 public final class Protocol {
-    public static final int VERSION = 4;
+    public static final int VERSION = 5;
     public static final String NAMESPACE = "mygui";
     public static final String CHANNEL = NAMESPACE + ":main";
 
@@ -49,6 +49,9 @@ public final class Protocol {
     public static final String EDITOR_SUGGEST = "editor.suggest";
     public static final String EDITOR_SUGGEST_RESULT = "editor.suggest.result";
     public static final String EDITOR_TEST = "editor.test";
+    /** Real values of placeholders for the creator asking, for a preview with their own numbers. */
+    public static final String EDITOR_RESOLVE = "editor.resolve";
+    public static final String EDITOR_RESOLVE_RESULT = "editor.resolve.result";
 
     /** Upload kinds for {@link #EDITOR_COMMIT}, plus {@link #EDITOR_SAVED} kinds that are not uploads. */
     public static final String KIND_GUI = "gui";

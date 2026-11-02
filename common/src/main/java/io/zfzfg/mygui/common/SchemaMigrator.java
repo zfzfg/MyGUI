@@ -24,6 +24,8 @@ final class SchemaMigrator {
             migrateBackgroundColors(obj);
             obj.addProperty("schema", 6);
         }
+        // Schema 7 adds optional input fields. Old fields look the same and send nothing.
+        if (from < 7) obj.addProperty("schema", 7);
         return obj;
     }
 

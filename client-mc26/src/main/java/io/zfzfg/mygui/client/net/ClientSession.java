@@ -95,6 +95,17 @@ public final class ClientSession {
         if (env.body().has("manage")) manage = env.bool("manage");
         if (env.body().has("console")) console = env.bool("console");
         if (env.body().has("versions")) versions = env.bool("versions");
+        // Also reaches someone who became a creator after joining, or a data source registered later
+        JsonObject catalog = env.obj("catalog");
+        if (catalog != null) {
+            if (catalog.get("papiEnabled") != null) papiEnabled = catalog.get("papiEnabled").getAsBoolean();
+            if (catalog.get("papi") instanceof com.google.gson.JsonArray papi) {
+                List<String> list = new ArrayList<>();
+                for (JsonElement je : papi) list.add(je.getAsString());
+                allowedPapi = list;
+            }
+            if (catalog.get("sources") instanceof JsonObject sources) availableDataSources = new ArrayList<>(sources.keySet());
+        }
     }
 
     public static String serverType() {
