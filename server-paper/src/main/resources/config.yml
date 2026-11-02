@@ -1,0 +1,11 @@
+# MyGUI Configuration
+
+# PlaceholderAPI integration ({papi:<identifier_param>})
+papi:
+  # Allowed placeholders for creators ({papi:...}).
+  # By default, all placeholders are allowed (empty list [] or '*').
+  # If you want to restrict placeholder usage, list the allowed identifiers here:
+  # allow:
+  #   - vault_eco_balance
+  #   - player_ping
+  allow: []

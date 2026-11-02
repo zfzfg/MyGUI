@@ -6,6 +6,7 @@ import io.zfzfg.mygui.client.core.ImageFit;
 import io.zfzfg.mygui.client.core.StyleResolver;
 import io.zfzfg.mygui.client.ui.Tr;
 import io.zfzfg.mygui.common.Colors;
+import io.zfzfg.mygui.common.Placeholders;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
@@ -143,14 +144,20 @@ public final class GuiPainter {
         int color = a(hovered ? StyleResolver.hoverColor(e, ov) : StyleResolver.color(e, ov));
         int border = a(StyleResolver.border(e, ov));
         int textColor = a(hovered ? StyleResolver.hoverTextColor(e, ov) : StyleResolver.textColor(e, ov));
-        String text = e.text == null ? "" : e.text;
+        String text = e.text == null ? "" : (state == null ? Placeholders.preview(e.text) : e.text);
 
         switch (e.type) {
             case PANEL -> gradientBox(g, e, r, color, border, false);
             case SCROLL -> {
                 box(g, r, color, border);
                 // The editor marks the area, players only see the box
-                if (state == null) g.outline(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 0x60FFFFFF);
+                if (state == null) {
+                    g.outline(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 0x60FFFFFF);
+                    int rh = e.list != null && e.list.rowHeight != null ? e.list.rowHeight : 0;
+                    if (rh > 0 && rh < r.h) {
+                        g.fill(r.x + 1, r.y + rh, r.x + r.w - 1, r.y + rh + 1, 0x40FFFFFF);
+                    }
+                }
             }
             case ITEM -> {
                 box(g, r, color, border);

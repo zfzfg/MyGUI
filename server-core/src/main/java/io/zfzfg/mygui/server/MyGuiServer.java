@@ -32,6 +32,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -59,6 +60,7 @@ public final class MyGuiServer {
     private final TextureStore textures;
     private final PlayerDataStore playerData;
     private final ActionWhitelist actions = new ActionWhitelist();
+    private final DataSourceRegistry dataSources = new DataSourceRegistry();
     private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
     private final AtomicReference<LongSupplier> clock = new AtomicReference<>(System::currentTimeMillis);
     private final String modVersion;
@@ -71,6 +73,59 @@ public final class MyGuiServer {
         this.versions = new VersionStore(dataDir.resolve("versions"), platform.logger());
         this.textures = new TextureStore(dataDir.resolve("textures"));
         this.playerData = new PlayerDataStore(dataDir.resolve("players"));
+
+        registerDefaultDataSources();
+    }
+
+    private void registerDefaultDataSources() {
+        dataSources.register(new DataSource() {
+            @Override
+            public String name() { return "online_players"; }
+            @Override
+            public List<Map<String, String>> fetch(UUID player, int limit) {
+                return platform.onlinePlayers(limit);
+            }
+        });
+        dataSources.register(new DataSource() {
+            @Override
+            public String name() { return "top_kills"; }
+            @Override
+            public List<Map<String, String>> fetch(UUID player, int limit) {
+                return platform.topStatistic("mob_kills", limit);
+            }
+        });
+        dataSources.register(new DataSource() {
+            @Override
+            public String name() { return "top_deaths"; }
+            @Override
+            public List<Map<String, String>> fetch(UUID player, int limit) {
+                return platform.topStatistic("deaths", limit);
+            }
+        });
+        dataSources.register(new DataSource() {
+            @Override
+            public String name() { return "top_play_time"; }
+            @Override
+            public List<Map<String, String>> fetch(UUID player, int limit) {
+                return platform.topStatistic("play_time", limit);
+            }
+        });
+        dataSources.register(new DataSource() {
+            @Override
+            public String name() { return "top_jumps"; }
+            @Override
+            public List<Map<String, String>> fetch(UUID player, int limit) {
+                return platform.topStatistic("jump", limit);
+            }
+        });
+    }
+
+    public DataSourceRegistry dataSources() {
+        return dataSources;
+    }
+
+    public void registerDataSource(DataSource source) {
+        dataSources.register(source);
     }
 
     /** Test hook. Sessions read the clock through {@link #now()}, so this applies to sessions already created. */
@@ -181,8 +236,7 @@ public final class MyGuiServer {
     public void closeGui(UUID player) {
         Session session = sessions.get(player);
         if (session == null || !session.hasMod) return;
-        session.openGui = null;
-        session.openedByServer = false;
+        session.clearOpenGui();
         send(player, Envelope.of(Protocol.GUI_CLOSE, new JsonObject()));
     }
 
@@ -316,8 +370,7 @@ public final class MyGuiServer {
                 case Protocol.GUI_CLICK -> onClick(session, env);
                 case Protocol.GUI_CLOSED -> {
                     if (session.openGui != null && session.openGui.equals(env.str("gui"))) {
-                        session.openGui = null;
-                        session.openedByServer = false;
+                        session.clearOpenGui();
                     }
                 }
                 case Protocol.GUI_CUSTOM -> onCustom(session, env);
@@ -360,6 +413,13 @@ public final class MyGuiServer {
         limits.addProperty("maxTextureSize", Limits.MAX_TEXTURE_SIZE);
         limits.addProperty("maxTextureBytes", Limits.MAX_TEXTURE_BYTES);
         body.add("limits", limits);
+        body.addProperty("papiEnabled", platform.isPapiAvailable());
+        JsonArray allowedPapi = new JsonArray();
+        for (String p : platform.allowedPapi()) allowedPapi.add(p);
+        body.add("allowedPapi", allowedPapi);
+        JsonArray sources = new JsonArray();
+        for (String s : dataSources.names()) sources.add(s);
+        body.add("dataSources", sources);
         send(session.player, Envelope.reply(env, Protocol.WELCOME, body));
     }
 
@@ -374,10 +434,66 @@ public final class MyGuiServer {
         }
         Optional<GuiDefinition> gui = guis.get(guiId);
         if (gui.isEmpty()) return;
+
         Optional<Element> found = gui.get().find(elementId);
-        if (found.isEmpty() || found.get().action == null || found.get().type == null || !found.get().type.isClickable()) return;
-        Action action = found.get().action;
-        if (action.type == null) return;
+        Element elementToRun = null;
+        Action action = null;
+
+        if (found.isPresent()) {
+            elementToRun = found.get();
+            action = elementToRun.action;
+        } else if (session.currentView != null) {
+            Optional<Element> viewEl = session.currentView.find(elementId);
+            if (viewEl.isPresent() && viewEl.get().rowIndex != null && viewEl.get().rowTemplate != null) {
+                int rowIndex = viewEl.get().rowIndex;
+                String templateId = viewEl.get().rowTemplate;
+                Optional<Element> templateOpt = gui.get().find(templateId);
+                if (templateOpt.isPresent() && templateOpt.get().action != null) {
+                    Element templateEl = templateOpt.get();
+                    elementToRun = viewEl.get();
+                    Action resolvedAction = GuiCodec.GSON.fromJson(GuiCodec.GSON.toJsonTree(templateEl.action), Action.class);
+
+                    // Strictly validate and substitute row data from server-remembered list data
+                    List<Map<String, String>> rows = session.lastListData.get(templateEl.parent);
+                    if (rows != null && rowIndex >= 0 && rowIndex < rows.size()) {
+                        Map<String, String> rowData = rows.get(rowIndex);
+                        String playerName = rowData.get("name");
+                        if (resolvedAction.command != null && resolvedAction.command.contains("{row.name}")) {
+                            if (playerName == null || !playerName.matches("^[a-zA-Z0-9_]{1,16}$")) {
+                                platform.logger().warning("Rejected click on row with unsafe player name: " + playerName);
+                                return;
+                            }
+                            resolvedAction.command = resolvedAction.command.replace("{row.name}", playerName);
+                        }
+                        if (resolvedAction.more != null) {
+                            List<String> moreResolved = new ArrayList<>();
+                            for (String cmd : resolvedAction.more) {
+                                if (cmd.contains("{row.name}")) {
+                                    if (playerName == null || !playerName.matches("^[a-zA-Z0-9_]{1,16}$")) {
+                                        platform.logger().warning("Rejected click on row with unsafe player name: " + playerName);
+                                        return;
+                                    }
+                                    cmd = cmd.replace("{row.name}", playerName);
+                                }
+                                moreResolved.add(cmd);
+                            }
+                            resolvedAction.more = moreResolved;
+                        }
+
+                        String rank = rowData.get("rank");
+                        if (rank != null && rank.matches("^[0-9]+$")) {
+                            if (resolvedAction.command != null) resolvedAction.command = resolvedAction.command.replace("{row.rank}", rank);
+                            if (resolvedAction.more != null) {
+                                resolvedAction.more = resolvedAction.more.stream().map(c -> c.replace("{row.rank}", rank)).toList();
+                            }
+                        }
+                    }
+                    action = resolvedAction;
+                }
+            }
+        }
+
+        if (elementToRun == null || action == null || action.type == null || elementToRun.type == null || !elementToRun.type.isClickable()) return;
 
         long now = now();
         String clickKey = guiId + "\0" + elementId;
@@ -410,12 +526,12 @@ public final class MyGuiServer {
             case OPEN_URL -> {
                 if (!CommandText.isWebUrl(action.url)) return;
                 session.lastRun.put(clickKey, now);
-                logClick(session, found.get(), "url", action.url, "ok");
+                logClick(session, elementToRun, "url", action.url, "ok");
                 JsonObject body = new JsonObject();
                 body.addProperty("url", action.url);
                 send(session.player, Envelope.of(Protocol.GUI_OPEN_URL, body));
             }
-            case RUN_PLAYER, RUN_CONSOLE -> runClick(session, env, found.get(), action, clickKey, now);
+            case RUN_PLAYER, RUN_CONSOLE -> runClick(session, env, elementToRun, action, clickKey, now);
         }
     }
 
@@ -970,7 +1086,8 @@ public final class MyGuiServer {
 
     private List<ValidationIssue> validate(GuiDefinition gui) {
         String self = gui.id;
-        List<ValidationIssue> issues = new ArrayList<>(GuiValidator.validate(gui, actions::has, id -> exists(id) || id.equals(self)));
+        List<ValidationIssue> issues = new ArrayList<>(GuiValidator.validate(gui, actions::has, id -> exists(id) || id.equals(self),
+                platform::isPapiAllowed, dataSources::has));
         Set<String> missing = new HashSet<>();
         if (gui.background != null && gui.background.texture != null && !textures.has(gui.background.texture)) missing.add(null);
         if (gui.elements != null) {
@@ -1074,7 +1191,10 @@ public final class MyGuiServer {
     }
 
     private void sendOpen(Session session, GuiDefinition full, boolean assign, boolean byServer, boolean preview, int version) {
-        GuiDefinition view = PlayerView.of(full, preview ? element -> false : element -> blocked(session.player, element));
+        Map<String, List<Map<String, String>>> listData = new HashMap<>();
+        GuiDefinition view = preview
+                ? PlayerView.sample(full)
+                : PlayerView.of(full, session.player, element -> blocked(session.player, element), platform, dataSources, listData);
         JsonObject body = new JsonObject();
         body.add("gui", GuiCodec.toTree(view));
         body.add("player", playerData.forGui(session.player, full.id));
@@ -1086,8 +1206,72 @@ public final class MyGuiServer {
         if (assign) {
             session.openGui = full.id;
             session.openedByServer = byServer;
+            session.currentView = view;
+            session.lastListData.clear();
+            session.lastListData.putAll(listData);
+            session.lastSentTexts.clear();
+            for (Element e : view.elements) {
+                session.lastSentTexts.put(e.id, e.text != null ? e.text : "");
+            }
+            if (full.refresh != null && full.refresh >= Limits.MIN_REFRESH_SECONDS) {
+                session.refreshInterval = full.refresh;
+                session.nextRefreshTime = now() + (full.refresh * 1000L);
+            } else {
+                session.refreshInterval = 0;
+                session.nextRefreshTime = 0;
+            }
         }
         send(session.player, Envelope.of(Protocol.GUI_OPEN, body));
+    }
+
+    /**
+     * Periodic tick (called every second by the platform bridge).
+     * Evaluates open GUIs with active refresh intervals and sends diffs.
+     */
+    public void tick() {
+        long currentNow = now();
+        for (Session session : sessions.values()) {
+            if (session.openGui == null || session.refreshInterval <= 0 || currentNow < session.nextRefreshTime) continue;
+            session.nextRefreshTime = currentNow + (session.refreshInterval * 1000L);
+            refreshSession(session);
+        }
+    }
+
+    private void refreshSession(Session session) {
+        if (session.openGui == null) return;
+        GuiDefinition live = liveGui(session.openGui);
+        if (live == null) return;
+
+        Map<String, List<Map<String, String>>> newListData = new HashMap<>();
+        GuiDefinition newView = PlayerView.of(live, session.player, element -> blocked(session.player, element), platform, dataSources, newListData);
+
+        JsonObject values = new JsonObject();
+        for (Element e : newView.elements) {
+            String oldText = session.lastSentTexts.get(e.id);
+            String newText = e.text != null ? e.text : "";
+            if (!newText.equals(oldText)) {
+                JsonObject elObj = new JsonObject();
+                elObj.addProperty("text", newText);
+                if (e.tooltip != null) elObj.addProperty("tooltip", e.tooltip);
+                values.add(e.id, elObj);
+                session.lastSentTexts.put(e.id, newText);
+            }
+        }
+
+        boolean structureChanged = session.currentView == null || newView.elements.size() != session.currentView.elements.size();
+        session.currentView = newView;
+        session.lastListData.clear();
+        session.lastListData.putAll(newListData);
+
+        if (!values.keySet().isEmpty() || structureChanged) {
+            JsonObject body = new JsonObject();
+            body.addProperty("gui", session.openGui);
+            body.add("values", values);
+            if (structureChanged) {
+                body.add("elements", GuiCodec.GSON.toJsonTree(newView.elements));
+            }
+            send(session.player, Envelope.of(Protocol.GUI_UPDATE, body));
+        }
     }
 
     private void refreshOpen(String guiId) {

@@ -282,6 +282,31 @@ public final class PlayerGuiScreen extends Screen {
         if (gui.id.equals(guiId) && newOverrides != null) overrides = newOverrides;
     }
 
+    /**
+     * Applies live updates from the server without resetting input focus, scrolls or animations.
+     */
+    public void applyUpdate(String guiId, JsonObject values, com.google.gson.JsonArray newElements) {
+        if (!gui.id.equals(guiId)) return;
+        if (values != null) {
+            for (String elId : values.keySet()) {
+                if (values.get(elId).isJsonObject()) {
+                    JsonObject obj = values.getAsJsonObject(elId);
+                    gui.find(elId).ifPresent(e -> {
+                        if (obj.has("text")) e.text = obj.get("text").getAsString();
+                        if (obj.has("tooltip")) e.tooltip = obj.get("tooltip").getAsString();
+                    });
+                }
+            }
+        }
+        if (newElements != null) {
+            java.util.List<Element> list = new java.util.ArrayList<>();
+            for (com.google.gson.JsonElement je : newElements) {
+                list.add(io.zfzfg.mygui.common.GuiCodec.GSON.fromJson(je, Element.class));
+            }
+            gui.elements = list;
+        }
+    }
+
     @Override
     public boolean keyPressed(KeyEvent event) {
         if (state.focusedInput != null) {

@@ -6,13 +6,15 @@ import java.util.Optional;
 
 /** Eine vollständige GUI. Reihenfolge in {@link #elements}: erstes Element liegt ganz hinten. */
 public class GuiDefinition {
-    public static final int SCHEMA = 3;
+    public static final int SCHEMA = 4;
 
     public int schema = SCHEMA;
     public String id;
     public String title = "";
     public Size size = new Size(176, 120);
     public Background background = new Background();
+    /** Optional live refresh interval in seconds (null or 0 = disabled). */
+    public Integer refresh;
     public List<Element> elements = new ArrayList<>();
 
     public Optional<Element> find(String elementId) {

@@ -409,4 +409,30 @@ class ClientCoreTest {
         assertNull(child.parent);
         assertEquals(90, child.rect.y);
     }
+
+    @Test
+    void guiPreviewExpandsSampleRowsAndPlaceholders() {
+        GuiDefinition g = new GuiDefinition();
+        g.title = "Server stats: {online}/{max_players}";
+        Element scroll = new Element("list", ElementType.SCROLL, new Rect(0, 0, 100, 80));
+        scroll.list = new Element.ListConfig("top_kills", 10, 14);
+        g.elements.add(scroll);
+
+        Element rowLbl = new Element("lbl", ElementType.LABEL, new Rect(2, 2, 80, 10));
+        rowLbl.parent = "list";
+        rowLbl.text = "#{row.rank} {row.name}: {row.value}";
+        g.elements.add(rowLbl);
+
+        GuiDefinition sample = GuiPreview.sample(g);
+        assertEquals("Server stats: 12/50", sample.title);
+        // Scroll container + 3 sample rows = 4 elements
+        assertEquals(4, sample.elements.size());
+        assertEquals("list", sample.elements.get(0).id);
+        Element r0 = sample.find("lbl_0").orElseThrow();
+        assertEquals("#1 Notch: 100", r0.text);
+        assertEquals(2, r0.rect.y);
+        Element r1 = sample.find("lbl_1").orElseThrow();
+        assertEquals("#2 Jeb: 85", r1.text);
+        assertEquals(2 + 14, r1.rect.y);
+    }
 }

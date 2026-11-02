@@ -4,6 +4,7 @@ main: io.zfzfg.mygui.paper.MyGuiPlugin
 api-version: '26.3'
 author: zfzfg
 description: Gestaltbare GUIs für Spieler mit dem MyGUI-Fabric-Mod
+softdepend: [PlaceholderAPI]
 commands:
   mygui:
     aliases: [gui]

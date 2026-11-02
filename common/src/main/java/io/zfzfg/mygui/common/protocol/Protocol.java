@@ -2,7 +2,7 @@ package io.zfzfg.mygui.common.protocol;
 
 /** Kanal, Version und Nachrichtentypen. Siehe docs/ARCHITEKTUR.md, Abschnitt Protokoll. */
 public final class Protocol {
-    public static final int VERSION = 3;
+    public static final int VERSION = 4;
     public static final String NAMESPACE = "mygui";
     public static final String CHANNEL = NAMESPACE + ":main";
 
@@ -15,6 +15,8 @@ public final class Protocol {
     // Spieler-Ansicht
     public static final String GUI_OPEN = "gui.open";
     public static final String GUI_CLOSE = "gui.close";
+    /** Live update for an open GUI (values diff, row updates). */
+    public static final String GUI_UPDATE = "gui.update";
     /** Asks the client to offer a link. The client always shows its confirm screen. */
     public static final String GUI_OPEN_URL = "gui.open_url";
     public static final String GUI_CLICK = "gui.click";

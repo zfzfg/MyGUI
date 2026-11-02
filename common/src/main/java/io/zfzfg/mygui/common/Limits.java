@@ -25,6 +25,14 @@ public final class Limits {
     public static final int MAX_VERSIONS_PER_GUI = 50;
     public static final int MAX_VERSION_MESSAGE = 100;
 
+    /** Live refresh bounds in seconds (0 = off). */
+    public static final int MIN_REFRESH_SECONDS = 1;
+    public static final int MAX_REFRESH_SECONDS = 3600;
+    /** Dynamic list limits. */
+    public static final int MAX_LIST_LIMIT = 100;
+    public static final int MIN_ROW_HEIGHT = 6;
+    public static final int MAX_ROW_HEIGHT = 120;
+
     public static final int MIN_TEXTURE_SIZE = 16;
     public static final int MAX_TEXTURE_SIZE = 256;
     public static final int MAX_TEXTURE_BYTES = 256 * 1024;

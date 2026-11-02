@@ -41,6 +41,69 @@ public interface PlatformBridge {
     /** Tab completion for a creator. {@code partial} has no leading slash. At most a few dozen entries. */
     List<String> suggestCommand(UUID player, String partial);
 
+    /** Current online player count on the server. */
+    default int onlineCount() {
+        return 1;
+    }
+
+    /** Maximum allowed players. */
+    default int maxPlayers() {
+        return 20;
+    }
+
+    /** World name the player is currently in. */
+    default String playerWorld(UUID player) {
+        return "world";
+    }
+
+    /** Current server ticks per second. */
+    default double tps() {
+        return 20.0;
+    }
+
+    /** Ping of the given player in milliseconds. */
+    default int playerPing(UUID player) {
+        return 0;
+    }
+
+    /** Player's vanilla statistic value. */
+    default long playerStatistic(UUID player, String stat) {
+        return 0L;
+    }
+
+    /** Returns true if PlaceholderAPI is installed and active on the platform. */
+    default boolean isPapiAvailable() {
+        return false;
+    }
+
+    /** Checks if the specific PlaceholderAPI placeholder identifier is allowed by configuration.
+     *  By default, all placeholders are allowed unless an explicit allowlist is configured. */
+    default boolean isPapiAllowed(String identifier) {
+        List<String> allowed = allowedPapi();
+        if (allowed == null || allowed.isEmpty() || allowed.contains("*")) return true;
+        return identifier != null && allowed.contains(identifier.toLowerCase(java.util.Locale.ROOT));
+    }
+
+    /** Resolves a single PlaceholderAPI placeholder for the given player. */
+    default String resolvePapi(UUID player, String identifier) {
+        return null;
+    }
+
+    /** Whitelisted PlaceholderAPI placeholder identifiers from config. */
+    default List<String> allowedPapi() {
+        return List.of();
+    }
+
+    /** Top players for a specific statistic (from cache/storage). */
+    default List<java.util.Map<String, String>> topStatistic(String stat, int limit) {
+        return List.of();
+    }
+
+    /** Online players list with rank, name, ping, world. */
+    default List<java.util.Map<String, String>> onlinePlayers(int limit) {
+        return List.of();
+    }
+
     /**
      * Chat message from the platform language files (players without the mod, and command output).
      *

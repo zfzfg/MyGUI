@@ -1,9 +1,8 @@
 # Prompt: MyGUI – Live-Daten, Statistiken und Listen in GUIs
 
-> **Status: Konzept, nicht begonnen.**
-> - Wird nur umgesetzt, wenn der Maintainer es ausdrücklich verlangt.
-> - JSON-Felder und Nachrichten sind Vorschläge, die Aufwandsangaben grobe Schätzungen.
-> - Prüfe vor dem Start den aktuellen Code. `AGENTS.md` und `docs/ARCHITEKTUR.md` haben Vorrang vor diesem Text.
+> **Status: Umgesetzt (Schema 4, Protokoll 4).**
+> - Vollständig implementiert (Platzhalter, Live-Aktualisierung `gui.update`, dynamische Scroll-Listen, PlaceholderAPI-Unterstützung).
+> - Siehe [docs/ARCHITEKTUR.md](../ARCHITEKTUR.md) und [README.md](../../README.md) für die Dokumentation.
 
 ## Ziel
 

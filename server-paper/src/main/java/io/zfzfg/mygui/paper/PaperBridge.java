@@ -128,6 +128,97 @@ final class PaperBridge implements PlatformBridge {
     }
 
     @Override
+    public int onlineCount() {
+        return Bukkit.getOnlinePlayers().size();
+    }
+
+    @Override
+    public int maxPlayers() {
+        return Bukkit.getMaxPlayers();
+    }
+
+    @Override
+    public String playerWorld(UUID player) {
+        Player p = Bukkit.getPlayer(player);
+        return p != null ? p.getWorld().getName() : "world";
+    }
+
+    @Override
+    public double tps() {
+        double[] tps = Bukkit.getTPS();
+        return tps.length > 0 ? Math.min(20.0, Math.max(0.0, tps[0])) : 20.0;
+    }
+
+    @Override
+    public int playerPing(UUID player) {
+        Player p = Bukkit.getPlayer(player);
+        return p != null ? p.getPing() : 0;
+    }
+
+    @Override
+    public long playerStatistic(UUID player, String stat) {
+        Player p = Bukkit.getPlayer(player);
+        if (p == null || stat == null) return 0L;
+        String clean = stat.toLowerCase(Locale.ROOT).replace("minecraft:", "").trim();
+        org.bukkit.Statistic s = switch (clean) {
+            case "deaths" -> org.bukkit.Statistic.DEATHS;
+            case "mob_kills" -> org.bukkit.Statistic.MOB_KILLS;
+            case "player_kills" -> org.bukkit.Statistic.PLAYER_KILLS;
+            case "play_time", "play_one_minute" -> org.bukkit.Statistic.PLAY_ONE_MINUTE;
+            case "jump" -> org.bukkit.Statistic.JUMP;
+            default -> null;
+        };
+        if (s == null) return 0L;
+        try {
+            return p.getStatistic(s);
+        } catch (IllegalArgumentException e) {
+            return 0L;
+        }
+    }
+
+    @Override
+    public boolean isPapiAvailable() {
+        return Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI");
+    }
+
+    @Override
+    public boolean isPapiAllowed(String identifier) {
+        return plugin.isPapiAllowed(identifier);
+    }
+
+    @Override
+    public String resolvePapi(UUID player, String identifier) {
+        return plugin.resolvePapi(player, identifier);
+    }
+
+    @Override
+    public List<String> allowedPapi() {
+        return plugin.allowedPapi();
+    }
+
+    @Override
+    public List<Map<String, String>> topStatistic(String stat, int limit) {
+        return plugin.statsCache().top(stat, limit);
+    }
+
+    @Override
+    public List<Map<String, String>> onlinePlayers(int limit) {
+        List<Map<String, String>> list = new java.util.ArrayList<>();
+        int rank = 1;
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (rank > limit) break;
+            Map<String, String> row = new java.util.HashMap<>();
+            row.put("rank", String.valueOf(rank++));
+            row.put("name", p.getName());
+            row.put("ping", p.getPing() + "ms");
+            row.put("world", p.getWorld().getName());
+            row.put("uuid", p.getUniqueId().toString());
+            list.add(row);
+        }
+        return list;
+    }
+
+    @Override
     public void message(UUID player, String key, Object... args) {
         Player p = Bukkit.getPlayer(player);
         if (p != null) plugin.messages().send(p, key, args);

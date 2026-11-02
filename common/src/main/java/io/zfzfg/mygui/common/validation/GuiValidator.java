@@ -4,6 +4,7 @@ import io.zfzfg.mygui.common.Colors;
 import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.Placeholders;
 import io.zfzfg.mygui.common.model.Action;
 import io.zfzfg.mygui.common.model.Anim;
 import io.zfzfg.mygui.common.model.ActionType;
@@ -16,11 +17,12 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 /**
- * Prüft eine GUI vollständig. Der Client nutzt das für Fehler direkt am Element,
- * der Server lehnt beim Speichern alles mit Problemen ab.
+ * Validates a GUI completely. The client uses this for direct element errors,
+ * the server rejects any GUI with validation issues on save.
  */
 public final class GuiValidator {
     private static final Set<String> ALIGNS = Set.of("left", "center", "right");
@@ -29,15 +31,33 @@ public final class GuiValidator {
     private GuiValidator() {}
 
     /**
-     * @param actionExists prüft, ob ein Whitelist-Eintrag existiert ({@code null} = nicht prüfen, z. B. im Client)
-     * @param guiExists    prüft, ob eine Ziel-GUI existiert ({@code null} = nicht prüfen)
+     * Validates a GUI with checks for referenced actions and target GUIs.
      */
     public static List<ValidationIssue> validate(GuiDefinition gui, Predicate<String> actionExists, Predicate<String> guiExists) {
+        return validate(gui, actionExists, guiExists, null, null, null);
+    }
+
+    /**
+     * Full validation with allowlists/checkers for actions, GUIs, PAPI and data sources.
+     */
+    public static List<ValidationIssue> validate(GuiDefinition gui, Predicate<String> actionExists, Predicate<String> guiExists,
+                                                 Predicate<String> papiAllowed, Predicate<String> sourceExists) {
+        return validate(gui, actionExists, guiExists, null, papiAllowed, sourceExists);
+    }
+
+    /**
+     * Full validation with allowlists/checkers for actions, GUIs, PAPI availability, PAPI allowlist, and data sources.
+     */
+    public static List<ValidationIssue> validate(GuiDefinition gui, Predicate<String> actionExists, Predicate<String> guiExists,
+                                                 BooleanSupplier papiAvailable, Predicate<String> papiAllowed, Predicate<String> sourceExists) {
         List<ValidationIssue> out = new ArrayList<>();
         if (gui.schema != GuiDefinition.SCHEMA) out.add(new ValidationIssue(null, "mygui.validation.schema"));
         if (!Ids.isValid(gui.id)) out.add(new ValidationIssue(null, "mygui.validation.gui_id"));
         if (gui.title == null || gui.title.length() > Limits.MAX_TITLE_LENGTH)
             out.add(new ValidationIssue(null, "mygui.validation.title_length", Limits.MAX_TITLE_LENGTH));
+        checkPlaceholders(out, null, gui.title, null, gui, papiAvailable, papiAllowed);
+        if (gui.refresh != null && gui.refresh != 0 && (gui.refresh < Limits.MIN_REFRESH_SECONDS || gui.refresh > Limits.MAX_REFRESH_SECONDS))
+            out.add(new ValidationIssue(null, "mygui.validation.refresh", Limits.MIN_REFRESH_SECONDS, Limits.MAX_REFRESH_SECONDS));
         if (gui.size == null || gui.size.w < Limits.MIN_GUI_SIZE || gui.size.h < Limits.MIN_GUI_SIZE
                 || gui.size.w > Limits.MAX_GUI_WIDTH || gui.size.h > Limits.MAX_GUI_HEIGHT) {
             out.add(new ValidationIssue(null, "mygui.validation.gui_size", Limits.MAX_GUI_WIDTH, Limits.MAX_GUI_HEIGHT));
@@ -73,6 +93,26 @@ public final class GuiValidator {
                 out.add(new ValidationIssue(id, "mygui.validation.text_length", Limits.MAX_TEXT_LENGTH));
             if (e.placeholder != null && e.placeholder.length() > Limits.MAX_TEXT_LENGTH)
                 out.add(new ValidationIssue(id, "mygui.validation.text_length", Limits.MAX_TEXT_LENGTH));
+            checkPlaceholders(out, id, e.text, e, gui, papiAvailable, papiAllowed);
+            checkPlaceholders(out, id, e.tooltip, e, gui, papiAvailable, papiAllowed);
+            checkPlaceholders(out, id, e.placeholder, e, gui, papiAvailable, papiAllowed);
+            if (e.list != null) {
+                if (e.type != ElementType.SCROLL) {
+                    out.add(new ValidationIssue(id, "mygui.validation.list_not_scroll"));
+                } else {
+                    if (e.list.source == null || e.list.source.isBlank() || !Ids.isValid(e.list.source)) {
+                        out.add(new ValidationIssue(id, "mygui.validation.list_source", String.valueOf(e.list.source)));
+                    } else if (sourceExists != null && !sourceExists.test(e.list.source)) {
+                        out.add(new ValidationIssue(id, "mygui.validation.list_source", e.list.source));
+                    }
+                    if (e.list.limit == null || e.list.limit < 1 || e.list.limit > Limits.MAX_LIST_LIMIT) {
+                        out.add(new ValidationIssue(id, "mygui.validation.list_limit", Limits.MAX_LIST_LIMIT));
+                    }
+                    if (e.list.rowHeight == null || e.list.rowHeight < Limits.MIN_ROW_HEIGHT || e.list.rowHeight > Limits.MAX_ROW_HEIGHT) {
+                        out.add(new ValidationIssue(id, "mygui.validation.list_row_height", Limits.MIN_ROW_HEIGHT, Limits.MAX_ROW_HEIGHT));
+                    }
+                }
+            }
             Style s = e.style;
             if (s != null) {
                 color(out, id, s.color);
@@ -106,6 +146,36 @@ public final class GuiValidator {
             action(out, id, e.action, actionExists, guiExists);
         }
         return out;
+    }
+
+    private static void checkPlaceholders(List<ValidationIssue> out, String id, String text, Element e, GuiDefinition gui,
+                                          BooleanSupplier papiAvailable, Predicate<String> papiAllowed) {
+        if (!Placeholders.hasPlaceholders(text)) return;
+        for (String key : Placeholders.extract(text)) {
+            if (!Placeholders.isValidSyntax(key)) {
+                out.add(new ValidationIssue(id, "mygui.validation.placeholder_unknown", key));
+                continue;
+            }
+            if (Placeholders.isRow(key)) {
+                boolean inList = false;
+                if (e != null && e.parent != null) {
+                    var parent = gui.find(e.parent);
+                    inList = parent.isPresent() && parent.get().type == ElementType.SCROLL && parent.get().list != null;
+                }
+                if (!inList) {
+                    out.add(new ValidationIssue(id, "mygui.validation.placeholder_row_outside", key));
+                }
+            } else if (Placeholders.isPapi(key)) {
+                String ident = key.substring(5);
+                if (papiAvailable != null && !papiAvailable.getAsBoolean()) {
+                    out.add(new ValidationIssue(id, "mygui.validation.papi_missing", ident));
+                } else if (papiAllowed != null && !papiAllowed.test(ident)) {
+                    out.add(new ValidationIssue(id, "mygui.validation.papi_not_allowed", ident));
+                }
+            } else if (!Placeholders.isBuiltIn(key) && !Placeholders.isStat(key)) {
+                out.add(new ValidationIssue(id, "mygui.validation.placeholder_unknown", key));
+            }
+        }
     }
 
     private static boolean outOfRange(Integer ms) {

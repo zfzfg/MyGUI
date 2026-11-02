@@ -31,6 +31,12 @@ public class Element {
     public String group;
     /** Id of the scroll element this one scrolls inside. Rect stays in GUI coordinates and may reach below the GUI. */
     public String parent;
+    /** Scroll element: dynamic list configuration. Null for normal scroll elements. */
+    public ListConfig list;
+    /** In generated player view: 0-based index of this list row. Null on regular elements. */
+    public Integer rowIndex;
+    /** In generated player view: element ID of the row template child. Null on regular elements. */
+    public String rowTemplate;
     /** Optional appear effect. */
     public Anim anim;
 
@@ -45,5 +51,19 @@ public class Element {
     public Style style() {
         if (style == null) style = new Style();
         return style;
+    }
+
+    public static class ListConfig {
+        public String source;
+        public Integer limit = 10;
+        public Integer rowHeight = 16;
+
+        public ListConfig() {}
+
+        public ListConfig(String source, Integer limit, Integer rowHeight) {
+            this.source = source;
+            this.limit = limit;
+            this.rowHeight = rowHeight;
+        }
     }
 }

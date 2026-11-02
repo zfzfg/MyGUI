@@ -91,6 +91,71 @@ class CommonTest {
     }
 
     @Test
+    void liveDataValidationAndPlaceholders() {
+        GuiDefinition gui = sample();
+        gui.refresh = 5;
+        Element scroll = new Element("list_box", ElementType.SCROLL, new Rect(10, 10, 100, 60));
+        scroll.list = new Element.ListConfig("top_kills", 20, 14);
+        gui.elements.add(scroll);
+
+        Element rowChild = new Element("row_lbl", ElementType.LABEL, new Rect(10, 12, 80, 10));
+        rowChild.parent = "list_box";
+        rowChild.text = "#{row.rank} {row.name}: {row.value} ({papi:vault_eco_balance})";
+        gui.elements.add(rowChild);
+
+        List<ValidationIssue> ok = GuiValidator.validate(gui, "shop_buy"::equals, id -> true, "vault_eco_balance"::equals, "top_kills"::equals);
+        assertTrue(ok.isEmpty(), "Expected no issues, got: " + ok);
+
+        // Row placeholder outside of a list
+        Element badRow = new Element("bad_lbl", ElementType.LABEL, new Rect(0, 0, 10, 10));
+        badRow.text = "Rank: {row.rank}";
+        gui.elements.add(badRow);
+        List<String> keys = GuiValidator.validate(gui, "shop_buy"::equals, id -> true, "vault_eco_balance"::equals, "top_kills"::equals)
+                .stream().map(ValidationIssue::key).toList();
+        assertTrue(keys.contains("mygui.validation.placeholder_row_outside"));
+
+        // Disallowed PAPI placeholder with restricted allowlist
+        rowChild.text = "{papi:secret_token}";
+        List<String> papiKeys = GuiValidator.validate(gui, "shop_buy"::equals, id -> true, "vault_eco_balance"::equals, "top_kills"::equals)
+                .stream().map(ValidationIssue::key).toList();
+        assertTrue(papiKeys.contains("mygui.validation.papi_not_allowed"));
+
+        // By default, no allowlist predicate means all are allowed
+        List<String> defaultPapiKeys = GuiValidator.validate(gui, "shop_buy"::equals, id -> true, (java.util.function.Predicate<String>) null, "top_kills"::equals)
+                .stream().map(ValidationIssue::key).toList();
+        assertFalse(defaultPapiKeys.contains("mygui.validation.papi_not_allowed"));
+
+        // Missing PAPI plugin produces papi_missing
+        List<String> missingPapiKeys = GuiValidator.validate(gui, "shop_buy"::equals, id -> true, () -> false, id -> true, "top_kills"::equals)
+                .stream().map(ValidationIssue::key).toList();
+        assertTrue(missingPapiKeys.contains("mygui.validation.papi_missing"));
+
+        // Invalid refresh interval
+        gui.refresh = 99999;
+        List<String> refreshKeys = GuiValidator.validate(gui, "shop_buy"::equals, id -> true).stream().map(ValidationIssue::key).toList();
+        assertTrue(refreshKeys.contains("mygui.validation.refresh"));
+    }
+
+    @Test
+    void placeholdersExtractionAndReplacement() {
+        String text = "Online: {online}/{max_players} · Welt: {world} · {papi:vault_eco_balance}";
+        List<String> extracted = Placeholders.extract(text);
+        assertEquals(List.of("online", "max_players", "world", "papi:vault_eco_balance"), extracted);
+
+        String resolved = Placeholders.replace(text, key -> switch (key) {
+            case "online" -> "15";
+            case "max_players" -> "50";
+            case "world" -> "lobby";
+            case "papi:vault_eco_balance" -> "500$§c";
+            default -> null;
+        });
+        assertEquals("Online: 15/50 · Welt: lobby · 500$", resolved);
+
+        String preview = Placeholders.preview(text);
+        assertEquals("Online: 12/50 · Welt: world · 1,250.00", preview);
+    }
+
+    @Test
     void idsAndColors() {
         assertTrue(Ids.isValid("shop_1"));
         assertFalse(Ids.isValid("Shop"));

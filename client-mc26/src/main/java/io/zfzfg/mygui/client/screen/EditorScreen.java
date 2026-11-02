@@ -7,6 +7,7 @@ import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.zfzfg.mygui.client.core.CommandSearch;
 import io.zfzfg.mygui.client.core.EditorState;
+import io.zfzfg.mygui.client.core.GuiPreview;
 import io.zfzfg.mygui.client.core.Snapping;
 import io.zfzfg.mygui.client.core.StyleResolver;
 import io.zfzfg.mygui.client.core.Templates;
@@ -230,6 +231,11 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     private void openDocument(GuiDefinition gui) {
         doc = new EditorState(gui);
+        doc.setValidators(
+                () -> !ClientSession.isConnected() || ClientSession.isPapiEnabled(),
+                id -> !ClientSession.isConnected() || ClientSession.allowedPapi().isEmpty() || ClientSession.allowedPapi().contains("*") || ClientSession.allowedPapi().contains(id.toLowerCase(java.util.Locale.ROOT)),
+                id -> !ClientSession.isConnected() || ClientSession.availableDataSources().contains(id)
+        );
         loading = false;
         popup = null;
         fitZoom();
@@ -697,7 +703,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     }
 
     private void preview() {
-        minecraft.gui.setScreen(new PlayerGuiScreen(GuiCodec.copy(doc.gui()), new JsonObject(), false, this));
+        minecraft.gui.setScreen(new PlayerGuiScreen(GuiPreview.sample(doc.gui()), new JsonObject(), false, this));
     }
 
     private void undo() {
@@ -1078,6 +1084,10 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             }, null);
             in.pair("gui.w", Tr.c("mygui.prop.width"), gui.size.w, v -> resizeGui(v, gui.size.h),
                     "gui.h", Tr.c("mygui.prop.height"), gui.size.h, v -> resizeGui(gui.size.w, v));
+            in.number("gui.refresh", Tr.c("mygui.prop.refresh"), gui.refresh == null ? 0 : gui.refresh, v -> {
+                gui.refresh = v <= 0 ? null : Math.clamp(v, Limits.MIN_REFRESH_SECONDS, Limits.MAX_REFRESH_SECONDS);
+                return true;
+            });
             // Two per row: four don't fit their labels in the sidebar
             for (int row = 0; row < SIZE_PRESETS.length; row += 2) {
                 int[] a = SIZE_PRESETS[row], b = SIZE_PRESETS[row + 1];
@@ -1144,6 +1154,37 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                     }
                     return opts;
                 });
+            }
+        }
+
+        if (t == ElementType.SCROLL) {
+            in.group("list", Tr.c("mygui.inspector.group.list"));
+            if (in.open("list")) {
+                in.label(Tr.c("mygui.prop.list_source"));
+                String currentSource = e.list == null ? null : e.list.source;
+                in.dropdown(currentSource == null ? Tr.c("mygui.prop.list_source.none") : Component.literal(currentSource), () -> {
+                    List<ListPopup.Option> opts = new ArrayList<>();
+                    opts.add(new ListPopup.Option(Tr.c("mygui.prop.list_source.none"), () -> mutate(() -> e.list = null), e.list == null, false));
+                    List<String> sources = ClientSession.availableDataSources();
+                    if (sources.isEmpty()) sources = List.of("online_players", "top_kills", "top_deaths", "top_play_time", "top_jumps");
+                    for (String src : sources) {
+                        opts.add(new ListPopup.Option(Component.literal(src), () -> mutate(() -> {
+                            if (e.list == null) e.list = new Element.ListConfig();
+                            e.list.source = src;
+                        }), src.equals(currentSource), false));
+                    }
+                    return opts;
+                });
+                if (e.list != null) {
+                    in.pair("el.list.limit", Tr.c("mygui.prop.list_limit"), e.list.limit == null ? 10 : e.list.limit, v -> {
+                        e.list.limit = Math.clamp(v, 1, Limits.MAX_LIST_LIMIT);
+                        return true;
+                    }, "el.list.rowHeight", Tr.c("mygui.prop.list_row_height"), e.list.rowHeight == null ? 16 : e.list.rowHeight, v -> {
+                        e.list.rowHeight = Math.clamp(v, Limits.MIN_ROW_HEIGHT, Limits.MAX_ROW_HEIGHT);
+                        return true;
+                    });
+                    in.hint(Tr.c("mygui.prop.list.hint"));
+                }
             }
         }
 

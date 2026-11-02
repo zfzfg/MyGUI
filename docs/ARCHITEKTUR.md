@@ -53,7 +53,7 @@ Ein Kanal: `mygui:main`. Jedes Paket ist ein Umschlag:
 | 1… | UTF-8-JSON (ggf. gzip-komprimiert) |
 
 ```json
-{ "p": 3, "t": "gui.open", "id": "a1b2", "body": { … } }
+{ "p": 4, "t": "gui.open", "id": "a1b2", "body": { … } }
 ```
 
 `p` = Protokollversion, `t` = Nachrichtentyp, `id` = Anfrage-ID für Antworten.
@@ -61,9 +61,9 @@ Ein Kanal: `mygui:main`. Jedes Paket ist ein Umschlag:
 **Beispiel `gui.open`:**
 ```json
 {
-  "p": 2, "t": "gui.open", "id": "s-17",
+  "p": 4, "t": "gui.open", "id": "s-17",
   "body": {
-    "gui": { "schema": 1, "id": "shop", "title": "Shop", "size": {"w": 220, "h": 140}, "elements": [ … ] },
+    "gui": { "schema": 4, "id": "shop", "title": "Shop", "size": {"w": 220, "h": 140}, "elements": [ … ] },
     "player": { "btn_buy": { "style.color": "#FF3A7BD5" } }
   }
 }
@@ -72,20 +72,21 @@ Ein Kanal: `mygui:main`. Jedes Paket ist ein Umschlag:
 **Grenzen:** Pakete vom Client zum Server dürfen höchstens 32 KiB groß sein. Größere Daten (GUI-Speicherung, Textur-Upload) gehen in Chunks:
 
 ```json
-{ "p": 2, "t": "editor.chunk", "id": "c-3",
+{ "p": 4, "t": "editor.chunk", "id": "c-3",
   "body": { "upload": "u9", "seq": 0, "total": 3, "data": "<base64, ≤ 24 KiB>" } }
 ```
 
 Das letzte Paket `editor.commit{upload, kind, sha256, message, release, baseVersion, force}` schließt den Upload ab. Der Server setzt die Teile zusammen, prüft den Hash und verarbeitet erst danach.
 
-**Nachrichtentypen (Protokoll 2):**
+**Nachrichtentypen (Protokoll 4):**
 
 | Richtung | Typ | Zweck |
 |---|---|---|
 | C→S | `hello` | Protokoll, Mod-Version, MC-Version, Sprache |
-| S→C | `welcome` | Protokoll, `serverType`, `creator`, `manage`, `console`, `versions`, Limits |
+| S→C | `welcome` | Protokoll, `serverType`, `creator`, `manage`, `console`, `versions`, Limits, `papiEnabled`, `allowedPapi`, `dataSources` |
 | S→C | `error` / `toast` | Übersetzungsschlüssel + Argumente |
 | S→C | `gui.open` / `gui.close` | Spielersicht anzeigen / schließen. `preview` markiert eine alte Version |
+| S→C | `gui.update` | Live-Aktualisierung geänderter Textwerte oder Listen-Elemente bei offener GUI |
 | C→S | `gui.click` | Element angeklickt |
 | C→S | `gui.view` | Alte Version nur ansehen, führt nichts aus |
 | C→S | `gui.custom` | Spieleranpassung setzen |
@@ -144,22 +145,36 @@ MyGUI/
 
 ## 3. Datenmodell
 
-### GUI-Definition (Schema 3)
+### GUI-Definition (Schema 4)
 
 ```json
 {
-  "schema": 3,
+  "schema": 4,
   "id": "shop",
-  "title": "Shop",
+  "title": "Shop ({online}/{max_players})",
   "size": { "w": 220, "h": 140 },
   "background": { "color": "#E01A222D", "texture": null },
+  "refresh": 5,
   "elements": [
     {
       "id": "title",
       "type": "label",
       "rect": { "x": 10, "y": 8, "w": 200, "h": 12 },
-      "text": "Willkommen im Shop",
+      "text": "Willkommen im Shop · Geld: {papi:vault_eco_balance}",
       "style": { "textColor": "#FFEDF4FF", "align": "center", "scale": 1, "shadow": true }
+    },
+    {
+      "id": "top_list",
+      "type": "scroll",
+      "rect": { "x": 10, "y": 25, "w": 200, "h": 70 },
+      "list": { "source": "top_kills", "limit": 20, "rowHeight": 14 }
+    },
+    {
+      "id": "row_label",
+      "type": "label",
+      "parent": "top_list",
+      "rect": { "x": 12, "y": 27, "w": 130, "h": 10 },
+      "text": "#{row.rank} {row.name}: {row.value}"
     },
     {
       "id": "btn_buy",
@@ -174,7 +189,12 @@ MyGUI/
 }
 ```
 
-- **Elementtypen:** `panel`, `label`, `button`, `image`, `toggle`, `slider`, `text_input`, `item`.
+- **Elementtypen:** `panel`, `label`, `button`, `image`, `toggle`, `slider`, `text_input`, `item`, `scroll`.
+- **Schema 4 ergänzt:**
+  - `gui.refresh`: Intervall in Sekunden (1–3600, 0 oder `null` = aus) für Live-Aktualisierungen per `gui.update`. Sendet bei offener GUI nur geänderte Textwerte.
+  - `list` auf `scroll`: Dynamische Listen-Konfiguration (`source`, `limit`, `rowHeight`). Kinder des Scroll-Bereichs definieren die Zeilenvorlage und werden vom Server vervielfacht.
+  - Platzhalter `{…}` in Texten und Tooltips: Eingebaute Werte (`{online}`, `{max_players}`, `{player}`, `{world}`, `{tps}`, `{ping}`, `{stat:<name>}`), Zeilenwerte in Listen (`{row.rank}`, `{row.name}`, `{row.value}`, `{row.ping}`) sowie PlaceholderAPI (`{papi:<identifier_param>}`, standardmäßig alle erlaubt, optional einschränkbar über `config.yml`).
+  - Zeilenklicks: Bei Klick auf einen Button in einer generierten Liste schickt der Client nur die Element-ID (`<id>_<zeile>`). Der Server liest den Wert aus seiner eigenen, gemerkten Liste und prüft Spielernamen streng gegen `^[a-zA-Z0-9_]{1,16}$`.
 - **Schema 3 ergänzt optional:** `style.color2` und `background.color2` (vertikaler Verlauf), `style.fit` (`stretch`, `contain`, `cover`), `item` (Item-ID ohne Daten), `tooltip`, `hoverSound` und `clickSound` (Vanilla-Ton-IDs, nur beim Client), `group` (nur Editor, `PlayerView` entfernt es).
 - **Farben** werden als `#AARRGGBB` gespeichert.
 - **Koordinaten** sind GUI-Pixel relativ zur linken oberen Ecke der GUI. Die GUI wird auf dem Bildschirm zentriert.

@@ -56,6 +56,15 @@ Im Editor öffnet Strg+K die Befehlspalette und F1 die Tastenkürzel. Buttons k�
 
 Skalierung, Farbschema (Midnight, Deepslate, Nether, Birch, Kontrast), Farbe der Arbeitsfläche, Seitenleisten und Raster stellst du über das Zahnrad in der Editor-Toolbar oder in [Mod Menu](https://github.com/TerraformersMC/ModMenu) ein (optional, Version 21 für MC 26.3). Sie gelten nur für den Editor auf deinem Rechner und liegen in `.minecraft/config/mygui-editor.json`. Die Spieleransicht ändert sich dadurch nicht.
 
+### Live-Daten, Platzhalter und dynamische Listen
+
+GUIs können dynamische Inhalte und Platzhalter anzeigen (`{...}`-Syntax), die serverseitig für jeden Spieler aufgelöst werden:
+- **Eingebaute Platzhalter:** `{online}`, `{max_players}`, `{player}`, `{world}`, `{tps}`, `{ping}` und Vanilla-Statistiken wie `{stat:deaths}` oder `{stat:mob_kills}`.
+- **PlaceholderAPI (optional):** Beliebige PAPI-Werte über `{papi:<identifier>}` (z. B. `{papi:vault_eco_balance}`). Standardmäßig sind alle Platzhalter für Creator erlaubt; in `plugins/MyGUI/config.yml` kann über `papi.allow` bei Bedarf eine einschränkende Erlaubnisliste definiert werden.
+- **Live-Aktualisierung:** Über die GUI-Eigenschaft `refresh` (1–3600 Sekunden) werden offene GUIs automatisch via diff-basiertem `gui.update` aktualisiert, ohne dass Scrollposition, Fokus oder Eingaben verloren gehen.
+- **Dynamische Listen:** Scroll-Bereiche unterstützen das Attribut `list` (`source`, `limit`, `rowHeight`). Die enthaltenen Kind-Elemente dienen als Zeilenvorlage und nutzen Platzhalter wie `{row.rank}`, `{row.name}` und `{row.value}`. Eingebaute Quellen umfassen `online_players`, `top_kills`, `top_deaths`, `top_play_time` und `top_jumps`. Weitere Datenquellen können über die `DataSource`-API anderer Plugins registriert werden.
+- **Sichere Interaktion:** Klickbare Buttons in dynamischen Zeilen (z. B. zur Spieler-Interaktion mit `{row.name}`) werden serverseitig validiert, um Command-Injection zuverlässig auszuschließen.
+
 ### Bilder
 
 Bilder auf das Editor-Fenster ziehen oder in `.minecraft/mygui-images` ablegen. Der Bild-Konverter macht daraus eine Pixel-Textur (16 bis 256 px) und lädt sie auf den Server. Spieler bekommen Texturen über das Protokoll und speichern sie in `.minecraft/mygui-cache`.

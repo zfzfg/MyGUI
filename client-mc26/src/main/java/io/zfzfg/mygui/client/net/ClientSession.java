@@ -1,9 +1,11 @@
 package io.zfzfg.mygui.client.net;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.common.CommandText;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import java.net.URI;
+import java.util.ArrayList;
 import io.zfzfg.mygui.client.MyGuiClient;
 import io.zfzfg.mygui.client.render.TextureLoader;
 import io.zfzfg.mygui.client.screen.EditorScreen;
@@ -47,6 +49,9 @@ public final class ClientSession {
     private static boolean console;
     private static boolean versions;
     private static String serverType = "";
+    private static boolean papiEnabled;
+    private static List<String> allowedPapi = List.of();
+    private static List<String> availableDataSources = List.of();
 
     private ClientSession() {}
 
@@ -72,6 +77,18 @@ public final class ClientSession {
         return isConnected() && versions;
     }
 
+    public static boolean isPapiEnabled() {
+        return papiEnabled;
+    }
+
+    public static List<String> allowedPapi() {
+        return allowedPapi;
+    }
+
+    public static List<String> availableDataSources() {
+        return availableDataSources;
+    }
+
     /** List replies carry the same flags, so a permission change arrives without reconnecting. */
     public static void applyRights(Envelope env) {
         if (env.body().has("creator")) creator = env.bool("creator");
@@ -86,6 +103,9 @@ public final class ClientSession {
 
     public static void reset() {
         helloSent = welcomed = compatible = creator = manage = console = versions = false;
+        papiEnabled = false;
+        allowedPapi = List.of();
+        availableDataSources = List.of();
         serverType = "";
     }
 
@@ -178,6 +198,11 @@ public final class ClientSession {
             case Protocol.GUI_CLOSE -> {
                 if (screen instanceof PlayerGuiScreen p) p.closeFromServer();
             }
+            case Protocol.GUI_UPDATE -> {
+                if (screen instanceof PlayerGuiScreen p) {
+                    p.applyUpdate(env.str("gui"), env.obj("values"), env.body().has("elements") && env.body().get("elements").isJsonArray() ? env.body().getAsJsonArray("elements") : null);
+                }
+            }
             case Protocol.GUI_CUSTOM_RESULT -> {
                 if (screen instanceof PlayerGuiScreen p) p.updateOverrides(env.str("gui"), env.obj("player"));
             }
@@ -196,6 +221,17 @@ public final class ClientSession {
         compatible = env.bool("compatible");
         applyRights(env);
         serverType = env.str("serverType") == null ? "" : env.str("serverType");
+        if (env.body().has("papiEnabled")) papiEnabled = env.bool("papiEnabled");
+        if (env.body().has("allowedPapi") && env.body().get("allowedPapi").isJsonArray()) {
+            List<String> list = new ArrayList<>();
+            for (JsonElement je : env.arr("allowedPapi")) list.add(je.getAsString());
+            allowedPapi = list;
+        }
+        if (env.body().has("dataSources") && env.body().get("dataSources").isJsonArray()) {
+            List<String> list = new ArrayList<>();
+            for (JsonElement je : env.arr("dataSources")) list.add(je.getAsString());
+            availableDataSources = list;
+        }
         if (!compatible) {
             int server = env.integer("protocol", -1);
             Component msg = server > Protocol.VERSION

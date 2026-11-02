@@ -14,6 +14,8 @@ final class SchemaMigrator {
         if (from < 2) obj.addProperty("schema", 2);
         // Schema 3 adds optional look fields and the item element. Old GUIs look the same.
         if (from < 3) obj.addProperty("schema", 3);
+        // Schema 4 adds live data: refresh interval and list scroll configurations.
+        if (from < 4) obj.addProperty("schema", 4);
         return obj;
     }
 }

@@ -29,6 +29,26 @@ final class Session {
     boolean openedByServer;
     int droppedPackets;
 
+    /** Live refresh interval in seconds, or 0 if disabled. */
+    int refreshInterval;
+    long nextRefreshTime;
+    /** Texts of elements in the open GUI that were sent to the player (for diff calculation). */
+    final Map<String, String> lastSentTexts = new HashMap<>();
+    /** Remembered list data from the server: scrollId -> list of row maps (for clickable rows). */
+    final Map<String, java.util.List<Map<String, String>>> lastListData = new HashMap<>();
+    /** The player view sent to the client (for mapping clickable row elements to template). */
+    io.zfzfg.mygui.common.model.GuiDefinition currentView;
+
+    void clearOpenGui() {
+        openGui = null;
+        openedByServer = false;
+        refreshInterval = 0;
+        nextRefreshTime = 0;
+        lastSentTexts.clear();
+        lastListData.clear();
+        currentView = null;
+    }
+
     Session(UUID player, LongSupplier clock) {
         this.player = player;
         this.limiter = new RateLimiter(20, 40, clock);

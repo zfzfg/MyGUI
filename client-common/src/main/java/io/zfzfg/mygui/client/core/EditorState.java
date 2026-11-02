@@ -478,12 +478,27 @@ public final class EditorState {
         r.y = Math.max(0, Math.min(gui.size.h - r.h, r.y));
     }
 
-    // ── Validierung ─────────────────────────────────────────────────────────────
+    // ── Validation ───────────────────────────────────────────────────────────────
+
+    private java.util.function.BooleanSupplier papiAvailable;
+    private java.util.function.Predicate<String> papiValidator;
+    private java.util.function.Predicate<String> sourceValidator;
+
+    public void setValidators(java.util.function.Predicate<String> papiValidator, java.util.function.Predicate<String> sourceValidator) {
+        setValidators(null, papiValidator, sourceValidator);
+    }
+
+    public void setValidators(java.util.function.BooleanSupplier papiAvailable, java.util.function.Predicate<String> papiValidator, java.util.function.Predicate<String> sourceValidator) {
+        this.papiAvailable = papiAvailable;
+        this.papiValidator = papiValidator;
+        this.sourceValidator = sourceValidator;
+        revalidate();
+    }
 
     public void revalidate() {
         Map<String, List<ValidationIssue>> map = new HashMap<>();
         List<ValidationIssue> global = new ArrayList<>();
-        for (ValidationIssue i : GuiValidator.validate(gui, null, null)) {
+        for (ValidationIssue i : GuiValidator.validate(gui, null, null, papiAvailable, papiValidator, sourceValidator)) {
             if (i.elementId() == null) global.add(i);
             else map.computeIfAbsent(i.elementId(), k -> new ArrayList<>()).add(i);
         }
