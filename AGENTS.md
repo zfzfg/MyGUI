@@ -6,13 +6,17 @@ security, roadmap).
 
 ## What this is
 
-MyGUI lets server admins design GUIs **inside Minecraft** and show them to players. It has three parts
+MyGUI lets server admins design GUIs **inside Minecraft** and show them to players. It has two parts
 that share one core:
 
 1. **Fabric client mod** (MC 26.3, Java 25): renders GUIs sent by the server, contains the in-game
    editor and the image converter. The editor is only usable with the server-side creator permission.
-2. **Paper/Purpur plugin** (Phase 1): stores GUIs and textures, checks every request, runs actions.
-3. **Fabric server mod** (Phase 2, not started): same server logic, different adapter.
+2. **Paper/Purpur plugin**: stores GUIs and textures, checks every request, runs actions.
+
+**Priorities:** the main goal is the current and upcoming Minecraft versions. There will be no
+backports to older versions (no 1.21.x). A **Fabric server adapter is deferred**: low priority, but
+the design keeps it possible (`PlatformBridge` in `server-core`). Don't start it unless the
+maintainer asks; `docs/Future_Plans/PROMPT_FABRIC_SERVER.md` describes it for later.
 
 The server owns everything. The client may send views and inputs, but every save or change is checked
 again on the server. The `creator` flag in the client only decides what the UI shows.
@@ -31,13 +35,17 @@ errors shown on the element, clear German and English texts.
 | `client-mc26/` | Fabric mod for MC 26.3: `net/` (payload, `ClientSession`), `render/` (`GuiPainter`, `TextureLoader`), `screen/` (player view, editor, converter), `ui/` (small immediate-mode UI, popups, toasts), lang files. |
 | `docs/ARCHITEKTUR.md` | Architecture, protocol with examples, security concept, risks, roadmap. Keep it in sync. |
 | `item-texture-studio.html` | Reference for the image converter (sizes, palette, steps). `ImageConverter` is its Java port. |
-| `PROMPT_GUI_CREATOR.md` | The original requirements. |
+| `docs/Future_Plans/` | Task descriptions for deferred work, e.g. `PROMPT_FABRIC_SERVER.md` (Fabric server adapter). Only on request. |
 
 ## Architecture essentials
 
-- **Core modules compile with `--release 21`** (`common`, `server-core`, `client-common`) so a later
-  MC 1.21.11 client (Phase 3) can reuse them. Don't use Java 22+ APIs there and never import
-  Minecraft, Fabric or Bukkit classes into them.
+- **Java 25 everywhere.** All modules compile with `--release 25`; use current Java features freely.
+- **Core modules stay platform-free** (`common`, `server-core`, `client-common`): never import
+  Minecraft, Fabric or Bukkit classes into them. That keeps them unit-testable, lets a new Minecraft
+  version reuse them unchanged and keeps a later Fabric server adapter possible.
+- **New Minecraft versions**: version-specific code lives only in `client-mc26` (and the Paper
+  adapter). When a new release breaks the API, adapt it there or add a sibling module
+  (for example `client-mc27`) instead of spreading version checks through the core.
 - **Protocol**: one channel `mygui:main`. Each packet is 1 flag byte (bit 0 = gzip) plus a UTF-8 JSON
   envelope `{"p","t","id","body"}` (`common/protocol/`). Message types are constants in `Protocol`.
   Client-to-server packets must stay under 32 KiB, so large data (GUI JSON, PNGs) goes through
@@ -62,7 +70,7 @@ errors shown on the element, clear German and English texts.
 
 ### Minecraft 26.x API notes
 
-26.x is unobfuscated (Mojang names, no mappings) and differs from 1.21:
+26.x is unobfuscated (Mojang names, no mappings) and differs a lot from older releases:
 
 - Screens: `minecraft.gui.setScreen(...)` / `minecraft.gui.screen()` (no `Minecraft.setScreen`).
 - Rendering: `GuiGraphicsExtractor`, `extractRenderState(...)`, `extractBackground(...)`;

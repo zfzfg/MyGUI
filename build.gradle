@@ -10,15 +10,16 @@ allprojects {
     }
 }
 
-// Plattformunabhängige Module: Java-21-Bytecode, damit Phase 3 (MC 1.21.11) sie wiederverwenden kann
+// Platform-independent modules without Minecraft dependencies (unit-tested with JUnit)
 def coreModules = ['common', 'server-core', 'client-common']
 
 subprojects {
     apply plugin: 'java-library'
 
+    // Java 25 everywhere: only current Minecraft versions are targeted, no backports
     tasks.withType(JavaCompile).configureEach {
         options.encoding = 'UTF-8'
-        options.release = coreModules.contains(project.name) ? 21 : 25
+        options.release = 25
     }
 
     if (coreModules.contains(project.name)) {

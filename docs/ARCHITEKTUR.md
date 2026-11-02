@@ -1,6 +1,11 @@
 # MyGUI – Architektur und Fahrplan
 
-Server-Admins gestalten GUIs direkt im Spiel und zeigen sie Spielern an. Das System besteht aus einem Fabric-Client-Mod und zwei Server-Varianten (Paper, später Fabric-Server), die dasselbe Protokoll und dieselbe Kernlogik nutzen.
+Server-Admins gestalten GUIs direkt im Spiel und zeigen sie Spielern an. Das System besteht aus einem Fabric-Client-Mod und einem Paper-Plugin, die dasselbe Protokoll und dieselbe Kernlogik nutzen.
+
+**Prioritäten:**
+- Hauptziel sind die aktuellen und kommenden Minecraft-Versionen (derzeit 26.3). Ältere Versionen wie 1.21.x werden nicht mehr unterstützt.
+- Java 25 gilt überall.
+- Ein Fabric-Server-Adapter ist zurückgestellt: niedrige Priorität, aber durch den plattformunabhängigen Kern später weiterhin möglich.
 
 Die Editor-Oberfläche und alle Systemmeldungen sind zweisprachig (Deutsch/Englisch) über Minecraft-i18n. Die Inhalte der erstellten GUIs gibt der Admin in einer Sprache ein.
 
@@ -9,24 +14,24 @@ Die Editor-Oberfläche und alle Systemmeldungen sind zweisprachig (Deutsch/Engli
 ## 1. Gesamtarchitektur
 
 ```
-┌──────────────────────── Client (Fabric-Mod, MC 26.1–26.3) ────────────────────────┐
-│  client-mc26                         client-common (Java 21, ohne MC)             │
+┌──────────────────────── Client (Fabric-Mod, MC 26.3, Java 25) ────────────────────┐
+│  client-mc26                         client-common (ohne MC)                      │
 │  ├─ McBridge (Zeichnen, Texturen,    ├─ EditorState, Undo/Redo-Commands           │
 │  │  Pakete, Sprache)                 ├─ Snapping, Auswahl, Vorlagen               │
 │  ├─ GuiScreen (Renderer)             ├─ ImageConverter (Port des Texture Studio)  │
 │  ├─ EditorScreen (Creator)           └─ TextureCache-Logik                        │
 │  └─ Netzwerk (CustomPacketPayload)                                                │
-│                         common (Java 21, Gson)                                    │
+│                         common (ohne MC, Gson)                                    │
 │                         Modell · Codec · Validator · Protokoll · Limits           │
 └───────────────────────────────────────┬───────────────────────────────────────────┘
                                         │  Custom Payloads  mygui:main  (JSON-Umschlag)
 ┌───────────────────────────────────────┴───────────────────────────────────────────┐
 │                         common (dasselbe Modul wie im Client)                     │
-│  server-core (Java 21): Storage · Permissions (abstrakt) · ActionWhitelist ·      │
+│  server-core (ohne MC): Storage · Permissions (abstrakt) · ActionWhitelist ·      │
 │                         Handshake · ChunkAssembler · RateLimit · MessageRouter    │
-│  ┌─ server-paper (Phase 1) ─────────┐     ┌─ server-fabric (Phase 2) ──────────┐  │
-│  │ Plugin-Messenger, Bukkit-Befehle,│     │ Fabric-Networking, Brigadier,      │  │
-│  │ Bukkit-Permissions / LuckPerms   │     │ fabric-permissions-api / LuckPerms │  │
+│  ┌─ server-paper ───────────────────┐     ┌─ server-fabric (zurückgestellt) ───┐  │
+│  │ Plugin-Messenger, Bukkit-Befehle,│     │ später möglich: Fabric-Networking, │  │
+│  │ Bukkit-Permissions / LuckPerms   │     │ Brigadier, Fabric-Permissions      │  │
 │  └──────────────────────────────────┘     └────────────────────────────────────┘  │
 └───────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -111,15 +116,16 @@ Texturen werden über das Protokoll übertragen und im Client unter `.minecraft/
 ```
 MyGUI/
 ├─ settings.gradle, build.gradle, gradle.properties
-├─ common/          Java 21 · Gson (compileOnly, kommt von MC/Paper)
-├─ server-core/     Java 21 · hängt an common
-├─ server-paper/    Java 25 · paper-api (compileOnly) · bündelt common + server-core
-├─ server-fabric/   Phase 2
-├─ client-common/   Java 21 · hängt an common
-├─ client-mc26/     Java 25 · Fabric Loom · bündelt common + client-common
+├─ common/          ohne MC · Gson (compileOnly, kommt von MC/Paper)
+├─ server-core/     ohne MC · hängt an common
+├─ server-paper/    paper-api (compileOnly) · bündelt common + server-core
+├─ client-common/   ohne MC · hängt an common
+├─ client-mc26/     Fabric Loom · bündelt common + client-common
 └─ docs/
 ```
 
+- **Java 25 in allen Modulen.**
+- **Neue Minecraft-Versionen:** Versionsabhängiger Code liegt nur in `client-mc26` und im Paper-Adapter. Bricht ein neues Release die API, wird dort angepasst oder ein Nachbarmodul ergänzt (z. B. `client-mc27`). Die Kernmodule bleiben unverändert.
 - **Gradle 9.8.2, Groovy-DSL**, wie bei den bestehenden Mods.
 - **Kein Shadow/Relocation nötig:** Eigener Code liegt unter `io.zfzfg.mygui.*`. Gson stellen Minecraft und Paper bereits bereit. Die Ausgabe von `common`/`server-core`/`client-common` wird direkt in die Jars kopiert.
 - **Minecraft 26.x ist nicht obfuskiert.** Deshalb braucht es keine Mappings und Loom arbeitet mit Mojang-Namen.
@@ -209,7 +215,7 @@ Die Werte werden **serverseitig** gespeichert, damit Admins sie einsehen und zur
 |---|---|
 | **Architectury** | Abstrahiert Fabric/NeoForge auf der Mod-Seite. Hier gibt es nur einen Mod-Loader (Fabric). Paper deckt Architectury gar nicht ab. Das brächte eine zusätzliche Laufzeit-Abhängigkeit ohne Nutzen. |
 | **Multiloader-Template** | Gut für Fabric+NeoForge aus einem Quellbaum. Paper ist auch hier nicht vorgesehen, und die Struktur passt nicht zu einem Plugin. |
-| **Gemeinsamer Kern (gewählt)** | Plattformunabhängiges Java ohne MC-Abhängigkeit. Testbar mit JUnit. Paper und Fabric-Server sind dünne Adapter. Client und Server teilen sich Modell und Protokoll, damit kann es keine Abweichung im Format geben. Der Kern wird für Java 21 gebaut und funktioniert damit auch für 1.21.11 (Phase 3). |
+| **Gemeinsamer Kern (gewählt)** | Plattformunabhängiges Java ohne MC-Abhängigkeit. Testbar mit JUnit. Paper ist ein dünner Adapter, ein späterer Fabric-Server-Adapter wäre es ebenso. Client und Server teilen sich Modell und Protokoll, damit kann es keine Abweichung im Format geben. Neue Minecraft-Versionen betreffen nur die Adapter, nicht den Kern. |
 
 ---
 
@@ -217,8 +223,8 @@ Die Werte werden **serverseitig** gespeichert, damit Admins sie einsehen und zur
 
 | Risiko | Gegenmaßnahme |
 |---|---|
-| API-Änderungen zwischen 26.1 und 26.3 (Render-Pipeline, `GuiGraphics`, Payload-Registrierung, Texturen) | Alles Versionsabhängige liegt hinter `McBridge`/Netzwerk-Klassen in `client-mc26`. Gebaut wird gegen 26.3. Für 26.1/26.2 wird bei Abweichungen ein eigenes Quellset ergänzt. |
-| Paper und Fabric-Server unterscheiden sich (Befehle als Konsole, Permissions, Payload-API) | `PlatformBridge`-Interface in `server-core`. Plattformspezifisches bleibt im Adapter. |
+| API-Änderungen in neuen Minecraft-Versionen (Render-Pipeline, Screens, Eingabe, Payload-Registrierung, Texturen) – 26.x hat schon viel umbenannt | Alles Versionsabhängige liegt in `client-mc26` (Screens, Renderer, Netzwerk) und im Paper-Adapter. Bei jedem neuen Release dort anpassen oder ein Nachbarmodul ergänzen. Signaturen mit `javap` prüfen. |
+| Ein späterer Fabric-Server-Adapter weicht von Paper ab (Befehle als Konsole, Permissions, Payload-API) | `PlatformBridge`-Interface in `server-core`. Plattformspezifisches bleibt im Adapter. |
 | Rendering: MC-Schrift hat nur eine Größe, die GUI-Skalierung ist ganzzahlig | Textgrößen nur 1×/2×. Koordinaten in GUI-Pixeln. Vorschau in mehreren Skalierungen im Editor. |
 | Performance | GUI-Definitionen werden einmal geparst, Texturen einmal hochgeladen. Kein Neuaufbau pro Frame. |
 | Dateigrößen | Texturen ≤ 256 px und ≤ 256 KiB, gzip ab 8 KiB, Cache nach Hash, Aufräumregel. |
@@ -228,7 +234,7 @@ Die Werte werden **serverseitig** gespeichert, damit Admins sie einsehen und zur
 
 ## 7. Fahrplan
 
-**Phase 1 – Core + Paper + Client 26.1–26.3**
+**Phase 1 – Core + Paper + Client 26.3 (umgesetzt)**
 
 | Meilenstein | Inhalt |
 |---|---|
@@ -241,9 +247,15 @@ Die Werte werden **serverseitig** gespeichert, damit Admins sie einsehen und zur
 | M6 | Bild-Konverter (Java-Port), Chunk-Upload, Server-Prüfung |
 | M7 | Spieleranpassungen, UX-Feinschliff, Barrierefreiheits- und Worst-Case-Prüfung |
 
-**Phase 2:** `server-fabric` mit derselben `server-core`-Logik.
+**Phase 2 – Neue Minecraft-Versionen (Hauptziel):**
+- Client und Paper-Plugin mit jedem neuen Minecraft-Release mitziehen.
+- Den Editor anhand echter Nutzung weiter verbessern.
 
-**Phase 3:** `client-mc1211` (Java 21) mit eigenem Adapter. `common`/`client-common` werden unverändert wiederverwendet.
+**Zurückgestellt – Fabric-Server-Adapter:**
+- `server-fabric` mit derselben `server-core`-Logik. Niedrige Priorität, aber jederzeit möglich.
+- Die Aufgabenbeschreibung liegt in [Future_Plans/PROMPT_FABRIC_SERVER.md](Future_Plans/PROMPT_FABRIC_SERVER.md).
+
+**Gestrichen:** Unterstützung älterer Versionen (1.21.x).
 
 ---
 
@@ -282,4 +294,4 @@ Die Werte werden **serverseitig** gespeichert, damit Admins sie einsehen und zur
 2. **LuckPerms:** Vorerst nur Bukkit-Permissions. LuckPerms funktioniert darüber automatisch. Eine direkte API-Anbindung ist nicht nötig.
 3. **Öffnen der GUI:** Vorerst über `/mygui open <gui> [spieler]`. NPC-, Item- oder Block-Auslöser kommen später.
 4. **Fallback ohne Mod:** Nur eine Chat-Meldung, oder später eine Inventar-Ansicht?
-5. **Unterstützte 26.x-Unterversionen:** Gebaut wird gegen 26.3. Ob 26.1/26.2 eigene Builds brauchen, zeigt erst ein Test.
+5. **Unterstützte Versionen:** Gebaut und getestet wird gegen die aktuelle Version (26.3). Ältere 26.x-Versionen werden nicht gezielt unterstützt.

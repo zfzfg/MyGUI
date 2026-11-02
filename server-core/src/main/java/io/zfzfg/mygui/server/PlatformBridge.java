@@ -4,7 +4,7 @@ import java.util.UUID;
 import java.util.logging.Logger;
 
 /**
- * Alles, was sich zwischen Paper und Fabric-Server unterscheidet.
+ * Everything that differs between server platforms (Paper today, a Fabric server adapter later).
  * Alle Aufrufe erfolgen auf dem Server-Hauptthread.
  */
 public interface PlatformBridge {

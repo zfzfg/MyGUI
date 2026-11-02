@@ -50,8 +50,10 @@ Bilder auf das Editor-Fenster ziehen oder in `.minecraft/mygui-images` ablegen. 
 
 | Modul | Inhalt |
 |---|---|
-| `common` | Datenmodell, JSON-Codec, Validator, Protokoll (Java 21) |
-| `server-core` | Server-Logik ohne Plattform-Abhängigkeit (Java 21) |
+| `common` | Datenmodell, JSON-Codec, Validator, Protokoll (ohne Minecraft) |
+| `server-core` | Server-Logik ohne Plattform-Abhängigkeit |
 | `server-paper` | Paper-Adapter |
-| `client-common` | Editor-Zustand, Undo/Redo, Einrasten, Bild-Konverter (Java 21) |
+| `client-common` | Editor-Zustand, Undo/Redo, Einrasten, Bild-Konverter (ohne Minecraft) |
 | `client-mc26` | Fabric-Mod für MC 26.3: Screens, Renderer, Netzwerk |
+
+Alle Module nutzen Java 25. Ziel sind die aktuellen Minecraft-Versionen; ältere Versionen werden nicht unterstützt. Ein Fabric-Server-Adapter ist zurückgestellt, aber später möglich (siehe [docs/Future_Plans/PROMPT_FABRIC_SERVER.md](docs/Future_Plans/PROMPT_FABRIC_SERVER.md)).
