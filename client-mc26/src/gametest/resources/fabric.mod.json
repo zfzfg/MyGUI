@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "mygui-gametest",
+  "version": "1",
+  "environment": "client",
+  "entrypoints": { "fabric-client-gametest": ["io.zfzfg.mygui.client.gametest.MyGuiE2E"] },
+  "depends": { "mygui": "*" }
+}

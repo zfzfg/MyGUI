@@ -39,3 +39,8 @@ hs_err_pid*.log
 crash-reports/
 # Programme als Ideenvorlage
 OldGuiCreatorForHTML
+
+# Test environment (generated)
+test-env/server/
+test-env/client/
+test-env/*.log

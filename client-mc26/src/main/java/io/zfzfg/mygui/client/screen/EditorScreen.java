@@ -151,16 +151,31 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     @Override
     protected void init() {
-        EditorLook.enter(this);
+        applyLook();
         active = this;
-        canvasX = Theme.LEFT_W;
-        canvasY = Theme.TOOLBAR_H;
-        canvasW = width - Theme.LEFT_W - Theme.RIGHT_W;
-        canvasH = height - Theme.TOOLBAR_H - 12;
         if (serverGuis.isEmpty() && actionNames.isEmpty()) ClientSession.request(Protocol.EDITOR_LIST, new JsonObject());
         if (doc == null && initialGui != null && loadRequest == null && !loading) load(initialGui);
         if (doc != null) fitZoom();
         inspectorDirty = true;
+    }
+
+    /**
+     * Screen.init only runs once. When this screen comes back from the preview or the settings, or the window
+     * resizes, the game calls this instead, and the preview has switched to the player look in between.
+     */
+    @Override
+    protected void repositionElements() {
+        applyLook();
+        if (doc != null) clampPan();
+        inspectorDirty = true;
+    }
+
+    private void applyLook() {
+        EditorLook.enter(this);
+        canvasX = Theme.LEFT_W;
+        canvasY = Theme.TOOLBAR_H;
+        canvasW = width - Theme.LEFT_W - Theme.RIGHT_W;
+        canvasH = height - Theme.TOOLBAR_H - 12;
     }
 
     @Override
@@ -1063,13 +1078,12 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             }, null);
             in.pair("gui.w", Tr.c("mygui.prop.width"), gui.size.w, v -> resizeGui(v, gui.size.h),
                     "gui.h", Tr.c("mygui.prop.height"), gui.size.h, v -> resizeGui(gui.size.w, v));
-            List<Component> sizeLabels = new ArrayList<>();
-            List<Runnable> sizeActions = new ArrayList<>();
-            for (int[] size : SIZE_PRESETS) {
-                sizeLabels.add(Component.literal(size[0] + "×" + size[1]));
-                sizeActions.add(() -> mutate(() -> resizeGui(size[0], size[1])));
+            // Two per row: four don't fit their labels in the sidebar
+            for (int row = 0; row < SIZE_PRESETS.length; row += 2) {
+                int[] a = SIZE_PRESETS[row], b = SIZE_PRESETS[row + 1];
+                in.buttons(List.of(Component.literal(a[0] + "×" + a[1]), Component.literal(b[0] + "×" + b[1])),
+                        List.of(() -> mutate(() -> resizeGui(a[0], a[1])), () -> mutate(() -> resizeGui(b[0], b[1]))), -1);
             }
-            in.buttons(sizeLabels, sizeActions, -1);
         }
         in.group("bg", Tr.c("mygui.inspector.group.background"));
         if (in.open("bg")) {

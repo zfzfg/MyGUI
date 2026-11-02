@@ -76,11 +76,6 @@ public final class PlayerGuiScreen extends Screen {
     @Override
     protected void init() {
         EditorLook.leave(this);
-        if (!opened) {
-            // Only once: init() runs again after a resize or the link confirmation
-            opened = true;
-            if (!EditorLook.settings().reduceMotion) state.openedAt = System.currentTimeMillis();
-        }
         scale = GuiFit.scale(gui.size.w, gui.size.h, width, height);
         ox = Math.round((width - gui.size.w * scale) / 2);
         oy = Math.round((height - gui.size.h * scale) / 2);
@@ -94,6 +89,11 @@ public final class PlayerGuiScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partial) {
         super.extractRenderState(g, mouseX, mouseY, partial);
+        if (!opened) {
+            // Counted from the first frame: opening can take longer than a short effect
+            opened = true;
+            if (!EditorLook.settings().reduceMotion) state.openedAt = System.currentTimeMillis();
+        }
         ui.begin(g, mouseX, mouseY);
         double gx = (mouseX - ox) / scale, gy = (mouseY - oy) / scale;
         Element hov = popup == null ? interactiveAt(gx, gy) : null;

@@ -464,7 +464,7 @@
   "mygui.help.cycle.keys": "Tab",
   "mygui.help.group": "Select more",
   "mygui.help.group.keys": "Shift+click",
-  "mygui.help.zoom": "100% / fit / selection",
+  "mygui.help.zoom": "100%% / fit / selection",
   "mygui.help.zoom.keys": "Ctrl+0 / 1 / 2",
   "mygui.help.pan": "Move the view (or middle mouse)",
   "mygui.help.pan.keys": "Space+drag",

@@ -388,7 +388,8 @@ class ClientCoreTest {
         anim.delay = 100;
         assertEquals(0f, AnimFrame.of(anim, 50).alpha());
         assertEquals(12, AnimFrame.of(anim, 50).dy());
-        assertEquals(AnimFrame.NONE, AnimFrame.of(anim, 400));
+        assertEquals(AnimFrame.NONE, AnimFrame.of(anim, 100 + io.zfzfg.mygui.common.model.Anim.DEFAULT_DURATION));
+        assertEquals(0.5f, AnimFrame.of(anim, 100 + io.zfzfg.mygui.common.model.Anim.DEFAULT_DURATION / 2).alpha(), 0.01f);
         assertEquals(AnimFrame.NONE, AnimFrame.of(null, 0));
     }
 
