@@ -1,6 +1,7 @@
 package io.zfzfg.mygui.client.core;
 
 import io.zfzfg.mygui.common.GuiCodec;
+import io.zfzfg.mygui.common.ListExpander;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.Element;
@@ -234,6 +235,8 @@ public final class EditorState {
 
     // ── Änderungen (Aufrufer setzt vorher checkpoint()) ─────────────────────────
 
+    private static final String STARTER_ROW = "{row.rank}. {row.name}: {row.value}";
+
     public boolean canAdd() {
         return gui.elements.size() < Limits.MAX_ELEMENTS;
     }
@@ -250,6 +253,14 @@ public final class EditorState {
         if (type == ElementType.TOGGLE) e.checked = false;
         if (type == ElementType.ITEM) e.item = "minecraft:diamond";
         clamp(e.rect);
+        // Dropped on a list, it becomes part of the row
+        for (int i = gui.elements.size() - 1; i >= 0 && type != ElementType.SCROLL; i--) {
+            Element o = gui.elements.get(i);
+            if (ListExpander.isList(o) && o.rect.contains(cx, cy)) {
+                e.parent = o.id;
+                break;
+            }
+        }
         gui.elements.add(e);
         selection.clear();
         selection.add(e.id);
@@ -469,7 +480,34 @@ public final class EditorState {
     /** Puts an element into a scroll element, or back out with {@code null}. */
     public void setScrollParent(Element e, String parentId) {
         e.parent = parentId;
+        Element scroll = gui.find(parentId).orElse(null);
+        // Players only see what lies inside the area, so an element elsewhere would just vanish
+        if (scroll != null && !overlaps(e.rect, scroll.rect)) {
+            e.rect.x = scroll.rect.x + 3;
+            e.rect.y = scroll.rect.y + 3;
+            e.rect.w = Math.min(e.rect.w, Math.max(1, scroll.rect.w - 6));
+        }
         clamp(e);
+        revalidate();
+    }
+
+    private static boolean overlaps(Rect a, Rect b) {
+        return a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom();
+    }
+
+    /** Makes a scroll element a list. A list without a row shows nothing, so the first source brings a starter row. */
+    public void setListSource(Element scroll, String source) {
+        if (scroll.list == null) scroll.list = new Element.ListConfig();
+        scroll.list.source = source;
+        boolean hasRow = gui.elements.stream().anyMatch(o -> scroll.id.equals(o.parent));
+        if (!hasRow && canAdd()) {
+            Rect r = scroll.rect;
+            Element row = new Element(uniqueId(ElementType.LABEL.id()), ElementType.LABEL, new Rect(r.x + 3, r.y + 3, Math.max(1, r.w - 6), 10));
+            row.text = STARTER_ROW;
+            row.parent = scroll.id;
+            clamp(row);
+            gui.elements.add(row);
+        }
         revalidate();
     }
 

@@ -33,6 +33,8 @@ import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.Skins;
 import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.ListExpander;
+import net.minecraft.locale.Language;
 import io.zfzfg.mygui.common.model.Action;
 import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.Anim;
@@ -1147,6 +1149,32 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         return true;
     }
 
+    private static Component sourceName(String source) {
+        String key = "mygui.source." + source;
+        return Language.getInstance().has(key) ? Tr.c(key) : Component.literal(source);
+    }
+
+    /** Row fields only make sense inside a list, the others everywhere. */
+    private List<ListPopup.Option> placeholderOptions(Element e) {
+        List<String> keys = new ArrayList<>();
+        if (e.parent != null && ListExpander.isList(doc.gui().find(e.parent).orElse(null))) {
+            keys.addAll(List.of("row.rank", "row.name", "row.value"));
+        }
+        keys.addAll(List.of("player", "online", "max_players", "world", "ping", "tps",
+                "stat:deaths", "stat:mob_kills", "stat:player_kills", "stat:play_time", "stat:jump"));
+        if (ClientSession.isPapiEnabled()) keys.add("papi:player_name");
+        List<ListPopup.Option> opts = new ArrayList<>();
+        for (String key : keys) {
+            String token = "{" + key + "}";
+            Component label = Component.literal(token + "  ").append(Tr.c("mygui.placeholder." + key.replace(':', '.')));
+            opts.add(new ListPopup.Option(label, () -> {
+                String text = e.text == null ? "" : e.text;
+                if (text.length() + token.length() <= Limits.MAX_TEXT_LENGTH) mutate(() -> e.text = text + token);
+            }));
+        }
+        return opts;
+    }
+
     private void elementInspector(Insp in, Element e) {
         ElementType t = e.type;
         in.title(Tr.c("mygui.element." + t.id()));
@@ -1184,16 +1212,13 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             if (in.open("list")) {
                 in.label(Tr.c("mygui.prop.list_source"));
                 String currentSource = e.list == null ? null : e.list.source;
-                in.dropdown(currentSource == null ? Tr.c("mygui.prop.list_source.none") : Component.literal(currentSource), () -> {
+                in.dropdown(currentSource == null ? Tr.c("mygui.prop.list_source.none") : sourceName(currentSource), () -> {
                     List<ListPopup.Option> opts = new ArrayList<>();
                     opts.add(new ListPopup.Option(Tr.c("mygui.prop.list_source.none"), () -> mutate(() -> e.list = null), e.list == null, false));
                     List<String> sources = ClientSession.availableDataSources();
                     if (sources.isEmpty()) sources = List.of("online_players", "top_kills", "top_deaths", "top_play_time", "top_jumps");
                     for (String src : sources) {
-                        opts.add(new ListPopup.Option(Component.literal(src), () -> mutate(() -> {
-                            if (e.list == null) e.list = new Element.ListConfig();
-                            e.list.source = src;
-                        }), src.equals(currentSource), false));
+                        opts.add(new ListPopup.Option(sourceName(src), () -> mutate(() -> doc.setListSource(e, src)), src.equals(currentSource), false));
                     }
                     return opts;
                 });
@@ -1206,6 +1231,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                         return true;
                     });
                     in.hint(Tr.c("mygui.prop.list.hint"));
+                    if (doc.gui().elements.stream().noneMatch(o -> e.id.equals(o.parent))) in.note(Tr.c("mygui.prop.list.no_row"), Theme.WARNING);
                 }
             }
         }
@@ -1217,6 +1243,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                     e.text = v;
                     return true;
                 }, null);
+                in.dropdown(Tr.c("mygui.placeholder.insert"), () -> placeholderOptions(e));
                 if (t == ElementType.TEXT_INPUT) {
                     in.text("el.placeholder", Tr.c("mygui.prop.placeholder"), e.placeholder, Limits.MAX_TEXT_LENGTH, v -> {
                         e.placeholder = v.isEmpty() ? null : v;

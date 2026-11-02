@@ -163,8 +163,16 @@ public final class StatsCache {
 
     private static File findStatsDir() {
         if (Bukkit.getWorlds().isEmpty()) return null;
-        File worldFolder = Bukkit.getWorlds().get(0).getWorldFolder();
-        File stats = new File(worldFolder, "stats");
-        return stats.isDirectory() ? stats : null;
+        File worldFolder = Bukkit.getWorlds().get(0).getWorldFolder().getAbsoluteFile();
+        // Since 26.1 stats live in <world>/players/stats, and the world folder may point to a dimension inside the world
+        File dir = worldFolder;
+        // world/dimensions/minecraft/overworld is the deepest known layout
+        for (int up = 0; up <= 3 && dir != null; up++, dir = dir.getParentFile()) {
+            File current = new File(dir, "players/stats");
+            if (current.isDirectory()) return current;
+            File legacy = new File(dir, "stats");
+            if (legacy.isDirectory()) return legacy;
+        }
+        return null;
     }
 }

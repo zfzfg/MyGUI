@@ -471,6 +471,32 @@ class ClientCoreTest {
     }
 
     @Test
+    void aNewListGetsARowThatStaysOnChange() {
+        EditorState doc = new EditorState(new GuiDefinition());
+        Element scroll = doc.add(ElementType.SCROLL, 60, 50, "");
+        doc.setListSource(scroll, "top_kills");
+        doc.setListSource(scroll, "top_deaths");
+        assertEquals(2, doc.gui().elements.size());
+        Element row = doc.gui().elements.get(1);
+        assertEquals(scroll.id, row.parent);
+        assertTrue(row.rect.x >= scroll.rect.x && row.rect.bottom() <= scroll.rect.bottom());
+        assertTrue(doc.issuesOf(row.id).isEmpty());
+    }
+
+    @Test
+    void droppingOnAListJoinsItAndParentingMovesInside() {
+        EditorState doc = new EditorState(new GuiDefinition());
+        doc.gui().size = new GuiDefinition.Size(300, 200);
+        Element scroll = doc.add(ElementType.SCROLL, 60, 50, "");
+        Element outside = doc.add(ElementType.LABEL, 250, 180, "x");
+        assertNull(outside.parent);
+        doc.setScrollParent(outside, scroll.id);
+        assertTrue(outside.rect.x < scroll.rect.right() && outside.rect.y < scroll.rect.bottom());
+        doc.setListSource(scroll, "top_kills");
+        assertEquals(scroll.id, doc.add(ElementType.LABEL, 60, 50, "y").parent);
+    }
+
+    @Test
     void elementDesignOverridesTheGui() {
         Element e = new Element("e", ElementType.PANEL, new Rect(0, 0, 10, 10));
         assertEquals("oak", Skin.of(Skin.of("oak"), e).id());

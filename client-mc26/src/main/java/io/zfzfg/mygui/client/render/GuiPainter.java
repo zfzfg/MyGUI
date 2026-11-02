@@ -7,6 +7,7 @@ import io.zfzfg.mygui.client.core.Skin;
 import io.zfzfg.mygui.client.core.StyleResolver;
 import io.zfzfg.mygui.client.ui.Tr;
 import io.zfzfg.mygui.common.Colors;
+import io.zfzfg.mygui.common.ListExpander;
 import io.zfzfg.mygui.common.Placeholders;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.ElementType;
@@ -48,6 +49,7 @@ public final class GuiPainter {
 
     /** Opacity of the element being painted. Rendering is single-threaded and it is reset after each element. */
     private static float alpha = 1;
+    private static final int GHOST_ROWS = 2;
 
     private GuiPainter() {}
 
@@ -139,7 +141,30 @@ public final class GuiPainter {
             // In the player view a child is drawn by its scroll parent. The editor shows it in place, even below the GUI.
             if (state != null && e.parent != null) continue;
             paintAnimated(g, font, gui, e, overrides, state);
+            if (state == null) paintGhostRows(g, font, gui, e);
         }
+    }
+
+    /** Editor only: faint copies of a row template, so the canvas shows that it repeats. */
+    private static void paintGhostRows(GuiGraphicsExtractor g, Font font, GuiDefinition gui, Element e) {
+        if (e.parent == null) return;
+        Element list = gui.find(e.parent).orElse(null);
+        if (!ListExpander.isList(list) || list.rect == null) return;
+        int rowHeight = list.list.rowHeight != null ? list.list.rowHeight : 16;
+        int rows = Math.min(GHOST_ROWS, list.list.limit != null ? list.list.limit - 1 : GHOST_ROWS);
+        Rect r = list.rect;
+        Skin skin = Skin.of(Skin.of(gui), e);
+        g.enableScissor(r.x, r.y, r.right(), r.bottom());
+        var pose = g.pose();
+        alpha = 0.35f;
+        for (int i = 1; i <= rows; i++) {
+            pose.pushMatrix();
+            pose.translate(0, i * rowHeight);
+            paintElement(g, font, e, null, null, skin);
+            pose.popMatrix();
+        }
+        alpha = 1;
+        g.disableScissor();
     }
 
     /** The bevel stays visible around a background image or gradient. */

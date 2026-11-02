@@ -211,6 +211,7 @@ final class PaperBridge implements PlatformBridge {
             row.put("rank", String.valueOf(rank++));
             row.put("name", p.getName());
             row.put("ping", p.getPing() + "ms");
+            row.put("value", p.getPing() + "ms");
             row.put("world", p.getWorld().getName());
             row.put("uuid", p.getUniqueId().toString());
             list.add(row);
