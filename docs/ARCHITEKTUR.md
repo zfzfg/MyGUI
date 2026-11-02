@@ -63,7 +63,7 @@ Ein Kanal: `mygui:main`. Jedes Paket ist ein Umschlag:
 {
   "p": 4, "t": "gui.open", "id": "s-17",
   "body": {
-    "gui": { "schema": 4, "id": "shop", "title": "Shop", "size": {"w": 220, "h": 140}, "elements": [ … ] },
+    "gui": { "schema": 5, "id": "shop", "title": "Shop", "size": {"w": 220, "h": 140}, "elements": [ … ] },
     "player": { "btn_buy": { "style.color": "#FF3A7BD5" } }
   }
 }
@@ -145,7 +145,7 @@ MyGUI/
 
 ## 3. Datenmodell
 
-### GUI-Definition (Schema 4)
+### GUI-Definition (Schema 5)
 
 ```json
 {
@@ -190,6 +190,7 @@ MyGUI/
 ```
 
 - **Elementtypen:** `panel`, `label`, `button`, `image`, `toggle`, `slider`, `text_input`, `item`, `scroll`.
+- **Schema 5 ergänzt optional:** `background.skin` und `style.skin` (Pixel-Designs: `vanilla`, `deepslate`, `stone`, `oak`, `parchment`, `nether`, `end`, `prismarine`; bei Elementen zusätzlich `flat`). Ohne Design bleibt das alte flache Aussehen, ein Element ohne eigenes Design folgt der GUI. Eigene Farben überschreiben die Palette, die Kanten werden daraus abgeleitet. Die Paletten liegen im Client (`Skin`), der Server prüft nur die IDs (`Skins`).
 - **Schema 4 ergänzt:**
   - `gui.refresh`: Intervall in Sekunden (1–3600, 0 oder `null` = aus) für Live-Aktualisierungen per `gui.update`. Sendet bei offener GUI nur geänderte Texte, Tooltips und Sperrzustände, dazu Titel oder die Elementliste, wenn sich etwas davon ändert.
   - `list` auf `scroll`: Dynamische Listen-Konfiguration (`source`, `limit`, `rowHeight`). Kinder des Scroll-Bereichs definieren die Zeilenvorlage und werden vom Server vervielfacht.

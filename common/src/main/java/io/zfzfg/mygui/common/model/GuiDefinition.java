@@ -6,7 +6,7 @@ import java.util.Optional;
 
 /** Eine vollständige GUI. Reihenfolge in {@link #elements}: erstes Element liegt ganz hinten. */
 public class GuiDefinition {
-    public static final int SCHEMA = 4;
+    public static final int SCHEMA = 5;
 
     public int schema = SCHEMA;
     public String id;
@@ -48,5 +48,7 @@ public class GuiDefinition {
         public String border = "#FF334254";
         /** optional: SHA-256 einer Textur, gestreckt auf die GUI-Größe */
         public String texture;
+        /** Pixel design of the GUI and its elements, see {@code Skins}. {@code null} is the plain look. */
+        public String skin;
     }
 }

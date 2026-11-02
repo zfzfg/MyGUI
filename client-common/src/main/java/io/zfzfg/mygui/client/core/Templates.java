@@ -58,6 +58,7 @@ public final class Templates {
             }
             default -> g.title = tr.apply("mygui.template.empty.title");
         }
+        Skin.apply(g, Skin.DEFAULT);
         return g;
     }
 

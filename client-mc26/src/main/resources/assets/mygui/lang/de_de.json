@@ -543,5 +543,19 @@
   "mygui.source.top_kills": "Meiste Monster-Kills",
   "mygui.source.top_deaths": "Meiste Tode",
   "mygui.source.top_play_time": "Längste Spielzeit",
-  "mygui.source.top_jumps": "Meiste Sprünge"
+  "mygui.source.top_jumps": "Meiste Sprünge",
+  "mygui.inspector.group.design": "Design",
+  "mygui.prop.design": "Design",
+  "mygui.inspector.design.hint": "Ändert Hintergrund und Elemente zusammen und setzt ihre Farben zurück. Strg+Z macht es rückgängig.",
+  "mygui.validation.skin": "Unbekanntes Design. Wähle eines aus der Liste.",
+  "mygui.design.vanilla": "Vanilla",
+  "mygui.design.deepslate": "Tiefenschiefer",
+  "mygui.design.stone": "Stein",
+  "mygui.design.oak": "Eichenholz",
+  "mygui.design.parchment": "Pergament",
+  "mygui.design.nether": "Netherziegel",
+  "mygui.design.end": "Ende",
+  "mygui.design.prismarine": "Prismarin",
+  "mygui.design.flat": "Flach (ohne Pixel-Look)",
+  "mygui.design.inherit": "Wie die GUI"
 }

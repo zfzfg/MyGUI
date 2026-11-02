@@ -52,6 +52,8 @@ Der Build führt alle Tests aus und prüft mit `checkLang`, ob beide Sprachen di
 
 ### Editor-Einstellungen
 
+GUIs können ein Pixel-Design im Minecraft-Stil nutzen (Vanilla, Tiefenschiefer, Stein, Eichenholz, Pergament, Netherziegel, Ende, Prismarin). Es gilt für Hintergrund und alle Elemente, einzelne Elemente können ein eigenes Design bekommen. Neue GUIs starten mit Vanilla, bestehende behalten ihr Aussehen.
+
 Im Editor öffnet Strg+K die Befehlspalette und F1 die Tastenkürzel. Buttons können mehrere Befehle nacheinander ausführen oder einen Link öffnen, den der Spieler bestätigen muss. Dazu kommen Item-Symbole, Scroll-Bereiche, Tooltips, Töne und Einblend-Effekte. GUIs lassen sich als JSON nach `mygui-exports/` exportieren und per Drag & Drop importieren.
 
 Skalierung, Farbschema (Midnight, Deepslate, Nether, Birch, Kontrast), Farbe der Arbeitsfläche, Seitenleisten und Raster stellst du über das Zahnrad in der Editor-Toolbar oder in [Mod Menu](https://github.com/TerraformersMC/ModMenu) ein (optional, Version 21 für MC 26.3). Sie gelten nur für den Editor auf deinem Rechner und liegen in `.minecraft/config/mygui-editor.json`. Die Spieleransicht ändert sich dadurch nicht.

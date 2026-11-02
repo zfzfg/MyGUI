@@ -36,6 +36,36 @@ public final class StyleResolver {
         return pick(e, overrides, "style.border", defaultBorder(e.type));
     }
 
+    /** With a design its palette replaces the type defaults. {@code skin} may be null. */
+    public static int color(Element e, JsonObject overrides, Skin skin) {
+        return skin == null ? color(e, overrides) : pick(e, overrides, "style.color", skin.fill(e.type));
+    }
+
+    public static int hoverColor(Element e, JsonObject overrides, Skin skin) {
+        if (skin == null) return hoverColor(e, overrides);
+        int base = color(e, overrides, skin);
+        boolean lights = e.type == ElementType.BUTTON || e.type == ElementType.TOGGLE || e.type == ElementType.SLIDER;
+        return pick(e, overrides, "style.hoverColor", lights ? Colors.shade(base, 0.18f) : base);
+    }
+
+    public static int textColor(Element e, JsonObject overrides, Skin skin) {
+        return skin == null ? textColor(e, overrides) : pick(e, overrides, "style.textColor", skin.textColor(e.type));
+    }
+
+    public static int hoverTextColor(Element e, JsonObject overrides, Skin skin) {
+        Style s = e.style;
+        return s != null && Colors.isValid(s.hoverTextColor) ? Colors.parse(s.hoverTextColor, 0) : textColor(e, overrides, skin);
+    }
+
+    public static int border(Element e, JsonObject overrides, Skin skin) {
+        return skin == null ? border(e, overrides) : pick(e, overrides, "style.border", skin.border(e.type));
+    }
+
+    public static boolean shadow(Element e, Skin skin) {
+        if (e.style != null && e.style.shadow != null) return e.style.shadow;
+        return skin == null || skin.shadow();
+    }
+
     public static String align(Element e) {
         String a = e.style == null ? null : e.style.align;
         if (a != null) return a;

@@ -3,6 +3,7 @@ package io.zfzfg.mygui.common.validation;
 import io.zfzfg.mygui.common.Colors;
 import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.Ids;
+import io.zfzfg.mygui.common.Skins;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.Placeholders;
 import io.zfzfg.mygui.common.model.Action;
@@ -68,6 +69,7 @@ public final class GuiValidator {
             color(out, null, gui.background.border);
             color(out, null, gui.background.color2);
             texture(out, null, gui.background.texture);
+            if (gui.background.skin != null && !Skins.isValid(gui.background.skin)) out.add(new ValidationIssue(null, "mygui.validation.skin"));
         }
         if (gui.elements == null) return out;
         if (gui.elements.size() > Limits.MAX_ELEMENTS)
@@ -123,6 +125,7 @@ public final class GuiValidator {
                 color(out, id, s.color2);
                 if (s.fit != null && !FITS.contains(s.fit)) out.add(new ValidationIssue(id, "mygui.validation.fit"));
                 texture(out, id, s.icon);
+                if (s.skin != null && !Skins.isValid(s.skin)) out.add(new ValidationIssue(id, "mygui.validation.skin"));
                 if (s.scale != null && s.scale != 1 && s.scale != 2) out.add(new ValidationIssue(id, "mygui.validation.scale"));
                 if (s.align != null && !ALIGNS.contains(s.align)) out.add(new ValidationIssue(id, "mygui.validation.align"));
             }

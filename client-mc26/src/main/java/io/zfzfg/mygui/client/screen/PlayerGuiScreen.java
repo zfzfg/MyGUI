@@ -4,6 +4,7 @@ import io.zfzfg.mygui.client.ui.EditorLook;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.zfzfg.mygui.client.core.GuiFit;
+import io.zfzfg.mygui.client.core.Skin;
 import io.zfzfg.mygui.client.core.StyleResolver;
 import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.client.net.ClientSession;
@@ -262,11 +263,12 @@ public final class PlayerGuiScreen extends Screen {
         }
         JsonObject ov = overrides.has(e.id) && overrides.get(e.id).isJsonObject() ? overrides.getAsJsonObject(e.id) : new JsonObject();
         String path = e.playerEditable.get(0);
+        Skin skin = Skin.of(Skin.of(gui), e);
         int current = switch (path) {
-            case "style.hoverColor" -> StyleResolver.hoverColor(e, ov);
-            case "style.textColor" -> StyleResolver.textColor(e, ov);
-            case "style.border" -> StyleResolver.border(e, ov);
-            default -> StyleResolver.color(e, ov);
+            case "style.hoverColor" -> StyleResolver.hoverColor(e, ov, skin);
+            case "style.textColor" -> StyleResolver.textColor(e, ov, skin);
+            case "style.border" -> StyleResolver.border(e, ov, skin);
+            default -> StyleResolver.color(e, ov, skin);
         };
         popup = new ColorPopup(x, y, width, height, e.playerEditable, path, current, (p, color) -> {
             JsonObject b = new JsonObject();

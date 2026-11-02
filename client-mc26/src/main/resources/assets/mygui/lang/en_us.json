@@ -543,5 +543,19 @@
   "mygui.source.top_kills": "Top mob kills",
   "mygui.source.top_deaths": "Top deaths",
   "mygui.source.top_play_time": "Top playtime",
-  "mygui.source.top_jumps": "Top jumps"
+  "mygui.source.top_jumps": "Top jumps",
+  "mygui.inspector.group.design": "Design",
+  "mygui.prop.design": "Design",
+  "mygui.inspector.design.hint": "Changes background and elements together and resets their colors. Ctrl+Z undoes it.",
+  "mygui.validation.skin": "Unknown design. Choose one from the list.",
+  "mygui.design.vanilla": "Vanilla",
+  "mygui.design.deepslate": "Deepslate",
+  "mygui.design.stone": "Stone",
+  "mygui.design.oak": "Oak planks",
+  "mygui.design.parchment": "Parchment",
+  "mygui.design.nether": "Nether bricks",
+  "mygui.design.end": "End",
+  "mygui.design.prismarine": "Prismarine",
+  "mygui.design.flat": "Flat (no pixel look)",
+  "mygui.design.inherit": "Same as the GUI"
 }

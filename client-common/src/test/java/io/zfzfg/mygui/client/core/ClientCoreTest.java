@@ -436,4 +436,48 @@ class ClientCoreTest {
         assertEquals("#2 Jeb: 85", r1.text);
         assertEquals(2 + 14, r1.rect.y);
     }
+
+    @Test
+    void everyDesignHasAPalette() {
+        for (String id : io.zfzfg.mygui.common.Skins.IDS) assertEquals(id, Skin.of(id).id());
+        assertNull(Skin.of(io.zfzfg.mygui.common.Skins.FLAT));
+    }
+
+    @Test
+    void applyingADesignResetsColorsAndFlatRestoresTheOldLook() {
+        GuiDefinition gui = new GuiDefinition();
+        gui.background.texture = "abc";
+        Element b = new Element("b", ElementType.BUTTON, new Rect(0, 0, 40, 20));
+        b.style.color = "#FF112233";
+        gui.elements.add(b);
+        Skin.apply(gui, "oak");
+        assertEquals("oak", gui.background.skin);
+        assertNull(gui.background.color);
+        assertEquals("abc", gui.background.texture);
+        assertEquals(Skin.of("oak").button(), StyleResolver.color(b, null, Skin.of(gui)));
+        b.style.color = "#FF112233";
+        assertEquals(0xFF112233, StyleResolver.color(b, null, Skin.of(gui)));
+        Skin.apply(gui, null);
+        assertNull(gui.background.skin);
+        assertNotNull(gui.background.color);
+    }
+
+    @Test
+    void elementDesignOverridesTheGui() {
+        Element e = new Element("e", ElementType.PANEL, new Rect(0, 0, 10, 10));
+        assertEquals("oak", Skin.of(Skin.of("oak"), e).id());
+        e.style.skin = "end";
+        assertEquals("end", Skin.of(Skin.of("oak"), e).id());
+        e.style.skin = "flat";
+        assertNull(Skin.of(Skin.of("oak"), e));
+    }
+
+    @Test
+    void patternTilesAreFixedAndOnlyOverlay() {
+        for (SkinPattern pattern : SkinPattern.values()) {
+            assertArrayEquals(pattern.tile(), pattern.tile());
+            assertEquals(SkinPattern.TILE * SkinPattern.TILE, pattern.tile().length);
+            for (int argb : pattern.tile()) assertTrue((argb >>> 24) < 0x80);
+        }
+    }
 }

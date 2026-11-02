@@ -25,6 +25,8 @@ public class Style {
     public String color2;
     /** image: {@code null} or stretch, contain, cover */
     public String fit;
+    /** Own pixel design, see {@code Skins}. {@code null} follows the GUI, {@code flat} is the plain look. */
+    public String skin;
 
     public String get(String path) {
         return switch (path) {

@@ -9,6 +9,7 @@ import io.zfzfg.mygui.client.core.CommandSearch;
 import io.zfzfg.mygui.client.core.EditorState;
 import io.zfzfg.mygui.common.PreviewView;
 import io.zfzfg.mygui.client.core.Snapping;
+import io.zfzfg.mygui.client.core.Skin;
 import io.zfzfg.mygui.client.core.StyleResolver;
 import io.zfzfg.mygui.client.core.Templates;
 import io.zfzfg.mygui.client.core.EditorSettings;
@@ -30,6 +31,7 @@ import io.zfzfg.mygui.common.Colors;
 import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Ids;
+import io.zfzfg.mygui.common.Skins;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.model.Action;
 import io.zfzfg.mygui.common.model.ActionType;
@@ -1051,9 +1053,10 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         in.group("look", Tr.c("mygui.inspector.group.look"));
         if (!in.open("look")) return;
         Style s = p.style();
-        in.color("el.color", Tr.c("mygui.prop.color"), s.color, StyleResolver.defaultColor(p.type), v -> forSelected(e -> e.type != ElementType.IMAGE, st -> st.color = v));
-        in.color("el.textColor", Tr.c("mygui.prop.textColor"), s.textColor, 0xFFFFFFFF, v -> forSelected(e -> e.type.hasText(), st -> st.textColor = v));
-        in.color("el.border", Tr.c("mygui.prop.border"), s.border, StyleResolver.defaultBorder(p.type), v -> forSelected(e -> true, st -> st.border = v));
+        Skin look = Skin.of(Skin.of(doc.gui()), p);
+        in.color("el.color", Tr.c("mygui.prop.color"), s.color, StyleResolver.color(withoutColors(p), null, look), v -> forSelected(e -> e.type != ElementType.IMAGE, st -> st.color = v));
+        in.color("el.textColor", Tr.c("mygui.prop.textColor"), s.textColor, StyleResolver.textColor(withoutColors(p), null, look), v -> forSelected(e -> e.type.hasText(), st -> st.textColor = v));
+        in.color("el.border", Tr.c("mygui.prop.border"), s.border, StyleResolver.border(withoutColors(p), null, look), v -> forSelected(e -> true, st -> st.border = v));
         in.label(Tr.c("mygui.prop.align"));
         in.buttons(List.of(Tr.c("mygui.inspector.align.left"), Tr.c("mygui.inspector.align.hcenter"), Tr.c("mygui.inspector.align.right")),
                 List.of(() -> mutate(() -> forSelected(e -> e.type.hasText(), st -> st.align = "left")),
@@ -1095,13 +1098,26 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                         List.of(() -> mutate(() -> resizeGui(a[0], a[1])), () -> mutate(() -> resizeGui(b[0], b[1]))), -1);
             }
         }
+        in.group("design", Tr.c("mygui.inspector.group.design"));
+        if (in.open("design")) {
+            String current = gui.background == null ? null : gui.background.skin;
+            in.dropdown(Tr.c("mygui.design." + (current == null ? Skins.FLAT : current)), () -> {
+                List<ListPopup.Option> opts = new ArrayList<>();
+                for (String id : Skins.IDS)
+                    opts.add(new ListPopup.Option(Tr.c("mygui.design." + id), () -> mutate(() -> Skin.apply(gui, id)), id.equals(current), false));
+                opts.add(new ListPopup.Option(Tr.c("mygui.design.flat"), () -> mutate(() -> Skin.apply(gui, null)), current == null, false));
+                return opts;
+            });
+            in.hint(Tr.c("mygui.inspector.design.hint"));
+        }
         in.group("bg", Tr.c("mygui.inspector.group.background"));
         if (in.open("bg")) {
             if (gui.background == null) gui.background = new GuiDefinition.Background();
             GuiDefinition.Background bg = gui.background;
-            in.color("bg.color", Tr.c("mygui.prop.color"), bg.color, 0, v -> bg.color = v);
+            Skin bgSkin = Skin.of(bg.skin);
+            in.color("bg.color", Tr.c("mygui.prop.color"), bg.color, bgSkin == null ? 0 : bgSkin.panel(), v -> bg.color = v);
             in.color("bg.color2", Tr.c("mygui.prop.color2"), bg.color2, 0, v -> bg.color2 = v);
-            in.color("bg.border", Tr.c("mygui.prop.border"), bg.border, 0, v -> bg.border = v);
+            in.color("bg.border", Tr.c("mygui.prop.border"), bg.border, bgSkin == null ? 0 : bgSkin.outline(), v -> bg.border = v);
             in.texture(Tr.c("mygui.prop.background_image"), bg.texture, h -> bg.texture = h);
         }
         in.gap();
@@ -1117,6 +1133,11 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         if (releasedVersion <= 0 || releasedVersion != latestVersion)
             return Tr.s("mygui.editor.version_draft", latestVersion, releasedVersion <= 0 ? "—" : releasedVersion);
         return Tr.s("mygui.editor.version_live", releasedVersion);
+    }
+
+    /** Same type without own colours, so a colour field can show what clearing it would give. */
+    private static Element withoutColors(Element e) {
+        return new Element(e.id, e.type, e.rect);
     }
 
     private boolean resizeGui(int w, int h) {
@@ -1209,19 +1230,33 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                 in.label(Tr.c("mygui.prop.scale"));
                 in.buttons(List.of(Component.literal("1×"), Component.literal("2×")),
                         List.of(() -> setStyle(s -> s.scale = null), () -> setStyle(s -> s.scale = 2)), StyleResolver.scale(e) - 1);
-                in.check(Tr.c("mygui.prop.shadow"), StyleResolver.shadow(e), () -> setStyle(s -> s.shadow = !StyleResolver.shadow(e) ? null : false));
+                in.check(Tr.c("mygui.prop.shadow"), StyleResolver.shadow(e, Skin.of(Skin.of(doc.gui()), e)), () -> {
+                    boolean on = StyleResolver.shadow(e, Skin.of(Skin.of(doc.gui()), e));
+                    setStyle(s -> s.shadow = !on);
+                });
             }
         }
 
         in.group("look", Tr.c("mygui.inspector.group.look"));
         if (in.open("look")) {
             Style s = e.style();
-            if (t != ElementType.IMAGE) in.color("el.color", Tr.c("mygui.prop.color"), s.color, StyleResolver.defaultColor(t), v -> s.color = v);
+            Skin look = Skin.of(Skin.of(doc.gui()), e);
+            Element plain = withoutColors(e);
+            in.label(Tr.c("mygui.prop.design"));
+            in.dropdown(Tr.c(s.skin == null ? "mygui.design.inherit" : "mygui.design." + s.skin), () -> {
+                List<ListPopup.Option> opts = new ArrayList<>();
+                opts.add(new ListPopup.Option(Tr.c("mygui.design.inherit"), () -> setStyle(st -> st.skin = null), s.skin == null, false));
+                for (String id : Skins.IDS)
+                    opts.add(new ListPopup.Option(Tr.c("mygui.design." + id), () -> setStyle(st -> st.skin = id), id.equals(s.skin), false));
+                opts.add(new ListPopup.Option(Tr.c("mygui.design.flat"), () -> setStyle(st -> st.skin = Skins.FLAT), Skins.FLAT.equals(s.skin), false));
+                return opts;
+            });
+            if (t != ElementType.IMAGE) in.color("el.color", Tr.c("mygui.prop.color"), s.color, StyleResolver.color(plain, null, look), v -> s.color = v);
             if (t == ElementType.BUTTON || t == ElementType.TOGGLE || t == ElementType.SLIDER)
-                in.color("el.hoverColor", Tr.c("mygui.prop.hoverColor"), s.hoverColor, StyleResolver.hoverColor(e, null), v -> s.hoverColor = v);
+                in.color("el.hoverColor", Tr.c("mygui.prop.hoverColor"), s.hoverColor, StyleResolver.hoverColor(e, null, look), v -> s.hoverColor = v);
             if (t == ElementType.PANEL || t == ElementType.BUTTON) in.color("el.color2", Tr.c("mygui.prop.color2"), s.color2, 0, v -> s.color2 = v);
-            if (t.hasText()) in.color("el.textColor", Tr.c("mygui.prop.textColor"), s.textColor, 0xFFFFFFFF, v -> s.textColor = v);
-            in.color("el.border", Tr.c("mygui.prop.border"), s.border, StyleResolver.defaultBorder(t), v -> s.border = v);
+            if (t.hasText()) in.color("el.textColor", Tr.c("mygui.prop.textColor"), s.textColor, StyleResolver.textColor(plain, null, look), v -> s.textColor = v);
+            in.color("el.border", Tr.c("mygui.prop.border"), s.border, StyleResolver.border(plain, null, look), v -> s.border = v);
             if (t == ElementType.IMAGE || t == ElementType.BUTTON)
                 in.texture(Tr.c(t == ElementType.IMAGE ? "mygui.prop.image" : "mygui.prop.icon"), s.icon, h -> s.icon = h);
             if (t == ElementType.IMAGE) {

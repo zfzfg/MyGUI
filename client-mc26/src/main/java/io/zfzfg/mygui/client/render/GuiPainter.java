@@ -3,6 +3,7 @@ package io.zfzfg.mygui.client.render;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.client.core.AnimFrame;
 import io.zfzfg.mygui.client.core.ImageFit;
+import io.zfzfg.mygui.client.core.Skin;
 import io.zfzfg.mygui.client.core.StyleResolver;
 import io.zfzfg.mygui.client.ui.Tr;
 import io.zfzfg.mygui.common.Colors;
@@ -70,7 +71,7 @@ public final class GuiPainter {
             pose.translate(-(r.x + r.w / 2f), -(r.y + r.h / 2f));
         }
         alpha = frame.alpha();
-        paintElement(g, font, e, ov, state);
+        paintElement(g, font, e, ov, state, Skin.of(Skin.of(gui), e));
         alpha = 1;
         if (e.type == ElementType.SCROLL && state != null) paintScrolled(g, font, gui, e, overrides, state);
         pose.popMatrix();
@@ -89,7 +90,9 @@ public final class GuiPainter {
         g.disableScissor();
         if (max > 0) {
             int barH = Math.max(6, r.h * r.h / (r.h + max)), barY = r.y + (r.h - barH) * offset / max;
-            g.fill(r.right() - 2, barY, r.right(), barY + barH, 0xC0FFFFFF);
+            Skin skin = Skin.of(Skin.of(gui), scroll);
+            if (skin == null) g.fill(r.right() - 2, barY, r.right(), barY + barH, 0xC0FFFFFF);
+            else SkinPainter.raised(g, r.right() - 5, barY, 4, barH, skin.button(), 0, 0);
         }
     }
 
@@ -117,7 +120,10 @@ public final class GuiPainter {
         Font font = Minecraft.getInstance().font;
         int w = gui.size.w, h = gui.size.h;
         GuiDefinition.Background bg = gui.background;
-        if (bg != null) {
+        Skin guiSkin = Skin.of(gui);
+        if (guiSkin != null) {
+            paintSkinnedBackground(g, bg, guiSkin, w, h);
+        } else if (bg != null) {
             if (bg.color != null) {
                 int top = Colors.parse(bg.color, 0);
                 if (Colors.isValid(bg.color2)) g.fillGradient(0, 0, w, h, top, Colors.parse(bg.color2, top));
@@ -136,17 +142,83 @@ public final class GuiPainter {
         }
     }
 
-    public static void paintElement(GuiGraphicsExtractor g, Font font, Element e, JsonObject ov, State state) {
+    /** The bevel stays visible around a background image or gradient. */
+    private static void paintSkinnedBackground(GuiGraphicsExtractor g, GuiDefinition.Background bg, Skin skin, int w, int h) {
+        int fill = Colors.parse(bg.color, skin.panel());
+        SkinPainter.raised(g, 0, 0, w, h, fill, Colors.parse(bg.border, skin.outline()), 2);
+        int in = 3, iw = w - 2 * in, ih = h - 2 * in;
+        if (iw <= 0 || ih <= 0) return;
+        Identifier tex = bg.texture == null ? null : TextureLoader.get(bg.texture);
+        if (tex != null) g.blit(tex, in, in, in + iw, in + ih, 0, 1, 0, 1);
+        else if (Colors.isValid(bg.color2)) g.fillGradient(in, in, in + iw, in + ih, fill, Colors.parse(bg.color2, fill));
+        else SkinPainter.pattern(g, skin.pattern(), in, in, iw, ih, 0xFFFFFFFF);
+    }
+
+    /** Pixel look of one element. @return false if the type has no shape of its own and the plain code draws it */
+    private static boolean paintSkinned(GuiGraphicsExtractor g, Font font, Element e, Skin skin, State state, int color, int border, int textColor, boolean hovered, boolean pressed, String text) {
+        Rect r = e.rect;
+        int edge = hovered ? a(0xFFFFFFFF) : border;
+        switch (e.type) {
+            case PANEL -> {
+                SkinPainter.raised(g, r.x, r.y, r.w, r.h, color, border, 1);
+                skinSurface(g, e, skin, r, color);
+            }
+            case SCROLL -> {
+                SkinPainter.inset(g, r.x, r.y, r.w, r.h, color, border);
+                if (state == null) {
+                    int rh = e.list != null && e.list.rowHeight != null ? e.list.rowHeight : 0;
+                    if (rh > 0 && rh < r.h) g.fill(r.x + 2, r.y + rh, r.right() - 2, r.y + rh + 1, 0x40FFFFFF);
+                }
+            }
+            case BUTTON -> {
+                if (pressed) SkinPainter.inset(g, r.x, r.y, r.w, r.h, color, edge);
+                else SkinPainter.raised(g, r.x, r.y, r.w, r.h, color, edge, 1);
+                if (!hovered && !pressed) skinSurface(g, e, skin, r, color);
+                return false;
+            }
+            case TOGGLE -> {
+                boolean on = state != null && state.toggles.containsKey(e.id) ? state.toggles.get(e.id) : Boolean.TRUE.equals(e.checked);
+                int s = Math.min(r.h, 11), by = r.y + (r.h - s) / 2;
+                SkinPainter.inset(g, r.x, by, s, s, color, hovered ? edge : border);
+                if (on) SkinPainter.check(g, r.x, by, s, a(skin.accent()));
+                textBlock(g, font, e, text, r.x + s + 4, r.y, r.w - s - 4, r.h, textColor, false, skin);
+            }
+            case SLIDER -> {
+                double min = e.min == null ? 0 : e.min, max = e.max == null ? 100 : e.max;
+                double v = state != null && state.sliders.containsKey(e.id) ? state.sliders.get(e.id) : (e.value == null ? min : e.value);
+                double t = max > min ? (v - min) / (max - min) : 0;
+                int ty = r.y + r.h / 2;
+                SkinPainter.inset(g, r.x, ty - 3, r.w, 6, a(skin.inset()), 0);
+                int kw = Math.min(6, r.w), kx = r.x + (int) Math.round(t * (r.w - kw));
+                SkinPainter.raised(g, kx, r.y, kw, r.h, color, edge, 0);
+            }
+            default -> {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Gradient or pattern inside the bevel. */
+    private static void skinSurface(GuiGraphicsExtractor g, Element e, Skin skin, Rect r, int color) {
+        if (r.w <= 4 || r.h <= 4) return;
+        String bottom = e.style == null ? null : e.style.color2;
+        if (Colors.isValid(bottom)) g.fillGradient(r.x + 2, r.y + 2, r.right() - 2, r.bottom() - 2, color, a(Colors.parse(bottom, color)));
+        else if (e.type == ElementType.PANEL) SkinPainter.pattern(g, skin.pattern(), r.x + 2, r.y + 2, r.w - 4, r.h - 4, a(0xFFFFFFFF));
+    }
+
+    public static void paintElement(GuiGraphicsExtractor g, Font font, Element e, JsonObject ov, State state, Skin skin) {
         Rect r = e.rect;
         boolean disabled = Boolean.TRUE.equals(e.disabled);
         boolean hovered = !disabled && state != null && e.id != null && e.id.equals(state.hovered);
         boolean pressed = hovered && e.id.equals(state.pressed);
-        int color = a(hovered ? StyleResolver.hoverColor(e, ov) : StyleResolver.color(e, ov));
-        int border = a(StyleResolver.border(e, ov));
-        int textColor = a(hovered ? StyleResolver.hoverTextColor(e, ov) : StyleResolver.textColor(e, ov));
+        int color = a(hovered ? StyleResolver.hoverColor(e, ov, skin) : StyleResolver.color(e, ov, skin));
+        int border = a(StyleResolver.border(e, ov, skin));
+        int textColor = a(hovered ? StyleResolver.hoverTextColor(e, ov, skin) : StyleResolver.textColor(e, ov, skin));
         String text = e.text == null ? "" : (state == null ? Placeholders.preview(e.text) : e.text);
+        boolean skinned = skin != null && paintSkinned(g, font, e, skin, state, color, border, textColor, hovered, pressed, text);
 
-        switch (e.type) {
+        if (!skinned) switch (e.type) {
             case PANEL -> gradientBox(g, e, r, color, border, false);
             case SCROLL -> {
                 box(g, r, color, border);
@@ -160,7 +232,8 @@ public final class GuiPainter {
                 }
             }
             case ITEM -> {
-                box(g, r, color, border);
+                if (skin != null) SkinPainter.inset(g, r.x, r.y, r.w, r.h, color, border);
+                else box(g, r, color, border);
                 ItemStack stack = stack(e);
                 if (stack.isEmpty()) {
                     placeholder(g, r);
@@ -175,7 +248,7 @@ public final class GuiPainter {
                 }
             }
             case BUTTON -> {
-                gradientBox(g, e, r, color, border, hovered);
+                if (skin == null) gradientBox(g, e, r, color, border, hovered);
                 int textLeft = r.x + 4;
                 Identifier icon = icon(e);
                 if (icon != null) {
@@ -183,11 +256,11 @@ public final class GuiPainter {
                     blitImage(g, icon, TextureLoader.size(e.style.icon), new ImageFit(r.x + 3, r.y + (r.h - s) / 2, s, s, 0, 1, 0, 1));
                     textLeft = r.x + 5 + s;
                 }
-                textBlock(g, font, e, text, textLeft, r.y + (pressed ? 1 : 0), r.right() - 4 - textLeft, r.h, textColor, true);
+                textBlock(g, font, e, text, textLeft, r.y + (pressed ? 1 : 0), r.right() - 4 - textLeft, r.h, textColor, true, skin);
             }
             case LABEL -> {
                 if ((color >>> 24) != 0) g.fill(r.x, r.y, r.right(), r.bottom(), color);
-                textBlock(g, font, e, text, r.x, r.y, r.w, r.h, textColor, false);
+                textBlock(g, font, e, text, r.x, r.y, r.w, r.h, textColor, false, skin);
             }
             case IMAGE -> {
                 Identifier tex = icon(e);
@@ -207,7 +280,7 @@ public final class GuiPainter {
                 g.fill(r.x, by, r.x + s, by + s, color);
                 g.outline(r.x, by, s, s, hovered ? textColor : border);
                 if (on) g.fill(r.x + 2, by + 2, r.x + s - 2, by + s - 2, a(0xFF7BE0A3));
-                textBlock(g, font, e, text, r.x + s + 4, r.y, r.w - s - 4, r.h, textColor, false);
+                textBlock(g, font, e, text, r.x + s + 4, r.y, r.w - s - 4, r.h, textColor, false, skin);
             }
             case SLIDER -> {
                 double min = e.min == null ? 0 : e.min, max = e.max == null ? 100 : e.max;
@@ -219,7 +292,9 @@ public final class GuiPainter {
                 g.fill(kx, r.y, kx + 4, r.bottom(), hovered ? color : a(color >>> 24 == 0 ? 0xFFEDF4FF : Colors.shade(color | 0xFF000000, 0.35f)));
             }
             case TEXT_INPUT -> {
-                box(g, r, color, (state != null && e.id.equals(state.focusedInput)) ? 0xFFFFFFFF : border);
+                boolean focused = state != null && e.id.equals(state.focusedInput);
+                if (skin != null) SkinPainter.inset(g, r.x, r.y, r.w, r.h, color, focused ? textColor : border);
+                else box(g, r, color, focused ? 0xFFFFFFFF : border);
                 String value = state != null ? state.inputs.getOrDefault(e.id, "") : "";
                 boolean empty = value.isEmpty();
                 String shown = empty ? (e.placeholder == null ? "" : e.placeholder) : value;
@@ -229,7 +304,7 @@ public final class GuiPainter {
                 g.text(font, clipped, r.x + 3, r.y + (r.h - 8) / 2, c, false);
                 if (state != null && e.id.equals(state.focusedInput) && (System.currentTimeMillis() / 500) % 2 == 0) {
                     int cx = r.x + 3 + (empty ? 0 : font.width(clipped));
-                    g.fill(cx, r.y + 3, cx + 1, r.bottom() - 3, 0xFFFFFFFF);
+                    g.fill(cx, r.y + 3, cx + 1, r.bottom() - 3, skin != null ? textColor : 0xFFFFFFFF);
                 }
             }
         }
@@ -268,11 +343,11 @@ public final class GuiPainter {
     }
 
     /** Text mit Ausrichtung und Größe; bricht um, wenn das Rechteck mehrere Zeilen erlaubt. */
-    private static void textBlock(GuiGraphicsExtractor g, Font font, Element e, String text, int x, int y, int w, int h, int color, boolean centerVertically) {
+    private static void textBlock(GuiGraphicsExtractor g, Font font, Element e, String text, int x, int y, int w, int h, int color, boolean centerVertically, Skin skin) {
         if (text.isEmpty() || w <= 0) return;
         int scale = StyleResolver.scale(e);
         String align = StyleResolver.align(e);
-        boolean shadow = StyleResolver.shadow(e);
+        boolean shadow = StyleResolver.shadow(e, skin);
         int innerW = w / scale, innerH = h / scale;
         List<FormattedCharSequence> lines = font.split(Component.literal(text), Math.max(1, innerW));
         int maxLines = Math.max(1, (innerH + 1) / 10);
