@@ -29,7 +29,6 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         Messages msg = plugin.messages();
-        MyGuiServer core = plugin.core();
         String sub = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
         switch (sub) {
             case "open" -> open(sender, args);

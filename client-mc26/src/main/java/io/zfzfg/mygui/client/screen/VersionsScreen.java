@@ -27,7 +27,6 @@ public final class VersionsScreen extends Screen implements ClientSession.Listen
     private final Ui ui = new Ui();
     private final List<JsonObject> rows = new ArrayList<>();
     private int latest;
-    private int released;
     private int scroll;
     private Popup popup;
 
@@ -163,7 +162,6 @@ public final class VersionsScreen extends Screen implements ClientSession.Listen
                 if (!guiId.equals(env.str("gui"))) return;
                 rows.clear();
                 latest = env.integer("latest", 0);
-                released = env.integer("released", 0);
                 for (JsonElement item : env.arr("versions")) if (item.isJsonObject()) rows.add(item.getAsJsonObject());
             }
             case Protocol.EDITOR_SAVED -> init();

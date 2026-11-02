@@ -2,7 +2,6 @@ package io.zfzfg.mygui.server;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.model.Action;
@@ -24,14 +23,10 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
 

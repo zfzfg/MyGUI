@@ -603,15 +603,6 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         if (!ClientSession.isCreator()) ui.text(Tr.c("mygui.editor.no_creator"), 6, height - 12, Theme.WARNING);
     }
 
-    private void confirmDelete(String gid) {
-        popup = new ConfirmDialog(Tr.c("mygui.start.delete.title", gid), Tr.c("mygui.start.delete.body"),
-                Tr.c("mygui.start.delete.yes"), Tr.c("mygui.start.delete.no"), true, () -> {
-            JsonObject b = new JsonObject();
-            b.addProperty("gui", gid);
-            ClientSession.request(Protocol.EDITOR_DELETE, b);
-        }, () -> popup = null);
-    }
-
     // ── Werkzeugleiste ──────────────────────────────────────────────────────────
 
     private int tb(int x, Component label, Ui.Kind kind, boolean enabled, Component tip, Runnable action) {
