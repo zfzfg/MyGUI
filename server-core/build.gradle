@@ -1,0 +1,4 @@
+// Plattformunabhängige Server-Logik (Paper und Fabric-Server)
+dependencies {
+    api project(':common')
+}

@@ -1,0 +1,30 @@
+package io.zfzfg.mygui.common;
+
+/** Gemeinsame Grenzwerte. Client und Server prüfen gegen dieselben Zahlen. */
+public final class Limits {
+    public static final int MAX_ELEMENTS = 256;
+    public static final int MAX_TEXT_LENGTH = 256;
+    public static final int MAX_TITLE_LENGTH = 64;
+    public static final int MIN_GUI_SIZE = 16;
+    public static final int MAX_GUI_WIDTH = 512;
+    public static final int MAX_GUI_HEIGHT = 320;
+    public static final int MAX_GUIS = 512;
+
+    public static final int MIN_TEXTURE_SIZE = 16;
+    public static final int MAX_TEXTURE_SIZE = 256;
+    public static final int MAX_TEXTURE_BYTES = 256 * 1024;
+    public static final int MAX_GUI_JSON_BYTES = 512 * 1024;
+
+    /** Vanilla begrenzt Custom Payloads vom Client auf 32767 Bytes. */
+    public static final int MAX_SERVERBOUND_PACKET = 32_000;
+    public static final int MAX_CLIENTBOUND_PACKET = 1024 * 1024;
+    /** Schutz gegen Zip-Bomben beim Entpacken. */
+    public static final int MAX_INFLATED_BYTES = 1024 * 1024;
+    /** Rohdaten pro Chunk; Base64 macht daraus ~24 KiB. */
+    public static final int CHUNK_RAW_BYTES = 18 * 1024;
+    public static final int MAX_CHUNKS = 64;
+    public static final int MAX_OPEN_UPLOADS = 2;
+    public static final long UPLOAD_TIMEOUT_MS = 30_000;
+
+    private Limits() {}
+}

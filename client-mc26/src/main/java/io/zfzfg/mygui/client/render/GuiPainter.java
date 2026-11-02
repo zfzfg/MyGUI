@@ -1,0 +1,177 @@
+package io.zfzfg.mygui.client.render;
+
+import com.google.gson.JsonObject;
+import io.zfzfg.mygui.client.core.StyleResolver;
+import io.zfzfg.mygui.client.ui.Tr;
+import io.zfzfg.mygui.common.Colors;
+import io.zfzfg.mygui.common.model.Element;
+import io.zfzfg.mygui.common.model.ElementType;
+import io.zfzfg.mygui.common.model.GuiDefinition;
+import io.zfzfg.mygui.common.model.Rect;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.FormattedCharSequence;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Zeichnet eine GUI-Definition. Editor und Spieler-Ansicht nutzen denselben Code,
+ * damit die Vorschau im Editor exakt dem entspricht, was Spieler sehen.
+ * Koordinaten in GUI-Pixeln; der Aufrufer verschiebt/skaliert über {@code g.pose()}.
+ */
+public final class GuiPainter {
+    /** Laufzeitzustand der Spieler-Ansicht (Hover, Schalter, Eingaben). */
+    public static final class State {
+        public String hovered;
+        public String pressed;
+        public String focusedInput;
+        public final Map<String, Boolean> toggles = new HashMap<>();
+        public final Map<String, Double> sliders = new HashMap<>();
+        public final Map<String, String> inputs = new HashMap<>();
+    }
+
+    private GuiPainter() {}
+
+    public static void paint(GuiGraphicsExtractor g, GuiDefinition gui, JsonObject overrides, State state) {
+        Font font = Minecraft.getInstance().font;
+        int w = gui.size.w, h = gui.size.h;
+        GuiDefinition.Background bg = gui.background;
+        if (bg != null) {
+            if (bg.color != null) g.fill(0, 0, w, h, Colors.parse(bg.color, 0));
+            Identifier tex = bg.texture == null ? null : TextureLoader.get(bg.texture);
+            if (tex != null) g.blit(tex, 0, 0, w, h, 0, 1, 0, 1);
+            if (bg.border != null && (Colors.parse(bg.border, 0) >>> 24) != 0) g.outline(0, 0, w, h, Colors.parse(bg.border, 0));
+        }
+        if (gui.elements == null) return;
+        for (Element e : gui.elements) {
+            if (e == null || e.type == null || e.rect == null) continue;
+            JsonObject ov = overrides != null && overrides.has(e.id) && overrides.get(e.id).isJsonObject() ? overrides.getAsJsonObject(e.id) : null;
+            paintElement(g, font, e, ov, state);
+        }
+    }
+
+    public static void paintElement(GuiGraphicsExtractor g, Font font, Element e, JsonObject ov, State state) {
+        Rect r = e.rect;
+        boolean hovered = state != null && e.id != null && e.id.equals(state.hovered);
+        boolean pressed = hovered && e.id.equals(state.pressed);
+        int color = hovered ? StyleResolver.hoverColor(e, ov) : StyleResolver.color(e, ov);
+        int border = StyleResolver.border(e, ov);
+        int textColor = hovered ? StyleResolver.hoverTextColor(e, ov) : StyleResolver.textColor(e, ov);
+        String text = e.text == null ? "" : e.text;
+
+        switch (e.type) {
+            case PANEL -> box(g, r, color, border);
+            case BUTTON -> {
+                box(g, r, color, border);
+                int textLeft = r.x + 4;
+                Identifier icon = icon(e);
+                if (icon != null) {
+                    int s = Math.max(4, Math.min(r.h - 4, 16));
+                    g.blit(icon, r.x + 3, r.y + (r.h - s) / 2, r.x + 3 + s, r.y + (r.h - s) / 2 + s, 0, 1, 0, 1);
+                    textLeft = r.x + 5 + s;
+                }
+                textBlock(g, font, e, text, textLeft, r.y + (pressed ? 1 : 0), r.right() - 4 - textLeft, r.h, textColor, true);
+            }
+            case LABEL -> {
+                if ((color >>> 24) != 0) g.fill(r.x, r.y, r.right(), r.bottom(), color);
+                textBlock(g, font, e, text, r.x, r.y, r.w, r.h, textColor, false);
+            }
+            case IMAGE -> {
+                Identifier tex = icon(e);
+                if (tex != null) g.blit(tex, r.x, r.y, r.right(), r.bottom(), 0, 1, 0, 1);
+                else placeholder(g, r);
+                if ((border >>> 24) != 0) g.outline(r.x, r.y, r.w, r.h, border);
+            }
+            case TOGGLE -> {
+                boolean on = state != null && state.toggles.containsKey(e.id) ? state.toggles.get(e.id) : Boolean.TRUE.equals(e.checked);
+                int s = Math.min(r.h, 10);
+                int by = r.y + (r.h - s) / 2;
+                g.fill(r.x, by, r.x + s, by + s, color);
+                g.outline(r.x, by, s, s, hovered ? textColor : border);
+                if (on) g.fill(r.x + 2, by + 2, r.x + s - 2, by + s - 2, 0xFF7BE0A3);
+                textBlock(g, font, e, text, r.x + s + 4, r.y, r.w - s - 4, r.h, textColor, false);
+            }
+            case SLIDER -> {
+                double min = e.min == null ? 0 : e.min, max = e.max == null ? 100 : e.max;
+                double v = state != null && state.sliders.containsKey(e.id) ? state.sliders.get(e.id) : (e.value == null ? min : e.value);
+                double t = max > min ? (v - min) / (max - min) : 0;
+                int ty = r.y + r.h / 2;
+                g.fill(r.x, ty - 1, r.right(), ty + 1, border == 0 ? 0xFF334254 : border);
+                int kx = r.x + (int) Math.round(t * (r.w - 4));
+                g.fill(kx, r.y, kx + 4, r.bottom(), hovered ? StyleResolver.hoverColor(e, ov) : (color >>> 24 == 0 ? 0xFFEDF4FF : Colors.shade(color, 0.35f)));
+            }
+            case TEXT_INPUT -> {
+                box(g, r, color, (state != null && e.id.equals(state.focusedInput)) ? 0xFFFFFFFF : border);
+                String value = state != null ? state.inputs.getOrDefault(e.id, "") : "";
+                boolean empty = value.isEmpty();
+                String shown = empty ? (e.placeholder == null ? "" : e.placeholder) : value;
+                int c = empty ? 0xFF6B7C90 : textColor;
+                String clipped = shown;
+                while (font.width(clipped) > r.w - 6 && !clipped.isEmpty()) clipped = empty ? clipped.substring(0, clipped.length() - 1) : clipped.substring(1);
+                g.text(font, clipped, r.x + 3, r.y + (r.h - 8) / 2, c, false);
+                if (state != null && e.id.equals(state.focusedInput) && (System.currentTimeMillis() / 500) % 2 == 0) {
+                    int cx = r.x + 3 + (empty ? 0 : font.width(clipped));
+                    g.fill(cx, r.y + 3, cx + 1, r.bottom() - 3, 0xFFFFFFFF);
+                }
+            }
+        }
+    }
+
+    private static Identifier icon(Element e) {
+        return e.style == null || e.style.icon == null ? null : TextureLoader.get(e.style.icon);
+    }
+
+    private static void box(GuiGraphicsExtractor g, Rect r, int color, int border) {
+        if ((color >>> 24) != 0) g.fill(r.x, r.y, r.right(), r.bottom(), color);
+        if ((border >>> 24) != 0) g.outline(r.x, r.y, r.w, r.h, border);
+    }
+
+    private static void placeholder(GuiGraphicsExtractor g, Rect r) {
+        g.fill(r.x, r.y, r.right(), r.bottom(), 0x40FFFFFF);
+        g.outline(r.x, r.y, r.w, r.h, 0x80FFFFFF);
+        Font font = Minecraft.getInstance().font;
+        if (r.w >= 8 && r.h >= 9) g.centeredText(font, "?", r.x + r.w / 2, r.y + (r.h - 8) / 2, 0xC0FFFFFF);
+    }
+
+    /** Text mit Ausrichtung und Größe; bricht um, wenn das Rechteck mehrere Zeilen erlaubt. */
+    private static void textBlock(GuiGraphicsExtractor g, Font font, Element e, String text, int x, int y, int w, int h, int color, boolean centerVertically) {
+        if (text.isEmpty() || w <= 0) return;
+        int scale = StyleResolver.scale(e);
+        String align = StyleResolver.align(e);
+        boolean shadow = StyleResolver.shadow(e);
+        int innerW = w / scale, innerH = h / scale;
+        List<FormattedCharSequence> lines = font.split(Component.literal(text), Math.max(1, innerW));
+        int maxLines = Math.max(1, (innerH + 1) / 10);
+        if (lines.size() > maxLines) lines = lines.subList(0, maxLines);
+        int blockH = lines.size() * 10 - 2;
+        int top = centerVertically || lines.size() == 1 ? (innerH - blockH) / 2 : 0;
+        // Scissor vor der eigenen Verschiebung setzen – er wird mit der aktuellen Pose umgerechnet
+        g.enableScissor(x, y, x + w, y + h);
+        var pose = g.pose();
+        pose.pushMatrix();
+        pose.translate(x, y);
+        if (scale != 1) pose.scale(scale, scale);
+        for (int i = 0; i < lines.size(); i++) {
+            FormattedCharSequence line = lines.get(i);
+            int lw = font.width(line);
+            int lx = switch (align) {
+                case "center" -> (innerW - lw) / 2;
+                case "right" -> innerW - lw;
+                default -> 0;
+            };
+            g.text(font, line, lx, top + i * 10, color, shadow);
+        }
+        pose.popMatrix();
+        g.disableScissor();
+    }
+
+    /** Für Editor-Hinweise: Name eines Elementtyps. */
+    public static Component typeName(ElementType t) {
+        return Tr.c("mygui.element." + t.id());
+    }
+}

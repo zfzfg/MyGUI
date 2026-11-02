@@ -1,0 +1,24 @@
+name: MyGUI
+version: '${version}'
+main: io.zfzfg.mygui.paper.MyGuiPlugin
+api-version: '26.1'
+author: zfzfg
+description: Gestaltbare GUIs für Spieler mit dem MyGUI-Fabric-Mod
+commands:
+  mygui:
+    aliases: [gui]
+    description: MyGUI öffnen, bearbeiten und verwalten
+    usage: /mygui <open|edit|list|close|reset|reload>
+permissions:
+  mygui.creator:
+    description: GUIs im Editor erstellen und bearbeiten
+    default: op
+  mygui.admin:
+    description: GUIs für andere öffnen, Spielerwerte zurücksetzen, neu laden
+    default: op
+  mygui.use.*:
+    description: Alle GUIs öffnen (einzeln mit mygui.use.<gui>)
+    default: true
+  mygui.customize:
+    description: Freigegebene Eigenschaften (z. B. Farben) selbst anpassen
+    default: true

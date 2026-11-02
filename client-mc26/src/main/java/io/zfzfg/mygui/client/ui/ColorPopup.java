@@ -1,0 +1,95 @@
+package io.zfzfg.mygui.client.ui;
+
+import io.zfzfg.mygui.client.core.Theme;
+import io.zfzfg.mygui.common.Colors;
+
+import java.util.List;
+import java.util.function.BiConsumer;
+
+/**
+ * Farbwahl als Popup: Minecraft-Farbpalette in drei Helligkeiten, Transparent und „Standard“.
+ * Wird im Editor und bei der Spieleranpassung genutzt.
+ */
+public final class ColorPopup implements Popup {
+    /** Die 16 Farbstoff-Farben – vertraut für Minecraft-Spieler. */
+    private static final int[] BASE = {
+            0xF9FFFE, 0x9D9D97, 0x474F52, 0x1D1D21, 0xB02E26, 0xF9801D, 0xFED83D, 0x80C71F,
+            0x5E7C16, 0x169C9C, 0x3AB3DA, 0x3C44AA, 0x8932B8, 0xC74EBD, 0xF38BAA, 0x835432};
+    private static final int CELL = 10;
+    private static final int COLS = 8;
+
+    private final int x, y, w, h;
+    private final List<String> paths;
+    private String path;
+    private int current;
+    private final BiConsumer<String, Integer> onPick;
+    private final Runnable onClose;
+    private final boolean allowTransparent;
+
+    public ColorPopup(int ax, int ay, int screenW, int screenH, List<String> paths, String path, int current,
+                      BiConsumer<String, Integer> onPick, Runnable onClose) {
+        this(ax, ay, screenW, screenH, paths, path, current, onPick, onClose, false);
+    }
+
+    public ColorPopup(int ax, int ay, int screenW, int screenH, List<String> paths, String path, int current,
+                      BiConsumer<String, Integer> onPick, Runnable onClose, boolean allowTransparent) {
+        this.paths = paths;
+        this.path = path;
+        this.current = current;
+        this.onPick = onPick;
+        this.onClose = onClose;
+        this.allowTransparent = allowTransparent;
+        this.w = COLS * (CELL + 2) + 10;
+        int tabs = paths.size() > 1 ? paths.size() * 12 : 0;
+        this.h = 16 + tabs + 6 * (CELL + 2) + 22;
+        this.x = Math.max(2, Math.min(screenW - w - 2, ax));
+        this.y = Math.max(2, Math.min(screenH - h - 2, ay));
+    }
+
+    @Override
+    public void render(Ui ui) {
+        var g = ui.g;
+        g.fill(x, y, x + w, y + h, 0xF8111B26);
+        g.outline(x, y, w, h, Theme.LINE_STRONG);
+        ui.region(x, y, w, h, e -> {}); // Klicks im Popup nicht durchreichen
+        int cy = y + 5;
+        if (paths.size() > 1) {
+            for (String p : paths) {
+                boolean sel = p.equals(path);
+                ui.button(x + 4, cy, w - 8, 11, Tr.c("mygui.prop." + p.substring(p.indexOf('.') + 1)), sel ? Ui.Kind.SELECTED : Ui.Kind.GHOST, true, null, () -> path = p);
+                cy += 12;
+            }
+            cy += 2;
+        } else {
+            ui.text(Tr.c("mygui.prop." + path.substring(path.indexOf('.') + 1)), x + 5, cy, Theme.TEXT_MUTED);
+            cy += 11;
+        }
+        // drei Helligkeitsstufen pro Grundfarbe
+        float[] shades = {0f, 0.45f, -0.45f};
+        for (int row = 0; row < 6; row++) {
+            for (int col = 0; col < COLS; col++) {
+                int base = BASE[(row % 2) * COLS + col];
+                int argb = Colors.shade(0xFF000000 | base, shades[row / 2]);
+                int cx = x + 5 + col * (CELL + 2), yy = cy + row * (CELL + 2);
+                boolean hov = ui.hover(cx, yy, CELL, CELL);
+                g.fill(cx, yy, cx + CELL, yy + CELL, argb);
+                g.outline(cx - 1, yy - 1, CELL + 2, CELL + 2, argb == current ? Theme.FOCUS : hov ? Theme.ACCENT : 0x40000000);
+                if (hov) ui.tooltip(net.minecraft.network.chat.Component.literal(Colors.format(argb)));
+                ui.region(cx, yy, CELL, CELL, e -> pick(argb));
+            }
+        }
+        int by = cy + 6 * (CELL + 2) + 3;
+        int bw = (w - 12) / 2;
+        if (allowTransparent) ui.button(x + 4, by, bw, 13, Tr.c("mygui.color.transparent"), Ui.Kind.NORMAL, true, null, () -> pick(0x00000000));
+        else ui.swatch(x + 4, by + 1, 11, 11, current);
+        ui.button(x + 8 + bw, by, bw, 13, Tr.c("mygui.color.default"), Ui.Kind.NORMAL, true, Tr.c("mygui.color.default.tip"), () -> {
+            onPick.accept(path, null);
+            onClose.run();
+        });
+    }
+
+    private void pick(int argb) {
+        current = argb;
+        onPick.accept(path, argb);
+    }
+}

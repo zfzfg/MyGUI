@@ -1,0 +1,39 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+.kotlin/
+
+# Build-Ausgaben (werden von build_all.bat / gradlew build erzeugt)
+dist/
+JARS/
+*/bin/
+bin/
+out/
+
+# Fabric Loom: Testclient / -server (Welten, Logs, Optionen)
+run/
+*/run/
+.fabric/
+
+# IDEs
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.project
+.classpath
+.factorypath
+*.launch
+
+# Betriebssystem
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs und Abstürze
+*.log
+hs_err_pid*.log
+crash-reports/

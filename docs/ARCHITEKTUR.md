@@ -1,0 +1,285 @@
+# MyGUI – Architektur und Fahrplan
+
+Server-Admins gestalten GUIs direkt im Spiel und zeigen sie Spielern an. Das System besteht aus einem Fabric-Client-Mod und zwei Server-Varianten (Paper, später Fabric-Server), die dasselbe Protokoll und dieselbe Kernlogik nutzen.
+
+Die Editor-Oberfläche und alle Systemmeldungen sind zweisprachig (Deutsch/Englisch) über Minecraft-i18n. Die Inhalte der erstellten GUIs gibt der Admin in einer Sprache ein.
+
+---
+
+## 1. Gesamtarchitektur
+
+```
+┌──────────────────────── Client (Fabric-Mod, MC 26.1–26.3) ────────────────────────┐
+│  client-mc26                         client-common (Java 21, ohne MC)             │
+│  ├─ McBridge (Zeichnen, Texturen,    ├─ EditorState, Undo/Redo-Commands           │
+│  │  Pakete, Sprache)                 ├─ Snapping, Auswahl, Vorlagen               │
+│  ├─ GuiScreen (Renderer)             ├─ ImageConverter (Port des Texture Studio)  │
+│  ├─ EditorScreen (Creator)           └─ TextureCache-Logik                        │
+│  └─ Netzwerk (CustomPacketPayload)                                                │
+│                         common (Java 21, Gson)                                    │
+│                         Modell · Codec · Validator · Protokoll · Limits           │
+└───────────────────────────────────────┬───────────────────────────────────────────┘
+                                        │  Custom Payloads  mygui:main  (JSON-Umschlag)
+┌───────────────────────────────────────┴───────────────────────────────────────────┐
+│                         common (dasselbe Modul wie im Client)                     │
+│  server-core (Java 21): Storage · Permissions (abstrakt) · ActionWhitelist ·      │
+│                         Handshake · ChunkAssembler · RateLimit · MessageRouter    │
+│  ┌─ server-paper (Phase 1) ─────────┐     ┌─ server-fabric (Phase 2) ──────────┐  │
+│  │ Plugin-Messenger, Bukkit-Befehle,│     │ Fabric-Networking, Brigadier,      │  │
+│  │ Bukkit-Permissions / LuckPerms   │     │ fabric-permissions-api / LuckPerms │  │
+│  └──────────────────────────────────┘     └────────────────────────────────────┘  │
+└───────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Datenfluss
+
+1. **Join:** Der Client sendet `hello`. Der Server antwortet mit `welcome` (Protokoll, Serverart, Creator-Recht, Limits). Kommt nach 5 Sekunden kein `hello`, gilt der Spieler als „ohne Mod“ und erhält beim Öffnen einer GUI eine Chat-Meldung in seiner Sprache.
+2. **GUI öffnen:** Der Server sendet `gui.open` mit Definition und Spielerwerten. Der Client fragt fehlende Texturen per `texture.request` an. Der Server antwortet mit `texture.chunk`-Paketen. Der Client speichert sie nach SHA-256 im Cache.
+3. **Klick:** Der Client sendet `gui.click{gui, element}`. Der Server sucht die Aktion in seiner eigenen Kopie der Definition, prüft Whitelist und Rechte und führt sie aus.
+4. **Editor:** Nur wenn `welcome.creator = true`. Der Client lädt per `editor.list`/`editor.load`, speichert per `editor.save` (in Chunks). Der Server prüft jede Anfrage erneut gegen `mygui.creator`.
+
+### Protokoll
+
+Ein Kanal: `mygui:main`. Jedes Paket ist ein Umschlag:
+
+| Byte | Inhalt |
+|---|---|
+| 0 | Flags (Bit 0 = gzip) |
+| 1… | UTF-8-JSON (ggf. gzip-komprimiert) |
+
+```json
+{ "p": 1, "t": "gui.open", "id": "a1b2", "body": { … } }
+```
+
+`p` = Protokollversion, `t` = Nachrichtentyp, `id` = Anfrage-ID für Antworten.
+
+**Beispiel `gui.open`:**
+```json
+{
+  "p": 1, "t": "gui.open", "id": "s-17",
+  "body": {
+    "gui": { "schema": 1, "id": "shop", "title": "Shop", "size": {"w": 220, "h": 140}, "elements": [ … ] },
+    "player": { "btn_buy": { "style.color": "#FF3A7BD5" } }
+  }
+}
+```
+
+**Grenzen:** Pakete vom Client zum Server dürfen höchstens 32 KiB groß sein. Größere Daten (GUI-Speicherung, Textur-Upload) gehen in Chunks:
+
+```json
+{ "p": 1, "t": "editor.chunk", "id": "c-3",
+  "body": { "upload": "u9", "seq": 0, "total": 3, "data": "<base64, ≤ 24 KiB>" } }
+```
+
+Das letzte Paket `editor.commit{upload, kind, sha256}` schließt den Upload ab. Der Server setzt die Teile zusammen, prüft den Hash und verarbeitet erst danach.
+
+**Nachrichtentypen (v1):**
+
+| Richtung | Typ | Zweck |
+|---|---|---|
+| C→S | `hello` | Protokoll, Mod-Version, MC-Version, Sprache |
+| S→C | `welcome` | Protokoll, `serverType` (`paper`/`fabric`), `creator`, Limits |
+| S→C | `error` | Übersetzungsschlüssel + Argumente |
+| S→C | `gui.open` / `gui.close` | GUI anzeigen / schließen |
+| C→S | `gui.click` | Element angeklickt |
+| C→S | `gui.custom` | Spieleranpassung setzen |
+| C→S | `texture.request` | fehlende Hashes |
+| S→C | `texture.chunk` | Texturdaten |
+| C→S | `editor.list` / `editor.load` / `editor.delete` | Editor-Verwaltung |
+| S→C | `editor.list.result` / `editor.load.result` / `editor.saved` | Antworten |
+| C→S | `editor.chunk` / `editor.commit` | Upload von GUI-JSON oder PNG |
+
+### Texturverteilung ohne Resource Pack
+
+Texturen werden über das Protokoll übertragen und im Client unter `.minecraft/mygui-cache/<sha256>.png` gespeichert.
+
+**Begründung:**
+- Admins sollen Bilder im Spiel ändern und sofort sehen können, ohne ein Pack neu zu bauen, hochzuladen und alle Spieler neu laden zu lassen.
+- Der Cache nach Hash überträgt jede Textur pro Spieler nur einmal, auch über mehrere Server hinweg.
+- Das Server-Resource-Pack bleibt frei für andere Zwecke.
+
+**Nachteile:**
+- Beim ersten Öffnen kann eine GUI kurz Platzhalter zeigen, bis die Texturen da sind.
+- Der Cache wächst und braucht eine Aufräumregel (Standard: Dateien, die 30 Tage nicht genutzt wurden, werden gelöscht; Obergrenze 64 MB).
+- Texturen sind nur in MyGUI-Oberflächen nutzbar, nicht für Vanilla-Items oder Blöcke.
+- Die Server-Bandbreite beim Join liegt nicht mehr bei einem CDN.
+
+---
+
+## 2. Modulstruktur und Build
+
+```
+MyGUI/
+├─ settings.gradle, build.gradle, gradle.properties
+├─ common/          Java 21 · Gson (compileOnly, kommt von MC/Paper)
+├─ server-core/     Java 21 · hängt an common
+├─ server-paper/    Java 25 · paper-api (compileOnly) · bündelt common + server-core
+├─ server-fabric/   Phase 2
+├─ client-common/   Java 21 · hängt an common
+├─ client-mc26/     Java 25 · Fabric Loom · bündelt common + client-common
+└─ docs/
+```
+
+- **Gradle 9.8.2, Groovy-DSL**, wie bei den bestehenden Mods.
+- **Kein Shadow/Relocation nötig:** Eigener Code liegt unter `io.zfzfg.mygui.*`. Gson stellen Minecraft und Paper bereits bereit. Die Ausgabe von `common`/`server-core`/`client-common` wird direkt in die Jars kopiert.
+- **Minecraft 26.x ist nicht obfuskiert.** Deshalb braucht es keine Mappings und Loom arbeitet mit Mojang-Namen.
+- **`checkLang`:** Ein Gradle-Task vergleicht die Schlüssel von `en_us.json` und `de_de.json` (Client) und `messages_en.properties`/`messages_de.properties` (Paper). Unterschiede lassen den Build fehlschlagen.
+- Fertige Jars werden nach dem Build in den Projektordner kopiert.
+
+---
+
+## 3. Datenmodell
+
+### GUI-Definition (Schema 1)
+
+```json
+{
+  "schema": 1,
+  "id": "shop",
+  "title": "Shop",
+  "size": { "w": 220, "h": 140 },
+  "background": { "color": "#E01A222D", "texture": null },
+  "elements": [
+    {
+      "id": "title",
+      "type": "label",
+      "rect": { "x": 10, "y": 8, "w": 200, "h": 12 },
+      "text": "Willkommen im Shop",
+      "style": { "textColor": "#FFEDF4FF", "align": "center", "scale": 1, "shadow": true }
+    },
+    {
+      "id": "btn_buy",
+      "type": "button",
+      "rect": { "x": 10, "y": 100, "w": 95, "h": 20 },
+      "text": "Kaufen",
+      "style": { "color": "#FF28523D", "hoverColor": "#FF35704F", "textColor": "#FFFFFFFF", "border": "#FF437858", "icon": "9f86d081…" },
+      "action": { "type": "run_console", "ref": "shop_buy" },
+      "playerEditable": ["style.color"]
+    }
+  ]
+}
+```
+
+- **Elementtypen:** `panel`, `label`, `button`, `image`, `toggle`, `slider`, `text_input`.
+- **Farben** werden als `#AARRGGBB` gespeichert.
+- **Koordinaten** sind GUI-Pixel relativ zur linken oberen Ecke der GUI. Die GUI wird auf dem Bildschirm zentriert.
+- **Aktionen:** `open_gui` (ref = GUI-ID), `close`, `run_player`/`run_console` (ref = Eintrag in `actions.yml`).
+- **Versionierung:** `schema` wird beim Laden geprüft. Ältere Schemata laufen durch `SchemaMigrator`, neuere werden abgelehnt.
+
+### Befehls-Whitelist (`plugins/MyGUI/actions.yml`)
+
+```yaml
+shop_buy:
+  command: "eco take %player% 100"
+  as: console          # console | player
+  permission: mygui.action.shop_buy   # optional
+```
+
+Der Client kennt nur den Namen `shop_buy`. Was ausgeführt wird, steht ausschließlich auf dem Server.
+
+### Spieleranpassungen (`plugins/MyGUI/players/<uuid>.json`)
+
+```json
+{ "shop": { "btn_buy": { "style.color": "#FF3A7BD5" } } }
+```
+
+Die Werte werden **serverseitig** gespeichert, damit Admins sie einsehen und zurücksetzen können und sie auf jedem Gerät gelten. Gespeichert wird nur, was das Element in `playerEditable` freigibt.
+
+---
+
+## 4. Sicherheitskonzept
+
+| Schutz | Umsetzung |
+|---|---|
+| Rechte | Jede Editor-Anfrage prüft `mygui.creator` erneut auf dem Server. Öffnen braucht `mygui.use.<gui>` (Standard: erlaubt), jede Aktion optional ihre eigene Permission. Das `creator`-Flag im Client steuert nur, was angezeigt wird. |
+| Befehle | Der Client sendet nur `gui` + `element`. Der Server nimmt die Aktion aus **seiner** Kopie der Definition und den Befehl aus `actions.yml`. `%player%` wird durch den geprüften Namen ersetzt. Andere Platzhalter gibt es nicht. |
+| Offene GUI | Ein Klick zählt nur, wenn der Server diese GUI dem Spieler gerade geöffnet hat. |
+| Validierung | `GuiValidator` prüft beim Speichern: IDs `[a-z0-9_-]{1,32}`, ≤ 256 Elemente, Texte ≤ 256 Zeichen, Rechtecke innerhalb der GUI, Größe ≤ 512 × 320, bekannte Typen, Farben im Format, Aktionsziel existiert. |
+| Pakete | Größe ≤ 32 KiB vom Client, entpackt ≤ 1 MiB (gegen Zip-Bomben), JSON-Tiefe begrenzt, unbekannte Typen werden ignoriert. |
+| Chunks | Höchstens 2 offene Uploads pro Spieler, ≤ 64 Teile, Timeout 30 s, SHA-256 am Ende. |
+| PNG | Der Server decodiert, prüft 16–256 px, quadratisch, Zweierpotenz, ≤ 256 KiB, und kodiert neu. Die Original-Bytes werden nie gespeichert. |
+| Pfade | Dateinamen werden nur aus validierten IDs bzw. Hex-Hashes gebildet. |
+| Missbrauch | Rate-Limit pro Spieler (Token-Bucket: 20 Pakete/s, Burst 40). Wer es überschreitet, dessen Pakete werden verworfen und protokolliert. |
+
+---
+
+## 5. Begründung: gemeinsamer Kern statt Architectury/Multiloader
+
+| Option | Bewertung |
+|---|---|
+| **Architectury** | Abstrahiert Fabric/NeoForge auf der Mod-Seite. Hier gibt es nur einen Mod-Loader (Fabric). Paper deckt Architectury gar nicht ab. Das brächte eine zusätzliche Laufzeit-Abhängigkeit ohne Nutzen. |
+| **Multiloader-Template** | Gut für Fabric+NeoForge aus einem Quellbaum. Paper ist auch hier nicht vorgesehen, und die Struktur passt nicht zu einem Plugin. |
+| **Gemeinsamer Kern (gewählt)** | Plattformunabhängiges Java ohne MC-Abhängigkeit. Testbar mit JUnit. Paper und Fabric-Server sind dünne Adapter. Client und Server teilen sich Modell und Protokoll, damit kann es keine Abweichung im Format geben. Der Kern wird für Java 21 gebaut und funktioniert damit auch für 1.21.11 (Phase 3). |
+
+---
+
+## 6. Risiken
+
+| Risiko | Gegenmaßnahme |
+|---|---|
+| API-Änderungen zwischen 26.1 und 26.3 (Render-Pipeline, `GuiGraphics`, Payload-Registrierung, Texturen) | Alles Versionsabhängige liegt hinter `McBridge`/Netzwerk-Klassen in `client-mc26`. Gebaut wird gegen 26.3. Für 26.1/26.2 wird bei Abweichungen ein eigenes Quellset ergänzt. |
+| Paper und Fabric-Server unterscheiden sich (Befehle als Konsole, Permissions, Payload-API) | `PlatformBridge`-Interface in `server-core`. Plattformspezifisches bleibt im Adapter. |
+| Rendering: MC-Schrift hat nur eine Größe, die GUI-Skalierung ist ganzzahlig | Textgrößen nur 1×/2×. Koordinaten in GUI-Pixeln. Vorschau in mehreren Skalierungen im Editor. |
+| Performance | GUI-Definitionen werden einmal geparst, Texturen einmal hochgeladen. Kein Neuaufbau pro Frame. |
+| Dateigrößen | Texturen ≤ 256 px und ≤ 256 KiB, gzip ab 8 KiB, Cache nach Hash, Aufräumregel. |
+| Spieler ohne Mod | Klare Chat-Meldung. Eine Inventar-basierte Fallback-Ansicht ist als spätere Option offen. |
+
+---
+
+## 7. Fahrplan
+
+**Phase 1 – Core + Paper + Client 26.1–26.3**
+
+| Meilenstein | Inhalt |
+|---|---|
+| M0 | Dieses Dokument |
+| M1 | Gradle-Gerüst, alle Module bauen, lang-Dateien, `checkLang` |
+| M2 | `common`: Modell, Codec, Validator, Protokoll, JUnit-Tests |
+| M3 | `server-core` + `server-paper`: Handshake, Storage, `/mygui`-Befehle, Whitelist, Permissions |
+| M4 | `client-mc26`: Netzwerk, Handshake, GUI-Renderer, Textur-Cache |
+| M5 | Editor: Arbeitsfläche, Palette, Ebenen, Eigenschaften, Undo/Redo, Speichern |
+| M6 | Bild-Konverter (Java-Port), Chunk-Upload, Server-Prüfung |
+| M7 | Spieleranpassungen, UX-Feinschliff, Barrierefreiheits- und Worst-Case-Prüfung |
+
+**Phase 2:** `server-fabric` mit derselben `server-core`-Logik.
+
+**Phase 3:** `client-mc1211` (Java 21) mit eigenem Adapter. `common`/`client-common` werden unverändert wiederverwendet.
+
+---
+
+## 8. UX- und Design-Grundsätze
+
+- **Layout:**
+  - Oben eine Werkzeugleiste.
+  - Links die Palette und darunter die Ebenen.
+  - In der Mitte die Arbeitsfläche mit Raster.
+  - Rechts die Eigenschaften in Gruppen: Layout · Aussehen · Text · Aktion · Spieler.
+- **Direkt bearbeiten:**
+  - Elemente aus der Palette ziehen.
+  - Verschieben per Maus und Größe über Ziehpunkte ändern.
+  - Einrasten am Raster (Umschalt hält das Einrasten an).
+- **Shortcuts:** Strg+Z/Y, Entf, Strg+D, Strg+C/V, Pfeiltasten (Umschalt = 10 px), Strg+S, Esc (Auswahl aufheben).
+- **Leerer Zustand:** Drei Vorlagen (Menü, Shop, Info) und „Leere GUI“.
+- **Vorschau:** „Als Spieler ansehen“ zeigt die GUI genau so, wie der Spieler sie sieht.
+- **Fehler:** Fehler werden direkt am Element markiert und im Eigenschaften-Bereich erklärt.
+- **Bewegung:**
+  - Keine Animation bei Tastatur-Aktionen und Auswahl.
+  - Hover ohne Verzögerung, kurze Rückmeldung beim Klicken.
+  - Toasts gleiten 150 ms mit ease-out ein.
+  - Option „Bewegung reduzieren“.
+- **Texte:**
+  - Deutsch in Du-Form.
+  - Buttons beginnen mit einem Verb.
+  - Fehlermeldungen nennen, was passiert ist und was zu tun ist.
+  - Bestätigungen nennen die Aktion („Element löschen“ / „Behalten“).
+- **i18n-Schlüssel:** `mygui.<bereich>.<element>[.<zustand>]`.
+
+---
+
+## 9. Offene Fragen
+
+1. **Mod-ID und Package:** Festgelegt sind `mygui` und `io.zfzfg.mygui`, passend zu den bestehenden Mods. Bitte bestätigen.
+2. **LuckPerms:** Vorerst nur Bukkit-Permissions. LuckPerms funktioniert darüber automatisch. Eine direkte API-Anbindung ist nicht nötig.
+3. **Öffnen der GUI:** Vorerst über `/mygui open <gui> [spieler]`. NPC-, Item- oder Block-Auslöser kommen später.
+4. **Fallback ohne Mod:** Nur eine Chat-Meldung, oder später eine Inventar-Ansicht?
+5. **Unterstützte 26.x-Unterversionen:** Gebaut wird gegen 26.3. Ob 26.1/26.2 eigene Builds brauchen, zeigt erst ein Test.

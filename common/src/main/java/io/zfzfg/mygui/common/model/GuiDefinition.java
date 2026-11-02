@@ -1,0 +1,41 @@
+package io.zfzfg.mygui.common.model;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/** Eine vollständige GUI. Reihenfolge in {@link #elements}: erstes Element liegt ganz hinten. */
+public class GuiDefinition {
+    public static final int SCHEMA = 1;
+
+    public int schema = SCHEMA;
+    public String id;
+    public String title = "";
+    public Size size = new Size(176, 120);
+    public Background background = new Background();
+    public List<Element> elements = new ArrayList<>();
+
+    public Optional<Element> find(String elementId) {
+        if (elementId == null || elements == null) return Optional.empty();
+        for (Element e : elements) if (elementId.equals(e.id)) return Optional.of(e);
+        return Optional.empty();
+    }
+
+    public static class Size {
+        public int w, h;
+
+        public Size() {}
+
+        public Size(int w, int h) {
+            this.w = w;
+            this.h = h;
+        }
+    }
+
+    public static class Background {
+        public String color = "#F01A222D";
+        public String border = "#FF334254";
+        /** optional: SHA-256 einer Textur, gestreckt auf die GUI-Größe */
+        public String texture;
+    }
+}

@@ -1,0 +1,19 @@
+# MyGUI – Befehls-Whitelist
+#
+# GUIs können NUR Befehle aus dieser Datei auslösen. Im Editor wählt der Creator
+# den Namen eines Eintrags; der Befehl selbst bleibt auf dem Server.
+#
+#   name:                    # a-z, 0-9, _ und -, höchstens 32 Zeichen
+#     command: "..."         # ohne Slash; einziger Platzhalter: %player%
+#     as: console            # console oder player
+#     permission: ...        # optional: zusätzlich nötige Permission
+#
+# Nach Änderungen: /mygui reload
+
+spawn:
+  command: "spawn"
+  as: player
+
+hello:
+  command: "tellraw %player% {\"text\":\"Hallo von MyGUI!\",\"color\":\"green\"}"
+  as: console

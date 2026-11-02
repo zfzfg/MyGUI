@@ -1,0 +1,110 @@
+package io.zfzfg.mygui.client.render;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.mojang.blaze3d.platform.NativeImage;
+import io.zfzfg.mygui.client.MyGuiClient;
+import io.zfzfg.mygui.client.core.TextureCache;
+import io.zfzfg.mygui.client.net.ClientSession;
+import io.zfzfg.mygui.common.Ids;
+import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.protocol.ChunkAssembler;
+import io.zfzfg.mygui.common.protocol.Envelope;
+import io.zfzfg.mygui.common.protocol.Protocol;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.Identifier;
+
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * Texturen nach Hash: erst aus dem Speicher, dann aus dem Datei-Cache, sonst beim Server anfragen.
+ * Anfragen werden gesammelt und einmal pro Tick verschickt.
+ */
+public final class TextureLoader {
+    private static final Map<String, Identifier> LOADED = new HashMap<>();
+    private static final Set<String> REQUESTED = new LinkedHashSet<>();
+    private static final Set<String> PENDING = new LinkedHashSet<>();
+    private static final ChunkAssembler ASSEMBLER = new ChunkAssembler(64, Limits.MAX_TEXTURE_BYTES);
+    private static TextureCache cache;
+
+    private TextureLoader() {}
+
+    public static void init() {
+        cache = new TextureCache(Minecraft.getInstance().gameDirectory.toPath().resolve("mygui-cache"));
+        cache.cleanup();
+    }
+
+    /** @return Textur-ID oder {@code null}, solange sie noch lädt */
+    public static Identifier get(String hash) {
+        if (!Ids.isHash(hash)) return null;
+        Identifier id = LOADED.get(hash);
+        if (id != null) return id;
+        if (REQUESTED.contains(hash) || PENDING.contains(hash)) return null; // nicht jeden Frame die Platte fragen
+        Optional<byte[]> local = cache.read(hash);
+        if (local.isPresent() && register(hash, local.get())) return LOADED.get(hash);
+        PENDING.add(hash);
+        return null;
+    }
+
+    /** Einmal pro Client-Tick: gesammelte Anfragen verschicken. */
+    public static void tick() {
+        if (PENDING.isEmpty() || !ClientSession.isConnected()) return;
+        JsonArray arr = new JsonArray();
+        var it = PENDING.iterator();
+        while (it.hasNext() && arr.size() < 32) {
+            String h = it.next();
+            arr.add(h);
+            REQUESTED.add(h);
+            it.remove();
+        }
+        JsonObject body = new JsonObject();
+        body.add("hashes", arr);
+        ClientSession.send(Envelope.of(Protocol.TEXTURE_REQUEST, body));
+    }
+
+    public static void accept(Envelope env) {
+        String hash = env.str("upload");
+        if (!Ids.isHash(hash) || !REQUESTED.contains(hash)) return;
+        try {
+            ASSEMBLER.accept(hash, env.integer("seq", -1), env.integer("total", -1), env.str("data"));
+        } catch (ChunkAssembler.ChunkException e) {
+            REQUESTED.remove(hash);
+            return;
+        }
+        byte[] data = ASSEMBLER.complete(hash);
+        if (data == null) return;
+        REQUESTED.remove(hash);
+        if (cache.write(hash, data)) register(hash, data);
+        else MyGuiClient.LOG.warn("Textur {} passt nicht zu ihrem Hash – verworfen", hash);
+    }
+
+    /** Für den Editor: eine gerade hochgeladene Textur sofort anzeigen. */
+    public static void putLocal(String hash, byte[] png) {
+        if (cache.write(hash, png)) register(hash, png);
+    }
+
+    /** Nach dem Verlassen des Servers: offene Anfragen vergessen, geladene Texturen behalten. */
+    public static void reset() {
+        REQUESTED.clear();
+        PENDING.clear();
+    }
+
+    private static boolean register(String hash, byte[] png) {
+        try {
+            NativeImage img = NativeImage.read(png);
+            Identifier id = Identifier.fromNamespaceAndPath(Protocol.NAMESPACE, "tex/" + hash);
+            Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(() -> "mygui " + hash, img));
+            LOADED.put(hash, id);
+            return true;
+        } catch (IOException | RuntimeException e) {
+            MyGuiClient.LOG.warn("Textur {} konnte nicht geladen werden: {}", hash, e.getMessage());
+            return false;
+        }
+    }
+}

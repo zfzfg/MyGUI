@@ -1,0 +1,41 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+base {
+    archivesName = 'MyGUI-Fabric-mc26'
+}
+
+dependencies {
+    // Minecraft 26.x ships unobfuscated: no mappings, no remapping
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+    implementation project(':client-common')
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+}
+
+processResources {
+    def version = project.version
+    inputs.property 'version', version
+    filesMatching('fabric.mod.json') { expand 'version': version }
+}
+
+// common + client-common direkt in die Mod-Jar packen (eigenes Package, Gson liefert Minecraft)
+jar {
+    dependsOn ':common:jar', ':client-common:jar'
+    from(project(':common').sourceSets.main.output)
+    from(project(':client-common').sourceSets.main.output)
+}
+
+tasks.register('copyJarToProjectDir', Copy) {
+    from tasks.named('jar')
+    into rootProject.layout.projectDirectory.dir('dist')
+}
+tasks.named('build') { finalizedBy 'copyJarToProjectDir' }

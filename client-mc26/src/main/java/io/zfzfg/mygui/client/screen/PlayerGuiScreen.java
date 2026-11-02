@@ -1,0 +1,261 @@
+package io.zfzfg.mygui.client.screen;
+
+import com.google.gson.JsonObject;
+import com.mojang.blaze3d.platform.InputConstants;
+import io.zfzfg.mygui.client.core.StyleResolver;
+import io.zfzfg.mygui.client.core.Theme;
+import io.zfzfg.mygui.client.net.ClientSession;
+import io.zfzfg.mygui.client.render.GuiPainter;
+import io.zfzfg.mygui.client.ui.ColorPopup;
+import io.zfzfg.mygui.client.ui.Toasts;
+import io.zfzfg.mygui.client.ui.Tr;
+import io.zfzfg.mygui.client.ui.Ui;
+import io.zfzfg.mygui.common.Colors;
+import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.model.Element;
+import io.zfzfg.mygui.common.model.ElementType;
+import io.zfzfg.mygui.common.model.GuiDefinition;
+import io.zfzfg.mygui.common.protocol.Envelope;
+import io.zfzfg.mygui.common.protocol.Protocol;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
+
+/**
+ * Die GUI, wie der Server sie dem Spieler schickt. Klicks gehen nur als „Element X angeklickt“ an den Server.
+ * Rechtsklick auf ein freigegebenes Element öffnet die eigene Farbanpassung.
+ */
+public final class PlayerGuiScreen extends Screen {
+    private final GuiDefinition gui;
+    private JsonObject overrides;
+    private final boolean mayCustomize;
+    private final GuiPainter.State state = new GuiPainter.State();
+    private final Ui ui = new Ui();
+    private int ox, oy, scale = 1;
+    private boolean closedByServer;
+    private ColorPopup popup;
+    private String draggingSlider;
+    /** Wenn gesetzt: Vorschau aus dem Editor, Klicks werden nur angezeigt. */
+    private final Screen previewParent;
+
+    public PlayerGuiScreen(GuiDefinition gui, JsonObject overrides, boolean mayCustomize) {
+        this(gui, overrides, mayCustomize, null);
+    }
+
+    public PlayerGuiScreen(GuiDefinition gui, JsonObject overrides, boolean mayCustomize, Screen previewParent) {
+        super(Component.literal(gui.title == null || gui.title.isEmpty() ? gui.id : gui.title));
+        this.gui = gui;
+        this.overrides = overrides;
+        this.mayCustomize = mayCustomize;
+        this.previewParent = previewParent;
+    }
+
+    @Override
+    protected void init() {
+        // Große GUIs auf kleinen Fenstern verkleinern, kleine nie aufblasen (unscharfe Schrift vermeiden)
+        scale = 1;
+        ox = (width - gui.size.w) / 2;
+        oy = (height - gui.size.h) / 2;
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partial) {
+        super.extractRenderState(g, mouseX, mouseY, partial);
+        ui.begin(g, mouseX, mouseY);
+        double gx = mouseX - ox, gy = mouseY - oy;
+        Element hov = popup == null ? interactiveAt(gx, gy) : null;
+        state.hovered = hov == null ? null : hov.id;
+
+        var pose = g.pose();
+        pose.pushMatrix();
+        pose.translate(ox, oy);
+        GuiPainter.paint(g, gui, overrides, state);
+        pose.popMatrix();
+
+        if (previewParent != null) {
+            ui.text(Tr.c("mygui.preview.banner"), 6, 6, Theme.WARNING);
+        } else if (mayCustomize && hov != null && hov.playerEditable != null && !hov.playerEditable.isEmpty()) {
+            ui.tooltip(Tr.c("mygui.player.customize_hint"));
+        }
+        if (popup != null) {
+            ui.overlay();
+            popup.render(ui);
+        }
+        ui.end();
+        Toasts.render(g);
+    }
+
+    private Element interactiveAt(double x, double y) {
+        for (int i = gui.elements.size() - 1; i >= 0; i--) {
+            Element e = gui.elements.get(i);
+            if (e.rect.contains(x, y) && (e.type.isClickable() || e.type == ElementType.SLIDER || e.type == ElementType.TEXT_INPUT
+                    || (e.playerEditable != null && !e.playerEditable.isEmpty()))) return e;
+        }
+        return null;
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (popup != null) {
+            if (!ui.click(event)) popup = null;
+            return true;
+        }
+        double gx = event.x() - ox, gy = event.y() - oy;
+        Element e = interactiveAt(gx, gy);
+        state.focusedInput = null;
+        if (e == null) return super.mouseClicked(event, doubleClick);
+        if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
+            openCustomize(e, (int) event.x(), (int) event.y());
+            return true;
+        }
+        if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
+        switch (e.type) {
+            case TEXT_INPUT -> state.focusedInput = e.id;
+            case SLIDER -> {
+                draggingSlider = e.id;
+                updateSlider(e, gx);
+            }
+            case TOGGLE -> {
+                boolean on = state.toggles.containsKey(e.id) ? state.toggles.get(e.id) : Boolean.TRUE.equals(e.checked);
+                state.toggles.put(e.id, !on);
+                click(e);
+            }
+            default -> {
+                state.pressed = e.id;
+                click(e);
+            }
+        }
+        return true;
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        state.pressed = null;
+        draggingSlider = null;
+        return super.mouseReleased(event);
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (draggingSlider != null) {
+            gui.find(draggingSlider).ifPresent(e -> updateSlider(e, event.x() - ox));
+            return true;
+        }
+        return super.mouseDragged(event, dx, dy);
+    }
+
+    private void updateSlider(Element e, double gx) {
+        double min = e.min == null ? 0 : e.min, max = e.max == null ? 100 : e.max;
+        double t = Math.max(0, Math.min(1, (gx - e.rect.x - 2) / Math.max(1, e.rect.w - 4)));
+        state.sliders.put(e.id, Math.round(min + t * (max - min)) * 1.0);
+    }
+
+    private void click(Element e) {
+        if (e.action == null) return;
+        minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+        if (previewParent != null) {
+            Toasts.info(Tr.c("mygui.preview.action", Tr.c("mygui.action." + e.action.type.name().toLowerCase(java.util.Locale.ROOT)), e.action.ref == null ? "" : e.action.ref));
+            return;
+        }
+        JsonObject b = new JsonObject();
+        b.addProperty("gui", gui.id);
+        b.addProperty("element", e.id);
+        ClientSession.send(Envelope.of(Protocol.GUI_CLICK, b));
+    }
+
+    private void openCustomize(Element e, int x, int y) {
+        if (e.playerEditable == null || e.playerEditable.isEmpty()) return;
+        if (!mayCustomize || previewParent != null) {
+            if (previewParent == null) Toasts.info(Tr.c("mygui.player.customize_denied"));
+            return;
+        }
+        JsonObject ov = overrides.has(e.id) && overrides.get(e.id).isJsonObject() ? overrides.getAsJsonObject(e.id) : new JsonObject();
+        String path = e.playerEditable.get(0);
+        int current = switch (path) {
+            case "style.hoverColor" -> StyleResolver.hoverColor(e, ov);
+            case "style.textColor" -> StyleResolver.textColor(e, ov);
+            case "style.border" -> StyleResolver.border(e, ov);
+            default -> StyleResolver.color(e, ov);
+        };
+        popup = new ColorPopup(x, y, width, height, e.playerEditable, path, current, (p, color) -> {
+            JsonObject b = new JsonObject();
+            b.addProperty("gui", gui.id);
+            b.addProperty("element", e.id);
+            b.addProperty("path", p);
+            if (color != null) b.addProperty("value", Colors.format(color));
+            ClientSession.send(Envelope.of(Protocol.GUI_CUSTOM, b));
+        }, () -> popup = null);
+    }
+
+    public void updateOverrides(String guiId, JsonObject newOverrides) {
+        if (gui.id.equals(guiId) && newOverrides != null) overrides = newOverrides;
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (state.focusedInput != null) {
+            if (event.key() == InputConstants.KEY_BACKSPACE) {
+                String v = state.inputs.getOrDefault(state.focusedInput, "");
+                if (!v.isEmpty()) state.inputs.put(state.focusedInput, v.substring(0, v.length() - 1));
+                return true;
+            }
+            if (event.isEscape() || event.isConfirmation()) {
+                state.focusedInput = null;
+                return true;
+            }
+        }
+        if (popup != null && event.isEscape()) {
+            popup = null;
+            return true;
+        }
+        return super.keyPressed(event);
+    }
+
+    @Override
+    public boolean charTyped(CharacterEvent event) {
+        if (state.focusedInput != null && event.isAllowedChatCharacter()) {
+            String v = state.inputs.getOrDefault(state.focusedInput, "");
+            if (v.length() < Limits.MAX_TEXT_LENGTH) state.inputs.put(state.focusedInput, v + event.codepointAsString());
+            return true;
+        }
+        return super.charTyped(event);
+    }
+
+    /** Eine neue GUI vom Server ersetzt diese – dann kein gui.closed senden. */
+    public void markReplaced() {
+        closedByServer = true;
+    }
+
+    public void closeFromServer() {
+        closedByServer = true;
+        onClose();
+    }
+
+    @Override
+    public void onClose() {
+        if (previewParent != null) {
+            minecraft.gui.setScreen(previewParent);
+            return;
+        }
+        super.onClose();
+    }
+
+    @Override
+    public void removed() {
+        if (previewParent == null && !closedByServer) {
+            JsonObject b = new JsonObject();
+            b.addProperty("gui", gui.id);
+            ClientSession.send(Envelope.of(Protocol.GUI_CLOSED, b));
+        }
+    }
+}

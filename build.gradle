@@ -1,0 +1,63 @@
+import groovy.json.JsonSlurper
+
+allprojects {
+    group = project.maven_group
+    version = project.mod_version
+
+    repositories {
+        mavenCentral()
+        maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+    }
+}
+
+// Plattformunabhängige Module: Java-21-Bytecode, damit Phase 3 (MC 1.21.11) sie wiederverwenden kann
+def coreModules = ['common', 'server-core', 'client-common']
+
+subprojects {
+    apply plugin: 'java-library'
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release = coreModules.contains(project.name) ? 21 : 25
+    }
+
+    if (coreModules.contains(project.name)) {
+        dependencies {
+            // Gson liefern Minecraft und Paper zur Laufzeit mit
+            compileOnly "com.google.code.gson:gson:${rootProject.gson_version}"
+            testImplementation "com.google.code.gson:gson:${rootProject.gson_version}"
+            testImplementation platform("org.junit:junit-bom:${rootProject.junit_version}")
+            testImplementation 'org.junit.jupiter:junit-jupiter'
+            testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+        }
+        tasks.named('test') { useJUnitPlatform() }
+    }
+}
+
+// Prüft, dass alle Sprachdateien dieselben Schlüssel haben
+tasks.register('checkLang') {
+    group = 'verification'
+    description = 'Vergleicht die Schlüssel der deutschen und englischen Sprachdateien.'
+    def langDir = file('client-mc26/src/main/resources/assets/mygui/lang')
+    def msgDir = file('server-paper/src/main/resources')
+    inputs.dir(langDir)
+    inputs.dir(msgDir)
+    doLast {
+        def problems = []
+        def compare = { String label, Set a, Set b ->
+            (a - b).each { problems << "$label: nur in der ersten Datei: $it" }
+            (b - a).each { problems << "$label: nur in der zweiten Datei: $it" }
+        }
+        def json = { File f -> (new JsonSlurper().parse(f, 'UTF-8') as Map).keySet() }
+        compare('lang en_us/de_de', json(new File(langDir, 'en_us.json')), json(new File(langDir, 'de_de.json')))
+        def props = { File f -> def p = new Properties(); f.withReader('UTF-8') { p.load(it) }; p.stringPropertyNames() }
+        compare('messages en/de', props(new File(msgDir, 'messages_en.properties')), props(new File(msgDir, 'messages_de.properties')))
+        if (problems) throw new GradleException("Sprachdateien unvollständig:\n" + problems.join('\n'))
+        logger.lifecycle('Sprachdateien vollständig.')
+    }
+}
+
+tasks.register('build') {
+    group = 'build'
+    dependsOn subprojects.collect { "${it.path}:build" }, 'checkLang'
+}

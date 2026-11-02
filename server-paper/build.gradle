@@ -1,0 +1,25 @@
+dependencies {
+    compileOnly "io.papermc.paper:paper-api:${project.paper_api_version}"
+    implementation project(':server-core')
+}
+
+
+processResources {
+    def version = project.version
+    inputs.property 'version', version
+    filesMatching('plugin.yml') { expand 'version': version }
+}
+
+// Eigener Code liegt unter io.zfzfg.mygui – kein Relocation nötig, Gson stellt Paper bereit
+jar {
+    archiveBaseName = 'MyGUI-Paper'
+    dependsOn ':common:jar', ':server-core:jar'
+    from(project(':common').sourceSets.main.output)
+    from(project(':server-core').sourceSets.main.output)
+}
+
+tasks.register('copyJarToProjectDir', Copy) {
+    from tasks.named('jar')
+    into rootProject.layout.projectDirectory.dir('dist')
+}
+tasks.named('build') { finalizedBy 'copyJarToProjectDir' }

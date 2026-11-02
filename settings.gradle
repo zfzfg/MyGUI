@@ -1,0 +1,16 @@
+pluginManagement {
+    repositories {
+        maven {
+            name = 'Fabric'
+            url = 'https://maven.fabricmc.net/'
+        }
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'MyGUI'
+
+include 'common', 'server-core', 'server-paper', 'client-common', 'client-mc26'
+// Phase 2: include 'server-fabric'
+// Phase 3: include 'client-mc1211'

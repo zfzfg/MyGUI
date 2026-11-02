@@ -1,0 +1,10 @@
+# Einheitliche Zeilenenden im Repo (LF), Windows-Skripte mit CRLF
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+gradlew text eol=lf
+
+# Binärdateien nie anfassen
+*.jar binary
+*.png binary
+*.zip binary

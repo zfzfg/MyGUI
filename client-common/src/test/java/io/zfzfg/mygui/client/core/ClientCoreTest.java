@@ -1,0 +1,183 @@
+package io.zfzfg.mygui.client.core;
+
+import io.zfzfg.mygui.client.core.image.ImageConverter;
+import io.zfzfg.mygui.client.core.image.ImageConverter.Pixels;
+import io.zfzfg.mygui.client.core.image.ImageConverter.Settings;
+import io.zfzfg.mygui.common.model.Element;
+import io.zfzfg.mygui.common.model.ElementType;
+import io.zfzfg.mygui.common.model.GuiDefinition;
+import io.zfzfg.mygui.common.model.Rect;
+import io.zfzfg.mygui.common.validation.GuiValidator;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ClientCoreTest {
+
+    static EditorState state() {
+        GuiDefinition g = new GuiDefinition();
+        g.id = "test";
+        g.size = new GuiDefinition.Size(100, 80);
+        return new EditorState(g);
+    }
+
+    @Test
+    void addUndoRedo() {
+        EditorState s = state();
+        s.checkpoint();
+        Element e = s.add(ElementType.BUTTON, 50, 40, "Hi");
+        assertEquals("button_1", e.id);
+        assertTrue(s.isDirty());
+        s.checkpoint();
+        s.moveSelected(5, 0);
+        assertEquals(25, s.gui().elements.get(0).rect.x);
+        s.undo();
+        assertEquals(20, s.gui().elements.get(0).rect.x);
+        s.undo();
+        assertTrue(s.gui().elements.isEmpty());
+        assertTrue(s.selection().isEmpty());
+        s.redo();
+        s.redo();
+        assertEquals(25, s.gui().elements.get(0).rect.x);
+    }
+
+    @Test
+    void elementsStayInsideGui() {
+        EditorState s = state();
+        s.add(ElementType.BUTTON, 0, 0, "x");
+        s.moveSelected(-500, 999);
+        Rect r = s.gui().elements.get(0).rect;
+        assertEquals(0, r.x);
+        assertEquals(80 - r.h, r.y);
+        s.resizeGui(40, 30);
+        assertTrue(r.right() <= 40 && r.bottom() <= 30);
+        assertTrue(GuiValidator.isValid(s.gui()));
+    }
+
+    @Test
+    void copyPasteCreatesNewIdsWithOffset() {
+        EditorState s = state();
+        s.add(ElementType.LABEL, 30, 30, "a");
+        s.copy();
+        s.paste();
+        assertEquals(2, s.gui().elements.size());
+        Element copy = s.gui().elements.get(1);
+        assertEquals("label_2", copy.id);
+        assertEquals(s.gui().elements.get(0).rect.x + EditorState.PASTE_OFFSET, copy.rect.x);
+        assertEquals(List.of("label_2"), List.copyOf(s.selection()));
+    }
+
+    @Test
+    void reorderAndHitTest() {
+        EditorState s = state();
+        s.add(ElementType.PANEL, 50, 40, null);
+        s.add(ElementType.BUTTON, 50, 40, "b");
+        assertEquals("button_1", s.elementAt(50, 40).id);
+        s.reorderSelected(-1);
+        assertEquals("panel_1", s.elementAt(50, 40).id);
+    }
+
+    @Test
+    void renameRejectsDuplicatesAndInvalid() {
+        EditorState s = state();
+        Element a = s.add(ElementType.BUTTON, 20, 20, "a");
+        s.add(ElementType.BUTTON, 60, 60, "b");
+        assertFalse(s.rename(a, "button_2"));
+        assertFalse(s.rename(a, "Bad Id"));
+        assertTrue(s.rename(a, "buy"));
+        assertTrue(s.selection().isEmpty() || !s.selection().contains("button_1"));
+    }
+
+    @Test
+    void validationIssuesAreAttachedToElements() {
+        EditorState s = state();
+        Element e = s.add(ElementType.BUTTON, 50, 40, "x");
+        e.style.color = "nope";
+        s.revalidate();
+        assertEquals("mygui.validation.color", s.issuesOf(e.id).get(0).key());
+        assertEquals(1, s.issueCount());
+    }
+
+    @Test
+    void snappingPrefersGuidesThenGrid() {
+        Rect moving = new Rect(52, 13, 20, 10);
+        Snapping.Result r = Snapping.snap(moving, List.of(new Rect(50, 50, 30, 10)), 200, 100, 4);
+        assertEquals(50, r.x()); // linke Kante an linker Kante
+        assertEquals(12, r.y()); // kein Ziel in der Nähe → Raster
+        assertEquals(1, r.guides().size());
+        assertEquals(17, Snapping.toGrid(17, 1));
+    }
+
+    @Test
+    void templatesAreValid() {
+        for (String t : Templates.IDS) {
+            GuiDefinition g = Templates.create(t, "t_" + t, key -> key.substring(key.lastIndexOf('.') + 1));
+            assertTrue(GuiValidator.isValid(g), t + ": " + GuiValidator.validate(g, null, null));
+        }
+    }
+
+    static Pixels solid(int w, int h, int argb) {
+        int[] px = new int[w * h];
+        Arrays.fill(px, argb);
+        return new Pixels(w, h, px);
+    }
+
+    @Test
+    void converterContainKeepsAspectAndPadding() {
+        Settings s = new Settings();
+        s.size = 16;
+        s.padding = 0;
+        s.colors = 0;
+        int[] out = ImageConverter.render(solid(64, 32, 0xFFFF0000), s); // 2:1 → 16×8 mittig
+        assertEquals(256, out.length);
+        assertEquals(0, out[0]); // oben links leer
+        assertEquals(0xFFFF0000, out[8 * 16 + 8]);
+        assertEquals(0, out[3 * 16 + 8]);
+        assertEquals(0xFFFF0000, out[4 * 16 + 8]);
+    }
+
+    @Test
+    void converterColorKeyQuantizeAndOutline() {
+        Pixels src = solid(32, 32, 0xFFFFFFFF);
+        for (int y = 8; y < 24; y++) for (int x = 8; x < 24; x++) src.argb()[y * 32 + x] = 0xFF123456;
+        Settings s = new Settings();
+        s.size = 16;
+        s.padding = 0;
+        s.key = true;
+        s.keyColor = 0xFFFFFF;
+        s.colors = 3; // Stufen 0, 128, 255 (gerundet)
+        s.outline = ImageConverter.Outline.BLACK;
+        s.smooth = false;
+        int[] out = ImageConverter.render(src, s);
+        assertEquals(0, out[0]); // weiß entfernt
+        int c = out[8 * 16 + 8];
+        assertEquals(0xFF, c >>> 24);
+        assertTrue(((c >> 16) & 255) == 0 || ((c >> 16) & 255) == 128 || ((c >> 16) & 255) == 255);
+        assertEquals(0xFF000000, out[3 * 16 + 8]); // Kontur direkt über dem Motiv (Motiv beginnt bei y=4)
+    }
+
+    @Test
+    void converterCropAndPng(@TempDir Path dir) throws Exception {
+        Settings s = new Settings();
+        s.mode = ImageConverter.Mode.CROP;
+        s.zoom = 2;
+        s.cx = 0;
+        Pixels src = solid(100, 50, 0xFF00FF00);
+        ImageConverter.Crop c = ImageConverter.cropRect(src, s);
+        assertEquals(0, c.x());
+        assertEquals(25, c.s());
+        byte[] png = ImageConverter.toPng(ImageConverter.render(src, s), s.size);
+        assertTrue(png.length > 8 && png[1] == 'P');
+
+        TextureCache cache = new TextureCache(dir);
+        String hash = io.zfzfg.mygui.common.protocol.Chunks.sha256(png);
+        assertFalse(cache.write("0".repeat(64), png)); // falscher Hash
+        assertTrue(cache.write(hash, png));
+        assertArrayEquals(png, cache.read(hash).orElseThrow());
+    }
+}

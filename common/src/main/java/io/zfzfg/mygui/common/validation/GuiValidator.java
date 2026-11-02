@@ -1,0 +1,124 @@
+package io.zfzfg.mygui.common.validation;
+
+import io.zfzfg.mygui.common.Colors;
+import io.zfzfg.mygui.common.Ids;
+import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.model.Action;
+import io.zfzfg.mygui.common.model.Element;
+import io.zfzfg.mygui.common.model.GuiDefinition;
+import io.zfzfg.mygui.common.model.Style;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Predicate;
+
+/**
+ * Prüft eine GUI vollständig. Der Client nutzt das für Fehler direkt am Element,
+ * der Server lehnt beim Speichern alles mit Problemen ab.
+ */
+public final class GuiValidator {
+    private static final Set<String> ALIGNS = Set.of("left", "center", "right");
+
+    private GuiValidator() {}
+
+    /**
+     * @param actionExists prüft, ob ein Whitelist-Eintrag existiert ({@code null} = nicht prüfen, z. B. im Client)
+     * @param guiExists    prüft, ob eine Ziel-GUI existiert ({@code null} = nicht prüfen)
+     */
+    public static List<ValidationIssue> validate(GuiDefinition gui, Predicate<String> actionExists, Predicate<String> guiExists) {
+        List<ValidationIssue> out = new ArrayList<>();
+        if (gui.schema != GuiDefinition.SCHEMA) out.add(new ValidationIssue(null, "mygui.validation.schema"));
+        if (!Ids.isValid(gui.id)) out.add(new ValidationIssue(null, "mygui.validation.gui_id"));
+        if (gui.title == null || gui.title.length() > Limits.MAX_TITLE_LENGTH)
+            out.add(new ValidationIssue(null, "mygui.validation.title_length", Limits.MAX_TITLE_LENGTH));
+        if (gui.size == null || gui.size.w < Limits.MIN_GUI_SIZE || gui.size.h < Limits.MIN_GUI_SIZE
+                || gui.size.w > Limits.MAX_GUI_WIDTH || gui.size.h > Limits.MAX_GUI_HEIGHT) {
+            out.add(new ValidationIssue(null, "mygui.validation.gui_size", Limits.MAX_GUI_WIDTH, Limits.MAX_GUI_HEIGHT));
+            return out;
+        }
+        if (gui.background != null) {
+            color(out, null, gui.background.color);
+            color(out, null, gui.background.border);
+            texture(out, null, gui.background.texture);
+        }
+        if (gui.elements == null) return out;
+        if (gui.elements.size() > Limits.MAX_ELEMENTS)
+            out.add(new ValidationIssue(null, "mygui.validation.too_many_elements", Limits.MAX_ELEMENTS));
+
+        Set<String> ids = new HashSet<>();
+        for (Element e : gui.elements) {
+            if (e == null) {
+                out.add(new ValidationIssue(null, "mygui.validation.element_null"));
+                continue;
+            }
+            String id = e.id;
+            if (!Ids.isValid(id)) out.add(new ValidationIssue(id, "mygui.validation.element_id"));
+            else if (!ids.add(id)) out.add(new ValidationIssue(id, "mygui.validation.element_id_duplicate"));
+            if (e.type == null) {
+                out.add(new ValidationIssue(id, "mygui.validation.element_type"));
+                continue;
+            }
+            if (e.rect == null || e.rect.w < 1 || e.rect.h < 1 || e.rect.x < 0 || e.rect.y < 0
+                    || e.rect.right() > gui.size.w || e.rect.bottom() > gui.size.h)
+                out.add(new ValidationIssue(id, "mygui.validation.outside"));
+            if (e.text != null && e.text.length() > Limits.MAX_TEXT_LENGTH)
+                out.add(new ValidationIssue(id, "mygui.validation.text_length", Limits.MAX_TEXT_LENGTH));
+            if (e.placeholder != null && e.placeholder.length() > Limits.MAX_TEXT_LENGTH)
+                out.add(new ValidationIssue(id, "mygui.validation.text_length", Limits.MAX_TEXT_LENGTH));
+            Style s = e.style;
+            if (s != null) {
+                color(out, id, s.color);
+                color(out, id, s.hoverColor);
+                color(out, id, s.textColor);
+                color(out, id, s.hoverTextColor);
+                color(out, id, s.border);
+                texture(out, id, s.icon);
+                if (s.scale != null && s.scale != 1 && s.scale != 2) out.add(new ValidationIssue(id, "mygui.validation.scale"));
+                if (s.align != null && !ALIGNS.contains(s.align)) out.add(new ValidationIssue(id, "mygui.validation.align"));
+            }
+            if (e.min != null && e.max != null && e.min >= e.max) out.add(new ValidationIssue(id, "mygui.validation.slider_range"));
+            if (e.playerEditable != null) {
+                for (String p : e.playerEditable)
+                    if (!Style.PLAYER_EDITABLE.contains(p)) out.add(new ValidationIssue(id, "mygui.validation.player_editable"));
+            }
+            action(out, id, e.action, actionExists, guiExists);
+        }
+        return out;
+    }
+
+    public static boolean isValid(GuiDefinition gui) {
+        return validate(gui, null, null).isEmpty();
+    }
+
+    private static void action(List<ValidationIssue> out, String id, Action a, Predicate<String> actionExists, Predicate<String> guiExists) {
+        if (a == null) return;
+        if (a.type == null) {
+            out.add(new ValidationIssue(id, "mygui.validation.action_type"));
+            return;
+        }
+        if (!a.type.needsRef()) return;
+        if (!Ids.isValid(a.ref)) {
+            out.add(new ValidationIssue(id, "mygui.validation.action_ref"));
+            return;
+        }
+        switch (a.type) {
+            case OPEN_GUI -> {
+                if (guiExists != null && !guiExists.test(a.ref)) out.add(new ValidationIssue(id, "mygui.validation.gui_missing", a.ref));
+            }
+            case RUN_PLAYER, RUN_CONSOLE -> {
+                if (actionExists != null && !actionExists.test(a.ref)) out.add(new ValidationIssue(id, "mygui.validation.action_missing", a.ref));
+            }
+            default -> {}
+        }
+    }
+
+    private static void color(List<ValidationIssue> out, String id, String c) {
+        if (c != null && !Colors.isValid(c)) out.add(new ValidationIssue(id, "mygui.validation.color", c));
+    }
+
+    private static void texture(List<ValidationIssue> out, String id, String hash) {
+        if (hash != null && !Ids.isHash(hash)) out.add(new ValidationIssue(id, "mygui.validation.texture"));
+    }
+}

@@ -1,0 +1,74 @@
+package io.zfzfg.mygui.common;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+import io.zfzfg.mygui.common.model.GuiDefinition;
+
+/** Liest und schreibt GUI-Definitionen. Unbekannte Felder werden verworfen. */
+public final class GuiCodec {
+    public static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
+    private static final Gson PRETTY = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create();
+
+    private GuiCodec() {}
+
+    public static String toJson(GuiDefinition gui) {
+        return GSON.toJson(gui);
+    }
+
+    public static String toPrettyJson(GuiDefinition gui) {
+        return PRETTY.toJson(gui);
+    }
+
+    public static JsonObject toTree(GuiDefinition gui) {
+        return GSON.toJsonTree(gui).getAsJsonObject();
+    }
+
+    public static GuiDefinition fromJson(String json) throws CodecException {
+        try {
+            return fromTree(JsonParser.parseString(json));
+        } catch (JsonParseException | IllegalStateException e) {
+            throw new CodecException("mygui.error.json_invalid", e.getMessage());
+        }
+    }
+
+    public static GuiDefinition fromTree(JsonElement tree) throws CodecException {
+        if (tree == null || !tree.isJsonObject()) throw new CodecException("mygui.error.json_invalid", "no object");
+        JsonObject obj = tree.getAsJsonObject().deepCopy();
+        int schema;
+        try {
+            schema = obj.has("schema") ? obj.get("schema").getAsInt() : 0;
+        } catch (RuntimeException e) {
+            throw new CodecException("mygui.error.json_invalid", "schema");
+        }
+        if (schema > GuiDefinition.SCHEMA) throw new CodecException("mygui.error.schema_newer", String.valueOf(schema));
+        obj = SchemaMigrator.migrate(obj, schema);
+        try {
+            GuiDefinition gui = GSON.fromJson(obj, GuiDefinition.class);
+            if (gui == null) throw new CodecException("mygui.error.json_invalid", "empty");
+            return gui;
+        } catch (JsonParseException | IllegalStateException | NumberFormatException | UnsupportedOperationException e) {
+            throw new CodecException("mygui.error.json_invalid", e.getMessage());
+        }
+    }
+
+    /** Tiefe Kopie über JSON – einfach und für Undo-Schnappschüsse völlig ausreichend. */
+    public static GuiDefinition copy(GuiDefinition gui) {
+        return GSON.fromJson(GSON.toJsonTree(gui), GuiDefinition.class);
+    }
+
+    /** Fehler mit Übersetzungsschlüssel, damit Client und Server ihn in der Spielersprache zeigen können. */
+    public static final class CodecException extends Exception {
+        public final String key;
+        public final String detail;
+
+        public CodecException(String key, String detail) {
+            super(key + (detail == null ? "" : ": " + detail));
+            this.key = key;
+            this.detail = detail;
+        }
+    }
+}
