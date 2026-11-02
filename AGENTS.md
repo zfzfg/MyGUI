@@ -1,0 +1,146 @@
+# AGENTS.md
+
+Guidance for AI coding agents working in this repository. Read this first, then [README.md](README.md)
+for usage and [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md) for the full design (protocol, data model,
+security, roadmap).
+
+## What this is
+
+MyGUI lets server admins design GUIs **inside Minecraft** and show them to players. It has three parts
+that share one core:
+
+1. **Fabric client mod** (MC 26.3, Java 25): renders GUIs sent by the server, contains the in-game
+   editor and the image converter. The editor is only usable with the server-side creator permission.
+2. **Paper/Purpur plugin** (Phase 1): stores GUIs and textures, checks every request, runs actions.
+3. **Fabric server mod** (Phase 2, not started): same server logic, different adapter.
+
+The server owns everything. The client may send views and inputs, but every save or change is checked
+again on the server. The `creator` flag in the client only decides what the UI shows.
+
+The editor must stay **intuitive for non-programmers**: templates, drag and drop, snapping, undo,
+errors shown on the element, clear German and English texts.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `common/` | Data model (`model/`), JSON codec, schema migration, validator, protocol (envelope, chunks), limits. No Minecraft dependency. |
+| `server-core/` | Platform-independent server logic: `MyGuiServer` (message router), stores, action whitelist, rate limiter, `PlatformBridge` interface. |
+| `server-paper/` | Paper adapter: plugin class, `/mygui` command, `PaperBridge`, `plugin.yml`, `actions.yml`, `messages_de/en.properties`. |
+| `client-common/` | Version-independent client logic: `EditorState` (undo/redo, selection, clipboard), `Snapping`, `Templates`, `StyleResolver`, `Theme` (design tokens), `ImageConverter`, `TextureCache`. |
+| `client-mc26/` | Fabric mod for MC 26.3: `net/` (payload, `ClientSession`), `render/` (`GuiPainter`, `TextureLoader`), `screen/` (player view, editor, converter), `ui/` (small immediate-mode UI, popups, toasts), lang files. |
+| `docs/ARCHITEKTUR.md` | Architecture, protocol with examples, security concept, risks, roadmap. Keep it in sync. |
+| `item-texture-studio.html` | Reference for the image converter (sizes, palette, steps). `ImageConverter` is its Java port. |
+| `PROMPT_GUI_CREATOR.md` | The original requirements. |
+
+## Architecture essentials
+
+- **Core modules compile with `--release 21`** (`common`, `server-core`, `client-common`) so a later
+  MC 1.21.11 client (Phase 3) can reuse them. Don't use Java 22+ APIs there and never import
+  Minecraft, Fabric or Bukkit classes into them.
+- **Protocol**: one channel `mygui:main`. Each packet is 1 flag byte (bit 0 = gzip) plus a UTF-8 JSON
+  envelope `{"p","t","id","body"}` (`common/protocol/`). Message types are constants in `Protocol`.
+  Client-to-server packets must stay under 32 KiB, so large data (GUI JSON, PNGs) goes through
+  `Chunks.split` / `ChunkAssembler` and ends with `editor.commit` plus a SHA-256.
+- **Actions**: the client only ever sends `gui` + `element`. The server takes the action from *its own*
+  copy of the GUI and the command from `actions.yml`; `%player%` is the only placeholder. Never add a
+  path where the client decides which command runs.
+- **Errors are translation keys** (`mygui.error.*`, `mygui.validation.*`) with arguments, so client and
+  server can show them in the player's language. The validator is shared: the client marks problems on
+  elements, the server rejects anything with problems.
+- **One painter**: `GuiPainter` draws GUIs for both the player view and the editor canvas, so the
+  editor preview is exact. Colors resolve through `StyleResolver` (player override → element style →
+  type default).
+- **Editor state**: every change goes through `EditorState`. Call `checkpoint()` before a change (once
+  at drag start, once per edited field), then `revalidate()`. Undo uses JSON snapshots.
+- **Editor inspector**: `EditorScreen.inspector(build)` runs twice with the same layout code, once to
+  create `EditBox` widgets and once to draw labels and buttons. Keep both passes identical; structural
+  changes set `inspectorDirty` instead of touching widgets directly.
+- **Paper quirk**: Paper silently drops plugin messages for channels the client hasn't registered,
+  and Fabric registers too early for Paper to notice. `PaperBridge.ensureChannel` adds the channel
+  after a valid `hello`. Don't remove it.
+
+### Minecraft 26.x API notes
+
+26.x is unobfuscated (Mojang names, no mappings) and differs from 1.21:
+
+- Screens: `minecraft.gui.setScreen(...)` / `minecraft.gui.screen()` (no `Minecraft.setScreen`).
+- Rendering: `GuiGraphicsExtractor`, `extractRenderState(...)`, `extractBackground(...)`;
+  `g.nextStratum()` draws on top. `ResourceLocation` is now `Identifier`.
+- Input is SDL3: `InputConstants.KEY_*` are scancodes, `MOUSE_BUTTON_LEFT = 1`, `RIGHT = 3`. Use
+  `KeyEvent.shortcutKey()` (layout-aware keycode, lowercase ASCII for letters) for Ctrl shortcuts and
+  the helpers `isEscape()`, `isLeft()`, `isCopy()`, `hasControlDown()` and so on.
+- When unsure about a signature, check the jar with `javap` instead of guessing:
+  `~/.gradle/caches/fabric-loom/minecraftMaven/net/minecraft/minecraft-merged-deobf/26.3/`.
+
+## Build and test
+
+Requirements: JDK 25. Gradle 9.8.2 comes through the wrapper.
+
+```
+./gradlew build          # all modules, all JUnit tests, checkLang
+build_all.bat            # Windows: same build, then copies the jars to JARS/Client and JARS/Server
+```
+
+- `./gradlew build` must stay green before you call a change done. If you can't run it, say so.
+- `checkLang` fails the build when `en_us.json` and `de_de.json` (client) or `messages_en/de.properties`
+  (Paper) don't have the same keys.
+- Unit tests cover pure logic in the three core modules (`CommonTest`, `MyGuiServerTest` with a fake
+  `PlatformBridge`, `ClientCoreTest`). Put new logic there when you can, so it stays testable.
+- There are no automated tests for screens or rendering. Behavior in the game is checked by hand:
+  Fabric client (`./gradlew :client-mc26:runClient` or the maintainer's Modrinth profile) joined to a
+  Paper/Purpur server with the plugin. Singleplayer has no plugin, so `/mygui` doesn't exist there.
+  When a change is only unit-tested or only compiled, say that it still needs an in-game check.
+- A local Purpur 26.3 server lives in `../Plugins/server`. For smoke tests copy it (jar, `libraries/`,
+  `versions/`, `cache/`) to a temporary folder and run it there. **Never start or modify the original.**
+
+## Code conventions
+
+- Match the surrounding code: modern Java (records, switch expressions, pattern matching), compact
+  methods, Groovy Gradle scripts, no new dependencies unless clearly needed (Gson comes from
+  Minecraft and Paper, so it's `compileOnly`).
+- Code, comments and Javadoc are in **English**. They are short and explain *why* or *what something
+  is for*, not what the next line does. Older code still has German comments; translate them when you
+  touch that code anyway, but don't rewrite files just for that.
+- **Every user-visible text goes through translations.** Client: `Tr.c(...)` / `Tr.s(...)` with keys in
+  both lang files. Paper chat: `Messages` with keys in both properties files. Key scheme:
+  `mygui.<area>.<element>[.<state>]`. German uses "du". Buttons start with a verb. Error messages say
+  what happened and what to do. Confirmations name the action ("GUI löschen" / "GUI behalten", not
+  OK/Cancel). Check that long German texts still fit (`Ui.clip` adds "…" and a tooltip).
+- Editor colors, spacing and sizes come from `Theme` tokens, not hard-coded values.
+- Motion: no animation on keyboard actions or selection. Short feedback on press, toasts slide in
+  150 ms with ease-out.
+- Security is not optional: validate every incoming field, keep the limits in `Limits`, build file
+  names only from validated IDs or hex hashes, re-encode uploaded PNGs, re-check permissions on every
+  editor request.
+- When the protocol, data model, commands or permissions change, update `docs/ARCHITEKTUR.md` and the
+  README in the same change. Protocol changes that break old clients need a bump of
+  `Protocol.VERSION`; data model changes need `GuiDefinition.SCHEMA` plus a step in `SchemaMigrator`.
+
+## Data
+
+- Don't commit build output (`build/`, `dist/`, `JARS/`), `run/` folders, logs or server files.
+- The client writes `.minecraft/mygui-cache`, `mygui-drafts` and `mygui-images`. The server writes
+  `plugins/MyGUI/guis`, `textures`, `players` and `actions.yml`. Don't commit any of them.
+
+## Git
+
+- Work on `main` unless the maintainer asks for a branch. Commit only when asked.
+- Commit messages are in English: a short imperative subject in sentence case, no prefix (for example
+  "Fix plugin messages being dropped by Paper"). Add a body that explains what changed and why when
+  the change isn't trivial.
+- Stage specific files rather than `git add -A`, so stray local files don't slip in.
+- `.gitattributes` keeps LF in the repo and CRLF for `.bat` files. Don't fight it.
+
+## Subagents (Claude models)
+
+If you are a Claude model and need a better overview of one area of the codebase (for example "how
+does saving work", "where is snapping"), you may hand the exploration to a subagent. This is
+optional. If you do, use **Haiku 5.5 or newer at effort medium**, always Haiku. Use another model or
+another effort level only when the maintainer explicitly asks for it.
+
+## Working with the maintainer
+
+The maintainer usually writes in German. Answer in the language they use. Code, comments and commit
+messages stay in English. User-facing texts exist in both languages through the translation files,
+and `docs/ARCHITEKTUR.md` is in German.
