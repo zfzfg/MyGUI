@@ -15,6 +15,8 @@ public final class Protocol {
     // Spieler-Ansicht
     public static final String GUI_OPEN = "gui.open";
     public static final String GUI_CLOSE = "gui.close";
+    /** Asks the client to offer a link. The client always shows its confirm screen. */
+    public static final String GUI_OPEN_URL = "gui.open_url";
     public static final String GUI_CLICK = "gui.click";
     public static final String GUI_CLOSED = "gui.closed";
     public static final String GUI_CUSTOM = "gui.custom";

@@ -380,4 +380,32 @@ class ClientCoreTest {
         assertEquals(0.25f, cover.u0(), 0.001f);
         assertEquals(1f, ImageFit.of(null, 100, 50, 0, 0, 40, 40).u1());
     }
+
+    @Test
+    void animSettlesOnTheRealPlace() {
+        io.zfzfg.mygui.common.model.Anim anim = new io.zfzfg.mygui.common.model.Anim();
+        anim.preset = "slide_up";
+        anim.delay = 100;
+        assertEquals(0f, AnimFrame.of(anim, 50).alpha());
+        assertEquals(12, AnimFrame.of(anim, 50).dy());
+        assertEquals(AnimFrame.NONE, AnimFrame.of(anim, 400));
+        assertEquals(AnimFrame.NONE, AnimFrame.of(null, 0));
+    }
+
+    @Test
+    void deletingAScrollAreaFreesItsChildren() {
+        EditorState s = threeInARow();
+        Element scroll = new Element("sc", ElementType.SCROLL, new Rect(0, 0, 50, 50));
+        s.gui().elements.add(scroll);
+        Element child = s.gui().find("a").orElseThrow();
+        s.setScrollParent(child, "sc");
+        child.rect.y = 500;
+        s.clamp(child);
+        assertEquals(500, child.rect.y);
+        assertEquals(500, s.contentBottom() - 10);
+        s.select("sc", false);
+        s.deleteSelected();
+        assertNull(child.parent);
+        assertEquals(90, child.rect.y);
+    }
 }

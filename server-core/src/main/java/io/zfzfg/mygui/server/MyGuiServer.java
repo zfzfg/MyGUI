@@ -407,41 +407,51 @@ public final class MyGuiServer {
                 else if (result == OpenResult.NOT_FOUND) error(session.player, env, "mygui.error.gui_not_found", String.valueOf(action.ref));
                 else if (result == OpenResult.OK) session.lastRun.put(clickKey, now);
             }
+            case OPEN_URL -> {
+                if (!CommandText.isWebUrl(action.url)) return;
+                session.lastRun.put(clickKey, now);
+                logClick(session, found.get(), "url", action.url, "ok");
+                JsonObject body = new JsonObject();
+                body.addProperty("url", action.url);
+                send(session.player, Envelope.of(Protocol.GUI_OPEN_URL, body));
+            }
             case RUN_PLAYER, RUN_CONSOLE -> runClick(session, env, found.get(), action, clickKey, now);
         }
     }
 
     private void runClick(Session session, Envelope env, Element element, Action action, String clickKey, long now) {
-        String command;
+        List<String> commands;
         boolean console;
-        String shown;
+        String templateName = null;
         if (action.command != null && !action.command.isBlank()) {
             console = action.type == ActionType.RUN_CONSOLE;
             if (console) {
                 if (action.permission == null || action.permission.isBlank() || !platform.hasPermission(session.player, action.permission)) {
-                    denyClick(session, env, element, "console", action.command);
+                    denyClick(session, env, element, "console", String.join(" ; ", action.commands()));
                     return;
                 }
             } else {
-                switch (platform.checkCommand(session.player, action.command)) {
-                    case UNKNOWN -> {
-                        logClick(session, element, "player", action.command, "unknown");
-                        error(session.player, env, "mygui.error.command_unknown", CommandText.firstToken(action.command));
-                        return;
+                // All links are checked first, so a chain never stops halfway over a missing right
+                for (String next : action.commands()) {
+                    switch (platform.checkCommand(session.player, next)) {
+                        case UNKNOWN -> {
+                            logClick(session, element, "player", next, "unknown");
+                            error(session.player, env, "mygui.error.command_unknown", CommandText.firstToken(next));
+                            return;
+                        }
+                        case DENIED -> {
+                            denyClick(session, env, element, "player", next);
+                            return;
+                        }
+                        case OK -> { }
                     }
-                    case DENIED -> {
-                        denyClick(session, env, element, "player", action.command);
-                        return;
-                    }
-                    case OK -> { }
                 }
                 if (action.permission != null && !action.permission.isBlank() && !platform.hasPermission(session.player, action.permission)) {
                     denyClick(session, env, element, "player", action.command);
                     return;
                 }
             }
-            command = action.command;
-            shown = action.command;
+            commands = action.commands();
         } else {
             Optional<ActionWhitelist.Entry> entry = actions.get(action.ref);
             if (entry.isEmpty()) {
@@ -454,26 +464,29 @@ public final class MyGuiServer {
                 return;
             }
             console = template.asConsole();
-            command = template.command();
-            shown = action.ref;
+            commands = List.of(template.command());
+            templateName = action.ref;
         }
-        String expanded = ActionWhitelist.expand(command, platform.name(session.player));
-        boolean found;
-        try {
-            found = console ? platform.runAsConsole(expanded) : platform.runAsPlayer(session.player, expanded);
-        } catch (RuntimeException ex) {
-            platform.logger().warning("Command failed for " + platform.name(session.player) + " on " + element.id + ": " + ex.getMessage());
-            logClick(session, element, console ? "console" : "player", shown, "error");
-            error(session.player, env, "mygui.error.command_failed");
-            return;
-        }
-        if (!found) {
-            logClick(session, element, console ? "console" : "player", shown, "unknown");
-            error(session.player, env, "mygui.error.command_unknown", CommandText.firstToken(command));
-            return;
+        for (String command : commands) {
+            String shown = templateName != null ? templateName : command;
+            String expanded = ActionWhitelist.expand(command, platform.name(session.player));
+            boolean found;
+            try {
+                found = console ? platform.runAsConsole(expanded) : platform.runAsPlayer(session.player, expanded);
+            } catch (RuntimeException ex) {
+                platform.logger().warning("Command failed for " + platform.name(session.player) + " on " + element.id + ": " + ex.getMessage());
+                logClick(session, element, console ? "console" : "player", shown, "error");
+                error(session.player, env, "mygui.error.command_failed");
+                return;
+            }
+            if (!found) {
+                logClick(session, element, console ? "console" : "player", shown, "unknown");
+                error(session.player, env, "mygui.error.command_unknown", CommandText.firstToken(command));
+                return;
+            }
+            logClick(session, element, console ? "console" : "player", shown, "ok");
         }
         session.lastRun.put(clickKey, now);
-        logClick(session, element, console ? "console" : "player", shown, "ok");
         if (action.feedback != null && !action.feedback.isBlank())
             toast(session.player, "mygui.action.feedback", ActionWhitelist.expand(action.feedback, platform.name(session.player)));
         if (Boolean.TRUE.equals(action.closeAfter)) closeGui(session.player);
@@ -628,8 +641,10 @@ public final class MyGuiServer {
                 if (!exists(action.ref)) warn(out, element.id, "mygui.validation.gui_missing", action.ref);
                 else if (meta.access(action.ref).mode() == GuiAccess.Mode.ADMIN) warn(out, element.id, "mygui.validation.admin_gui", action.ref);
             } else if (action.type.isRun() && action.command != null && !action.command.isBlank()) {
-                if (platform.checkCommand(viewer, action.command) == CommandAccess.UNKNOWN)
-                    warn(out, element.id, "mygui.validation.command_unknown", CommandText.firstToken(action.command));
+                for (String next : action.commands()) {
+                    if (platform.checkCommand(viewer, next) == CommandAccess.UNKNOWN)
+                        warn(out, element.id, "mygui.validation.command_unknown", CommandText.firstToken(next));
+                }
                 if (action.type == ActionType.RUN_CONSOLE && (action.permission == null || action.permission.isBlank()))
                     warn(out, element.id, "mygui.validation.permission_required");
             }
@@ -934,6 +949,14 @@ public final class MyGuiServer {
                 action.command = CommandText.normalize(action.command);
                 if (action.command.isBlank()) action.command = null;
             }
+            if (action.more != null) {
+                List<String> chain = new ArrayList<>();
+                for (String next : action.more) {
+                    String clean = CommandText.normalize(next);
+                    if (clean != null && !clean.isBlank()) chain.add(clean);
+                }
+                action.more = chain.isEmpty() ? null : chain;
+            }
             if (action.ref != null && action.ref.isBlank()) action.ref = null;
             action.permission = CommandText.permission(action.permission);
             String denied = CommandText.whenDenied(action.whenDenied);
@@ -969,11 +992,13 @@ public final class MyGuiServer {
             if (tuple == null || known.contains(tuple)) continue;
             Action action = element.action;
             if (action.command == null || action.command.isBlank()) continue;
-            String token = CommandText.firstToken(action.command);
-            switch (platform.checkCommand(creator, action.command)) {
-                case UNKNOWN -> out.add(new ValidationIssue(element.id, "mygui.validation.command_unknown", token));
-                case DENIED -> out.add(new ValidationIssue(element.id, "mygui.validation.command_no_permission", token));
-                case OK -> { }
+            for (String next : action.commands()) {
+                String token = CommandText.firstToken(next);
+                switch (platform.checkCommand(creator, next)) {
+                    case UNKNOWN -> out.add(new ValidationIssue(element.id, "mygui.validation.command_unknown", token));
+                    case DENIED -> out.add(new ValidationIssue(element.id, "mygui.validation.command_no_permission", token));
+                    case OK -> { }
+                }
             }
             if (action.type == ActionType.RUN_CONSOLE && !platform.hasPermission(creator, Permissions.COMMAND_CONSOLE))
                 out.add(new ValidationIssue(element.id, "mygui.validation.console_no_permission"));
@@ -1019,7 +1044,7 @@ public final class MyGuiServer {
         if (action.command != null && !action.command.isBlank()) {
             if (action.type == ActionType.RUN_CONSOLE)
                 return action.permission != null && !action.permission.isBlank() && platform.hasPermission(player, action.permission);
-            if (platform.checkCommand(player, action.command) != CommandAccess.OK) return false;
+            for (String next : action.commands()) if (platform.checkCommand(player, next) != CommandAccess.OK) return false;
             return action.permission == null || action.permission.isBlank() || platform.hasPermission(player, action.permission);
         }
         Optional<ActionWhitelist.Entry> entry = actions.get(action.ref);
@@ -1032,7 +1057,7 @@ public final class MyGuiServer {
         Action action = element.action;
         if (action == null || action.type == null) return false;
         return switch (action.type) {
-            case CLOSE -> false;
+            case CLOSE, OPEN_URL -> false;
             case OPEN_GUI -> action.ref != null && !mayOpen(player, action.ref);
             case RUN_PLAYER, RUN_CONSOLE -> !allowedToRun(player, action);
         };

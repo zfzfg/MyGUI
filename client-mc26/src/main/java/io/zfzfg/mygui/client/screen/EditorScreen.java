@@ -32,6 +32,7 @@ import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.model.Action;
 import io.zfzfg.mygui.common.model.ActionType;
+import io.zfzfg.mygui.common.model.Anim;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
@@ -642,7 +643,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     private void clampPan() {
         int limitX = Math.max(0, Math.round(doc.gui().size.w * zoom) - canvasW) / 2 + 40;
-        int limitY = Math.max(0, Math.round(doc.gui().size.h * zoom) - canvasH) + 40;
+        int limitY = Math.max(0, Math.round(doc.contentBottom() * zoom) - canvasH) + 40;
         panX = Math.clamp(panX, -limitX, limitX);
         panY = Math.clamp(panY, -limitY, limitY);
     }
@@ -850,6 +851,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             case SLIDER -> "⊷";
             case TEXT_INPUT -> "⌨";
             case ITEM -> "◆";
+            case SCROLL -> "≡";
         };
     }
 
@@ -1116,6 +1118,19 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                     "el.y", Component.literal("Y"), e.rect.y, v -> setRect(e, e.rect.x, v, e.rect.w, e.rect.h));
             in.pair("el.w", Tr.c("mygui.prop.width"), e.rect.w, v -> setRect(e, e.rect.x, e.rect.y, v, e.rect.h),
                     "el.h", Tr.c("mygui.prop.height"), e.rect.h, v -> setRect(e, e.rect.x, e.rect.y, e.rect.w, v));
+            if (t == ElementType.SCROLL) {
+                in.hint(Tr.c("mygui.inspector.scroll.hint"));
+            } else if (doc.gui().elements.stream().anyMatch(o -> o.type == ElementType.SCROLL)) {
+                in.label(Tr.c("mygui.prop.scroll_parent"));
+                in.dropdown(e.parent == null ? Tr.c("mygui.prop.scroll_parent.none") : Component.literal(e.parent), () -> {
+                    List<ListPopup.Option> opts = new ArrayList<>();
+                    opts.add(new ListPopup.Option(Tr.c("mygui.prop.scroll_parent.none"), () -> mutate(() -> doc.setScrollParent(e, null)), e.parent == null, false));
+                    for (Element o : doc.gui().elements) {
+                        if (o.type == ElementType.SCROLL) opts.add(new ListPopup.Option(Component.literal(o.id), () -> mutate(() -> doc.setScrollParent(e, o.id)), o.id.equals(e.parent), false));
+                    }
+                    return opts;
+                });
+            }
         }
 
         if (t.hasText()) {
@@ -1191,6 +1206,28 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                 e.tooltip = v.isBlank() ? null : v;
                 return true;
             }, null);
+            in.label(Tr.c("mygui.prop.anim"));
+            String preset = e.anim == null ? null : e.anim.preset;
+            in.dropdown(Tr.c("mygui.prop.anim." + (preset == null ? "none" : preset)), () -> {
+                List<ListPopup.Option> opts = new ArrayList<>();
+                opts.add(new ListPopup.Option(Tr.c("mygui.prop.anim.none"), () -> mutate(() -> e.anim = null), preset == null, false));
+                for (String id : Anim.PRESETS) {
+                    opts.add(new ListPopup.Option(Tr.c("mygui.prop.anim." + id), () -> mutate(() -> {
+                        if (e.anim == null) e.anim = new Anim();
+                        e.anim.preset = id;
+                    }), id.equals(preset), false));
+                }
+                return opts;
+            });
+            if (e.anim != null) {
+                in.pair("el.anim.duration", Tr.c("mygui.prop.anim.duration"), e.anim.duration == null ? Anim.DEFAULT_DURATION : e.anim.duration, v -> {
+                    e.anim.duration = v;
+                    return v >= 0 && v <= Limits.MAX_ANIM_MS;
+                }, "el.anim.delay", Tr.c("mygui.prop.anim.delay"), e.anim.delay == null ? 0 : e.anim.delay, v -> {
+                    e.anim.delay = v == 0 ? null : v;
+                    return v >= 0 && v <= Limits.MAX_ANIM_MS;
+                });
+            }
             if (t.isClickable() || t == ElementType.SLIDER) {
                 in.picker(Tr.c("mygui.prop.hover_sound"), e.hoverSound, () -> soundEntries(id -> mutate(() -> e.hoverSound = id)), () -> mutate(() -> e.hoverSound = null));
                 in.picker(Tr.c("mygui.prop.click_sound"), e.clickSound, () -> soundEntries(id -> mutate(() -> e.clickSound = id)), () -> mutate(() -> e.clickSound = null));
@@ -1235,13 +1272,20 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     private void actionInspector(Insp in, Element e) {
         ActionType type = e.action == null ? null : e.action.type;
-        String kind = type == null ? "none" : type == ActionType.OPEN_GUI ? "open_gui" : type == ActionType.CLOSE ? "close" : "run";
+        String kind = type == null ? "none" : type == ActionType.OPEN_GUI ? "open_gui" : type == ActionType.OPEN_URL ? "open_url" : type == ActionType.CLOSE ? "close" : "run";
         in.label(Tr.c("mygui.prop.action_type"));
         in.dropdown(Tr.c("mygui.action." + kind), () -> List.of(
                 new ListPopup.Option(Tr.c("mygui.action.none"), () -> setActionKind(e, null), type == null, false),
                 new ListPopup.Option(Tr.c("mygui.action.close"), () -> setActionKind(e, "close"), type == ActionType.CLOSE, false),
                 new ListPopup.Option(Tr.c("mygui.action.open_gui"), () -> setActionKind(e, "open"), type == ActionType.OPEN_GUI, false),
+                new ListPopup.Option(Tr.c("mygui.action.open_url"), () -> setActionKind(e, "url"), type == ActionType.OPEN_URL, false),
                 new ListPopup.Option(Tr.c("mygui.action.run"), () -> setActionKind(e, "run"), type != null && type.isRun(), false)));
+        if (type == ActionType.OPEN_URL) {
+            in.text("el.url", Tr.c("mygui.prop.url"), e.action.url, Limits.MAX_URL_LENGTH, value -> {
+                e.action.url = value.isBlank() ? null : value.strip();
+                return CommandText.isWebUrl(e.action.url);
+            }, Tr.c("mygui.prop.url.tip"));
+        }
         if (type == ActionType.OPEN_GUI) openGuiFields(in, e);
         else if (type != null && type.isRun()) runFields(in, e);
     }
@@ -1256,6 +1300,12 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             switch (kind) {
                 case "close" -> action.type = ActionType.CLOSE;
                 case "open" -> action.type = ActionType.OPEN_GUI;
+                case "url" -> {
+                    action.type = ActionType.OPEN_URL;
+                    action.command = null;
+                    action.more = null;
+                    action.ref = null;
+                }
                 default -> {
                     if (action.type == null || !action.type.isRun()) action.type = ActionType.RUN_PLAYER;
                     if (action.type == ActionType.RUN_CONSOLE && (action.permission == null || action.permission.isBlank()))
@@ -1340,6 +1390,31 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                         () -> openSuggest(action.command == null ? "" : action.command));
             }
             in.y += 18;
+            int chain = action.more == null ? 0 : action.more.size();
+            for (int i = 0; i < chain; i++) {
+                int index = i;
+                in.text("el.more." + i, Tr.c("mygui.prop.command_next", i + 2), action.more.get(i), Limits.MAX_COMMAND_LENGTH, value -> {
+                    String next = CommandText.normalize(value);
+                    action.more.set(index, next == null ? "" : next);
+                    return next != null && !next.isBlank() && CommandText.validate(next) == null;
+                }, null);
+            }
+            in.buttons(List.of(Tr.c("mygui.inspector.chain.add"), Tr.c("mygui.inspector.chain.remove")), List.of(() -> {
+                if ((action.more == null ? 1 : action.more.size() + 1) >= Limits.MAX_CHAIN_COMMANDS) {
+                    Toasts.info(Tr.c("mygui.validation.chain_length", Limits.MAX_CHAIN_COMMANDS));
+                    return;
+                }
+                mutate(() -> {
+                    if (action.more == null) action.more = new ArrayList<>();
+                    action.more.add("");
+                });
+            }, () -> {
+                if (action.more == null || action.more.isEmpty()) return;
+                mutate(() -> {
+                    action.more.removeLast();
+                    if (action.more.isEmpty()) action.more = null;
+                });
+            }), -1);
             boolean console = action.type == ActionType.RUN_CONSOLE;
             boolean allowed = ClientSession.canConsole();
             in.label(Tr.c("mygui.prop.run_as"));
@@ -1403,12 +1478,14 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     private void useOwnCommand(Element e) {
         Action action = e.action;
         if (action.ref != null) action.ref = null;
+        action.url = null;
         if (action.command == null) action.command = "";
     }
 
     private void useTemplate(Element e) {
         Action action = e.action;
         action.command = null;
+        action.more = null;
         if (action.ref == null && !actionNames.isEmpty()) action.ref = actionNames.get(0);
     }
 
@@ -1480,7 +1557,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         List<ListPopup.Option> opts = new ArrayList<>();
         for (Element element : doc.gui().elements) {
             if (element.action == null || element.action.type == null || !element.action.type.isRun()) continue;
-            String text = element.action.command != null ? element.action.command : element.action.ref;
+            String text = element.action.command != null ? String.join(" ; ", element.action.commands()) : element.action.ref;
             if (text == null) continue;
             String id = element.id;
             opts.add(new ListPopup.Option(Component.literal(id + "  " + text), () -> {
@@ -1501,7 +1578,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         e.rect.y = y;
         e.rect.w = w;
         e.rect.h = h;
-        doc.clamp(e.rect);
+        doc.clamp(e);
         return true;
     }
 
@@ -1914,7 +1991,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                     if (orig == null) continue;
                     e.rect.x = orig.x + offX;
                     e.rect.y = orig.y + offY;
-                    doc.clamp(e.rect);
+                    doc.clamp(e);
                 }
             }
             case RESIZE -> {
@@ -1930,7 +2007,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                 x0 = Math.max(0, Math.min(x0, x1 - 2));
                 y0 = Math.max(0, Math.min(y0, y1 - 2));
                 x1 = Math.min(doc.gui().size.w, Math.max(x1, x0 + 2));
-                y1 = Math.min(doc.gui().size.h, Math.max(y1, y0 + 2));
+                y1 = Math.min(doc.maxBottom(p), Math.max(y1, y0 + 2));
                 List<Snapping.Guide> found = new ArrayList<>();
                 if (!event.hasAltDown()) {
                     List<Rect> others = new ArrayList<>();
@@ -1945,7 +2022,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                     Rect kept = Snapping.keepAspect(o, h, x0, y0, x1, y1);
                     guides = List.of();
                     // Past the GUI edge the proportions can't hold, so the element waits there
-                    if (kept.x < 0 || kept.y < 0 || kept.right() > doc.gui().size.w || kept.bottom() > doc.gui().size.h) return true;
+                    if (kept.x < 0 || kept.y < 0 || kept.right() > doc.gui().size.w || kept.bottom() > doc.maxBottom(p)) return true;
                     x0 = kept.x;
                     y0 = kept.y;
                     x1 = kept.right();

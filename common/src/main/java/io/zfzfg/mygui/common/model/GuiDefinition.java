@@ -21,6 +21,13 @@ public class GuiDefinition {
         return Optional.empty();
     }
 
+    /** How far a scroll element can scroll: from its own bottom to the lowest child. */
+    public int scrollMax(Element scroll) {
+        int bottom = scroll.rect.bottom();
+        if (elements != null) for (Element e : elements) if (scroll.id.equals(e.parent)) bottom = Math.max(bottom, e.rect.bottom());
+        return bottom - scroll.rect.bottom();
+    }
+
     public static class Size {
         public int w, h;
 

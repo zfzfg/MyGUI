@@ -43,6 +43,8 @@ public final class PlayerGuiScreen extends Screen {
     private final Ui ui = new Ui();
     private int ox, oy;
     private float scale = 1;
+    private boolean opened;
+    private boolean keepSession;
     private boolean closedByServer;
     private Popup popup;
     private String draggingSlider;
@@ -74,6 +76,11 @@ public final class PlayerGuiScreen extends Screen {
     @Override
     protected void init() {
         EditorLook.leave(this);
+        if (!opened) {
+            // Only once: init() runs again after a resize or the link confirmation
+            opened = true;
+            if (!EditorLook.settings().reduceMotion) state.openedAt = System.currentTimeMillis();
+        }
         scale = GuiFit.scale(gui.size.w, gui.size.h, width, height);
         ox = Math.round((width - gui.size.w * scale) / 2);
         oy = Math.round((height - gui.size.h * scale) / 2);
@@ -118,10 +125,39 @@ public final class PlayerGuiScreen extends Screen {
         Toasts.render(g);
     }
 
+    /** A child of a scroll element is shifted by the scroll position and only reachable inside its parent. */
+    private boolean hits(Element e, double x, double y) {
+        if (e.parent == null) return e.rect.contains(x, y);
+        Element parent = gui.find(e.parent).orElse(null);
+        return parent != null && parent.rect.contains(x, y) && e.rect.contains(x, y + scrollOf(parent));
+    }
+
+    private int scrollOf(Element scroll) {
+        return Math.clamp(state.scrolls.getOrDefault(scroll.id, 0), 0, gui.scrollMax(scroll));
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+        if (popup != null) return popup.scrolled(scrollY);
+        double gx = (x - ox) / scale, gy = (y - oy) / scale;
+        for (int i = gui.elements.size() - 1; i >= 0; i--) {
+            Element e = gui.elements.get(i);
+            if (e.type != ElementType.SCROLL || !e.rect.contains(gx, gy)) continue;
+            state.scrolls.put(e.id, Math.clamp(scrollOf(e) - Math.round(scrollY * 12), 0, gui.scrollMax(e)));
+            return true;
+        }
+        return super.mouseScrolled(x, y, scrollX, scrollY);
+    }
+
+    /** The next screen is the link confirmation, which returns here. The server's open GUI must stay valid. */
+    public void keepSessionOnce() {
+        keepSession = true;
+    }
+
     private Element tooltipAt(double x, double y) {
         for (int i = gui.elements.size() - 1; i >= 0; i--) {
             Element e = gui.elements.get(i);
-            if (e.tooltip != null && !e.tooltip.isBlank() && e.rect.contains(x, y)) return e;
+            if (e.tooltip != null && !e.tooltip.isBlank() && hits(e, x, y)) return e;
         }
         return null;
     }
@@ -129,7 +165,7 @@ public final class PlayerGuiScreen extends Screen {
     private Element interactiveAt(double x, double y) {
         for (int i = gui.elements.size() - 1; i >= 0; i--) {
             Element e = gui.elements.get(i);
-            if (e.rect.contains(x, y) && (e.type.isClickable() || e.type == ElementType.SLIDER || e.type == ElementType.TEXT_INPUT
+            if (hits(e, x, y) && (e.type.isClickable() || e.type == ElementType.SLIDER || e.type == ElementType.TEXT_INPUT
                     || (e.playerEditable != null && !e.playerEditable.isEmpty()))) return e;
         }
         return null;
@@ -198,7 +234,7 @@ public final class PlayerGuiScreen extends Screen {
         else if (e.action != null) minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
         if (e.action == null) return;
         if (previewParent != null) {
-            String detail = e.action.command != null ? e.action.command : (e.action.ref == null ? "" : e.action.ref);
+            String detail = e.action.url != null ? e.action.url : e.action.command != null ? String.join(" ; ", e.action.commands()) : (e.action.ref == null ? "" : e.action.ref);
             Toasts.info(Tr.c("mygui.preview.action", Tr.c("mygui.action." + e.action.type.name().toLowerCase(java.util.Locale.ROOT)), detail));
             return;
         }
@@ -298,6 +334,10 @@ public final class PlayerGuiScreen extends Screen {
 
     @Override
     public void removed() {
+        if (keepSession) {
+            keepSession = false;
+            return;
+        }
         if (previewParent == null && !closedByServer) {
             JsonObject b = new JsonObject();
             b.addProperty("gui", gui.id);

@@ -53,6 +53,7 @@ errors shown on the element, clear German and English texts.
 - **Actions**: a button runs either an entry from `actions.yml` (`ref`) or a command text that a creator
   entered (`command`). The creator picks the execution mode per button: `player` (the clicker runs it)
   or `console` (run with console rights). Storing a console command also needs `mygui.command.console`.
+  A button may chain up to 8 commands (`more`); `GuiDiff.tuple` covers the whole chain, so a changed chain is rechecked against the creator's rights. `open_url` stores a validated http(s) link, the server sends it only after a click and the client always asks.
   The client sends the command text only on save
   (`editor.commit`), and only players with `mygui.creator` may save command text. The server checks it
   then against the creator's rights, stores it in its own GUI

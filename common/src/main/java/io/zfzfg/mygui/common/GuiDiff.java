@@ -45,7 +45,9 @@ public final class GuiDiff {
         String command = blank(a.command);
         String ref = blank(a.ref);
         if (command == null && ref == null) return null;
-        return a.type.name() + "\0" + n(command) + "\0" + n(ref) + "\0" + n(blank(a.permission));
+        // Includes the chained commands: a changed chain must count as new, or it would skip the rights check
+        return a.type.name() + "\0" + n(command) + "\0" + n(ref) + "\0" + n(blank(a.permission))
+                + (a.more == null || a.more.isEmpty() ? "" : "\0" + String.join("\0", a.commands()));
     }
 
     private static boolean commandChanged(Element before, Element after) {

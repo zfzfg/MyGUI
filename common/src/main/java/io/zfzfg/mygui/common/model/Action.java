@@ -1,5 +1,8 @@
 package io.zfzfg.mygui.common.model;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * What a click does. A button runs either a template ({@link #ref}) from the server's
  * {@code actions.yml} or a command typed by a creator ({@link #command}). Players never
@@ -12,6 +15,10 @@ public class Action {
     public String ref;
     /** Free-text command without a leading slash. Exactly one of {@link #command} and {@link #ref} for {@code run_*}. */
     public String command;
+    /** Further commands after {@link #command}, same mode and permission. Not for templates. Stripped from the player view. */
+    public List<String> more;
+    /** Target of {@link ActionType#OPEN_URL}, http or https. Stripped from the player view. */
+    public String url;
     /** Extra permission required to click. Console commands must set one; {@code mygui.public} means everyone. */
     public String permission;
     /** Close the GUI after the command runs. Ignored for {@link ActionType#OPEN_GUI}. */
@@ -29,6 +36,14 @@ public class Action {
     public String whenDenied;
 
     public Action() {}
+
+    /** All free-text commands in run order. */
+    public List<String> commands() {
+        List<String> out = new ArrayList<>();
+        if (command != null && !command.isBlank()) out.add(command);
+        if (more != null) for (String next : more) if (next != null && !next.isBlank()) out.add(next);
+        return out;
+    }
 
     public Action(ActionType type, String ref) {
         this.type = type;

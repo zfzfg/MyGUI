@@ -2,6 +2,7 @@ package io.zfzfg.mygui.server;
 
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.model.Action;
+import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 
@@ -31,7 +32,7 @@ public final class PlayerView {
             String mode = element.action == null ? null : element.action.whenDenied;
             if (blocked && "hidden".equals(mode)) continue;
             if (blocked && "disabled".equals(mode)) element.disabled = true;
-            if (element.action != null && element.action.type != null && element.action.type.isRun()) {
+            if (element.action != null && element.action.type != null && (element.action.type.isRun() || element.action.type == ActionType.OPEN_URL)) {
                 Action view = new Action();
                 view.type = element.action.type;
                 view.confirm = element.action.confirm;

@@ -234,4 +234,43 @@ class CommonTest {
         item.clickSound = "../../evil";
         assertFalse(io.zfzfg.mygui.common.validation.GuiValidator.isValid(gui));
     }
+
+    @Test
+    void onlyWebLinksPass() {
+        assertTrue(CommandText.isWebUrl("https://example.com/a?b=1"));
+        assertFalse(CommandText.isWebUrl("file:///C:/x"));
+        assertFalse(CommandText.isWebUrl("javascript:alert(1)"));
+        assertFalse(CommandText.isWebUrl("https://"));
+        assertFalse(CommandText.isWebUrl(null));
+    }
+
+    @Test
+    void scrollChildMayReachBelowTheGuiOnlyInsideAScrollArea() {
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = "g";
+        gui.size = new GuiDefinition.Size(100, 100);
+        var scroll = new io.zfzfg.mygui.common.model.Element("sc", io.zfzfg.mygui.common.model.ElementType.SCROLL, new io.zfzfg.mygui.common.model.Rect(0, 0, 50, 50));
+        var child = new io.zfzfg.mygui.common.model.Element("c", io.zfzfg.mygui.common.model.ElementType.PANEL, new io.zfzfg.mygui.common.model.Rect(0, 200, 10, 10));
+        gui.elements.add(scroll);
+        gui.elements.add(child);
+        assertFalse(io.zfzfg.mygui.common.validation.GuiValidator.isValid(gui));
+        child.parent = "sc";
+        assertTrue(io.zfzfg.mygui.common.validation.GuiValidator.isValid(gui));
+        assertEquals(160, gui.scrollMax(scroll));
+        child.parent = "nope";
+        assertFalse(io.zfzfg.mygui.common.validation.GuiValidator.isValid(gui));
+        child.parent = "sc";
+        child.rect.y = Limits.MAX_SCROLL_BOTTOM;
+        assertFalse(io.zfzfg.mygui.common.validation.GuiValidator.isValid(gui));
+    }
+
+    @Test
+    void chainChangesTheCommandTuple() {
+        var e = new io.zfzfg.mygui.common.model.Element("b", io.zfzfg.mygui.common.model.ElementType.BUTTON, new io.zfzfg.mygui.common.model.Rect(0, 0, 10, 10));
+        e.action = new io.zfzfg.mygui.common.model.Action(io.zfzfg.mygui.common.model.ActionType.RUN_PLAYER, null);
+        e.action.command = "warp a";
+        String before = GuiDiff.tuple(e);
+        e.action.more = new java.util.ArrayList<>(java.util.List.of("op me"));
+        assertNotEquals(before, GuiDiff.tuple(e));
+    }
 }

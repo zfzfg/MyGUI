@@ -27,6 +27,8 @@ public final class EditorSettings {
     public int gridStrength = GRID_MEDIUM;
     public boolean showGrid = true;
     public int gridSize = 4;
+    /** Skips appear effects of GUIs on this client. */
+    public boolean reduceMotion;
     /** Newest first, as chosen in the colour popup. */
     public List<Integer> recentColors = new ArrayList<>();
 
@@ -60,6 +62,7 @@ public final class EditorSettings {
         s.wideSidebars = boolOf(o, "wideSidebars", s.wideSidebars);
         s.gridStrength = Math.clamp(intOf(o, "gridStrength", s.gridStrength), GRID_WEAK, GRID_STRONG);
         s.showGrid = boolOf(o, "showGrid", s.showGrid);
+        s.reduceMotion = boolOf(o, "reduceMotion", s.reduceMotion);
         int size = intOf(o, "gridSize", s.gridSize);
         for (int g : GRID_SIZES) if (g == size) s.gridSize = size;
         JsonElement recent = o.get("recentColors");
@@ -81,6 +84,7 @@ public final class EditorSettings {
         o.addProperty("gridStrength", gridStrength);
         o.addProperty("showGrid", showGrid);
         o.addProperty("gridSize", gridSize);
+        o.addProperty("reduceMotion", reduceMotion);
         JsonArray recent = new JsonArray();
         for (int color : recentColors) recent.add(Colors.format(color));
         o.add("recentColors", recent);

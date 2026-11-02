@@ -108,6 +108,8 @@ public final class EditorSettingsScreen extends Screen implements EditorLook.Set
         y = segments(y, Tr.c("mygui.settings.grid_size"), null, sizes, s().gridIndex(), v -> s().gridSize = EditorSettings.GRID_SIZES[v]);
         ui.checkbox(formX, y + 1, formW, Tr.c("mygui.settings.show_grid"), s().showGrid, () -> change(() -> s().showGrid = !s().showGrid));
         y += ROW + 2;
+        ui.checkbox(formX, y + 1, formW, Tr.c("mygui.settings.reduce_motion"), s().reduceMotion, () -> change(() -> s().reduceMotion = !s().reduceMotion));
+        y += ROW + 2;
 
         int bw = (formW - 4) / 2;
         ui.button(formX, y, bw, 16, Tr.c("mygui.settings.reset"), Ui.Kind.NORMAL, true, null, () -> {

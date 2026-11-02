@@ -1,6 +1,7 @@
 package io.zfzfg.mygui.client.render;
 
 import com.google.gson.JsonObject;
+import io.zfzfg.mygui.client.core.AnimFrame;
 import io.zfzfg.mygui.client.core.ImageFit;
 import io.zfzfg.mygui.client.core.StyleResolver;
 import io.zfzfg.mygui.client.ui.Tr;
@@ -12,6 +13,7 @@ import io.zfzfg.mygui.common.model.Rect;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.network.chat.Component;
@@ -36,9 +38,74 @@ public final class GuiPainter {
         public final Map<String, Boolean> toggles = new HashMap<>();
         public final Map<String, Double> sliders = new HashMap<>();
         public final Map<String, String> inputs = new HashMap<>();
+        /** Scroll position per scroll element. */
+        public final Map<String, Integer> scrolls = new HashMap<>();
+        /** When the GUI opened, 0 = no appear effects. */
+        public long openedAt;
     }
 
+    /** Opacity of the element being painted. Rendering is single-threaded and it is reset after each element. */
+    private static float alpha = 1;
+
     private GuiPainter() {}
+
+    private static int a(int argb) {
+        if (alpha >= 1) return argb;
+        return (Math.round((argb >>> 24) * alpha) << 24) | (argb & 0xFFFFFF);
+    }
+
+    /** Draws one element with its appear effect. With a state (player view), scroll children are drawn inside their parent. */
+    private static void paintAnimated(GuiGraphicsExtractor g, Font font, GuiDefinition gui, Element e, JsonObject overrides, State state) {
+        JsonObject ov = overrides != null && overrides.has(e.id) && overrides.get(e.id).isJsonObject() ? overrides.getAsJsonObject(e.id) : null;
+        AnimFrame frame = state != null && state.openedAt > 0 && e.anim != null ? AnimFrame.of(e.anim, System.currentTimeMillis() - state.openedAt) : AnimFrame.NONE;
+        if (frame.alpha() < 0.02f) return;
+        Rect r = e.rect;
+        var pose = g.pose();
+        pose.pushMatrix();
+        pose.translate(frame.dx(), frame.dy());
+        if (frame.scale() != 1) {
+            pose.translate(r.x + r.w / 2f, r.y + r.h / 2f);
+            pose.scale(frame.scale(), frame.scale());
+            pose.translate(-(r.x + r.w / 2f), -(r.y + r.h / 2f));
+        }
+        alpha = frame.alpha();
+        paintElement(g, font, e, ov, state);
+        alpha = 1;
+        if (e.type == ElementType.SCROLL && state != null) paintScrolled(g, font, gui, e, overrides, state);
+        pose.popMatrix();
+    }
+
+    private static void paintScrolled(GuiGraphicsExtractor g, Font font, GuiDefinition gui, Element scroll, JsonObject overrides, State state) {
+        Rect r = scroll.rect;
+        int max = gui.scrollMax(scroll), offset = Math.clamp(state.scrolls.getOrDefault(scroll.id, 0), 0, max);
+        g.enableScissor(r.x, r.y, r.right(), r.bottom());
+        var pose = g.pose();
+        pose.pushMatrix();
+        pose.translate(0, -offset);
+        for (Element child : gui.elements)
+            if (child != null && child.type != null && child.rect != null && scroll.id.equals(child.parent)) paintAnimated(g, font, gui, child, overrides, state);
+        pose.popMatrix();
+        g.disableScissor();
+        if (max > 0) {
+            int barH = Math.max(6, r.h * r.h / (r.h + max)), barY = r.y + (r.h - barH) * offset / max;
+            g.fill(r.right() - 2, barY, r.right(), barY + barH, 0xC0FFFFFF);
+        }
+    }
+
+    /** A fading image needs the tinted blit, the plain one has no opacity. */
+    private static void blitImage(GuiGraphicsExtractor g, Identifier tex, int[] size, ImageFit fit) {
+        if (alpha >= 1 || size == null) {
+            g.blit(tex, fit.x(), fit.y(), fit.x() + fit.w(), fit.y() + fit.h(), fit.u0(), fit.u1(), fit.v0(), fit.v1());
+            return;
+        }
+        int rw = Math.max(1, Math.round((fit.u1() - fit.u0()) * size[0])), rh = Math.max(1, Math.round((fit.v1() - fit.v0()) * size[1]));
+        var pose = g.pose();
+        pose.pushMatrix();
+        pose.translate(fit.x(), fit.y());
+        pose.scale(fit.w() / (float) rw, fit.h() / (float) rh);
+        g.blit(RenderPipelines.GUI_TEXTURED, tex, 0, 0, fit.u0() * size[0], fit.v0() * size[1], rw, rh, rw, rh, size[0], size[1], a(0xFFFFFFFF));
+        pose.popMatrix();
+    }
 
     public static void paint(GuiGraphicsExtractor g, GuiDefinition gui, JsonObject overrides, State state) {
         paint(g, gui, overrides, state, e -> false);
@@ -62,8 +129,9 @@ public final class GuiPainter {
         if (gui.elements == null) return;
         for (Element e : gui.elements) {
             if (e == null || e.type == null || e.rect == null || skip.test(e)) continue;
-            JsonObject ov = overrides != null && overrides.has(e.id) && overrides.get(e.id).isJsonObject() ? overrides.getAsJsonObject(e.id) : null;
-            paintElement(g, font, e, ov, state);
+            // In the player view a child is drawn by its scroll parent. The editor shows it in place, even below the GUI.
+            if (state != null && e.parent != null) continue;
+            paintAnimated(g, font, gui, e, overrides, state);
         }
     }
 
@@ -72,19 +140,24 @@ public final class GuiPainter {
         boolean disabled = Boolean.TRUE.equals(e.disabled);
         boolean hovered = !disabled && state != null && e.id != null && e.id.equals(state.hovered);
         boolean pressed = hovered && e.id.equals(state.pressed);
-        int color = hovered ? StyleResolver.hoverColor(e, ov) : StyleResolver.color(e, ov);
-        int border = StyleResolver.border(e, ov);
-        int textColor = hovered ? StyleResolver.hoverTextColor(e, ov) : StyleResolver.textColor(e, ov);
+        int color = a(hovered ? StyleResolver.hoverColor(e, ov) : StyleResolver.color(e, ov));
+        int border = a(StyleResolver.border(e, ov));
+        int textColor = a(hovered ? StyleResolver.hoverTextColor(e, ov) : StyleResolver.textColor(e, ov));
         String text = e.text == null ? "" : e.text;
 
         switch (e.type) {
             case PANEL -> gradientBox(g, e, r, color, border, false);
+            case SCROLL -> {
+                box(g, r, color, border);
+                // The editor marks the area, players only see the box
+                if (state == null) g.outline(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 0x60FFFFFF);
+            }
             case ITEM -> {
                 box(g, r, color, border);
                 ItemStack stack = stack(e);
                 if (stack.isEmpty()) {
                     placeholder(g, r);
-                } else {
+                } else if (alpha >= 0.5f) { // Item rendering has no opacity, so it pops in halfway
                     float s = Math.min(r.w, r.h) / 16f;
                     var pose = g.pose();
                     pose.pushMatrix();
@@ -100,7 +173,7 @@ public final class GuiPainter {
                 Identifier icon = icon(e);
                 if (icon != null) {
                     int s = Math.max(4, Math.min(r.h - 4, 16));
-                    g.blit(icon, r.x + 3, r.y + (r.h - s) / 2, r.x + 3 + s, r.y + (r.h - s) / 2 + s, 0, 1, 0, 1);
+                    blitImage(g, icon, TextureLoader.size(e.style.icon), new ImageFit(r.x + 3, r.y + (r.h - s) / 2, s, s, 0, 1, 0, 1));
                     textLeft = r.x + 5 + s;
                 }
                 textBlock(g, font, e, text, textLeft, r.y + (pressed ? 1 : 0), r.right() - 4 - textLeft, r.h, textColor, true);
@@ -115,7 +188,7 @@ public final class GuiPainter {
                     int[] size = TextureLoader.size(e.style.icon);
                     ImageFit fit = size == null ? ImageFit.of(null, 0, 0, r.x, r.y, r.w, r.h)
                             : ImageFit.of(e.style.fit, size[0], size[1], r.x, r.y, r.w, r.h);
-                    g.blit(tex, fit.x(), fit.y(), fit.x() + fit.w(), fit.y() + fit.h(), fit.u0(), fit.u1(), fit.v0(), fit.v1());
+                    blitImage(g, tex, size, fit);
                 }
                 else placeholder(g, r);
                 if ((border >>> 24) != 0) g.outline(r.x, r.y, r.w, r.h, border);
@@ -126,7 +199,7 @@ public final class GuiPainter {
                 int by = r.y + (r.h - s) / 2;
                 g.fill(r.x, by, r.x + s, by + s, color);
                 g.outline(r.x, by, s, s, hovered ? textColor : border);
-                if (on) g.fill(r.x + 2, by + 2, r.x + s - 2, by + s - 2, 0xFF7BE0A3);
+                if (on) g.fill(r.x + 2, by + 2, r.x + s - 2, by + s - 2, a(0xFF7BE0A3));
                 textBlock(g, font, e, text, r.x + s + 4, r.y, r.w - s - 4, r.h, textColor, false);
             }
             case SLIDER -> {
@@ -134,16 +207,16 @@ public final class GuiPainter {
                 double v = state != null && state.sliders.containsKey(e.id) ? state.sliders.get(e.id) : (e.value == null ? min : e.value);
                 double t = max > min ? (v - min) / (max - min) : 0;
                 int ty = r.y + r.h / 2;
-                g.fill(r.x, ty - 1, r.right(), ty + 1, border == 0 ? 0xFF334254 : border);
+                g.fill(r.x, ty - 1, r.right(), ty + 1, border == 0 ? a(0xFF334254) : border);
                 int kx = r.x + (int) Math.round(t * (r.w - 4));
-                g.fill(kx, r.y, kx + 4, r.bottom(), hovered ? StyleResolver.hoverColor(e, ov) : (color >>> 24 == 0 ? 0xFFEDF4FF : Colors.shade(color, 0.35f)));
+                g.fill(kx, r.y, kx + 4, r.bottom(), hovered ? color : a(color >>> 24 == 0 ? 0xFFEDF4FF : Colors.shade(color | 0xFF000000, 0.35f)));
             }
             case TEXT_INPUT -> {
                 box(g, r, color, (state != null && e.id.equals(state.focusedInput)) ? 0xFFFFFFFF : border);
                 String value = state != null ? state.inputs.getOrDefault(e.id, "") : "";
                 boolean empty = value.isEmpty();
                 String shown = empty ? (e.placeholder == null ? "" : e.placeholder) : value;
-                int c = empty ? 0xFF6B7C90 : textColor;
+                int c = empty ? a(0xFF6B7C90) : textColor;
                 String clipped = shown;
                 while (font.width(clipped) > r.w - 6 && !clipped.isEmpty()) clipped = empty ? clipped.substring(0, clipped.length() - 1) : clipped.substring(1);
                 g.text(font, clipped, r.x + 3, r.y + (r.h - 8) / 2, c, false);
@@ -171,7 +244,7 @@ public final class GuiPainter {
             box(g, r, color, border);
             return;
         }
-        g.fillGradient(r.x, r.y, r.right(), r.bottom(), color, Colors.parse(bottom, color));
+        g.fillGradient(r.x, r.y, r.right(), r.bottom(), color, a(Colors.parse(bottom, color)));
         if ((border >>> 24) != 0) g.outline(r.x, r.y, r.w, r.h, border);
     }
 

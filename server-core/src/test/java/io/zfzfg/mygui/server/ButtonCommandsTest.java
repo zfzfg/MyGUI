@@ -439,6 +439,46 @@ class ButtonCommandsTest {
         assertEquals(Protocol.EDITOR_REJECTED, last().type());
     }
 
+    @Test
+    void chainRunsInOrderAndChecksEveryLinkFirst() throws Exception {
+        Action action = command(ActionType.RUN_PLAYER, "warp a", null);
+        action.more = new java.util.ArrayList<>(java.util.List.of("/give b"));
+        assertNull(save(buttonGui("shop", "buy", action), true));
+        open();
+        assertFalse(last().body().toString().contains("give"));
+        click("shop", "buy");
+        assertEquals(java.util.List.of("warp a", "give b"), platform.asPlayer);
+
+        platform.commandAccess.put("give", CommandAccess.DENIED);
+        clock.addAndGet(1_000);
+        click("shop", "buy");
+        assertEquals(2, platform.asPlayer.size());
+    }
+
+    @Test
+    void addingToAKnownChainRechecksTheCreatorsRights() throws Exception {
+        assertNull(save(buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp a", null)), true));
+        platform.commandAccess.put("secret", CommandAccess.DENIED);
+        GuiDefinition next = server.versions().latest("shop").orElseThrow();
+        next.elements.get(0).action.more = new java.util.ArrayList<>(java.util.List.of("secret x"));
+        assertEquals("mygui.validation.command_no_permission", issue(save(next, true)));
+    }
+
+    @Test
+    void linkGoesThroughTheServerAndStaysOutOfTheView() throws Exception {
+        Action bad = new Action(ActionType.OPEN_URL, null);
+        bad.url = "file:///etc/passwd";
+        assertEquals("mygui.validation.url", issue(save(buttonGui("shop", "buy", bad), true)));
+        Action good = new Action(ActionType.OPEN_URL, null);
+        good.url = "https://example.com/secret";
+        assertNull(save(buttonGui("shop", "buy", good), true));
+        open();
+        assertFalse(last().body().toString().contains("example.com"));
+        click("shop", "buy");
+        assertEquals(Protocol.GUI_OPEN_URL, last().type());
+        assertEquals(good.url, last().str("url"));
+    }
+
     private void hello() {
         JsonObject body = new JsonObject();
         body.addProperty("protocol", Protocol.VERSION);

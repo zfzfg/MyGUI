@@ -257,6 +257,12 @@ public final class EditorState {
 
     public void deleteSelected() {
         gui.elements.removeIf(e -> selection.contains(e.id));
+        for (Element e : gui.elements) {
+            if (e.parent != null && selection.contains(e.parent)) {
+                e.parent = null;
+                clamp(e);
+            }
+        }
         selection.clear();
         revalidate();
     }
@@ -286,7 +292,7 @@ public final class EditorState {
             if (src.group != null) e.group = groups.computeIfAbsent(src.group, g -> uniqueGroup());
             e.rect.x += PASTE_OFFSET;
             e.rect.y += PASTE_OFFSET;
-            clamp(e.rect);
+            clamp(e);
             gui.elements.add(e);
             selection.add(e.id);
         }
@@ -298,7 +304,7 @@ public final class EditorState {
         for (Element e : selected()) {
             e.rect.x += dx;
             e.rect.y += dy;
-            clamp(e.rect);
+            clamp(e);
         }
         revalidate();
     }
@@ -411,8 +417,7 @@ public final class EditorState {
     public static Set<String> consoleCommands(GuiDefinition gui) {
         Set<String> out = new LinkedHashSet<>();
         for (Element e : gui.elements) {
-            if (e.action != null && e.action.type == ActionType.RUN_CONSOLE && e.action.command != null && !e.action.command.isBlank())
-                out.add(e.action.command);
+            if (e.action != null && e.action.type == ActionType.RUN_CONSOLE) out.addAll(e.action.commands());
         }
         return out;
     }
@@ -421,7 +426,7 @@ public final class EditorState {
     public void resizeGui(int w, int h) {
         gui.size.w = Math.max(Limits.MIN_GUI_SIZE, Math.min(Limits.MAX_GUI_WIDTH, w));
         gui.size.h = Math.max(Limits.MIN_GUI_SIZE, Math.min(Limits.MAX_GUI_HEIGHT, h));
-        for (Element e : gui.elements) clamp(e.rect);
+        for (Element e : gui.elements) clamp(e);
         revalidate();
     }
 
@@ -431,10 +436,39 @@ public final class EditorState {
         boolean wasSelected = selection.remove(e.id);
         if (locked.remove(e.id)) locked.add(newId);
         if (hidden.remove(e.id)) hidden.add(newId);
+        for (Element child : gui.elements) if (e.id.equals(child.parent)) child.parent = newId;
         e.id = newId;
         if (wasSelected) selection.add(newId);
         revalidate();
         return true;
+    }
+
+    /** Lowest y the element may reach. Children of a scroll element can go below the GUI. */
+    public int maxBottom(Element e) {
+        return e.parent != null ? Limits.MAX_SCROLL_BOTTOM : gui.size.h;
+    }
+
+    /** Lowest point of all content, for panning the canvas down to scrolled children. */
+    public int contentBottom() {
+        int bottom = gui.size.h;
+        for (Element e : gui.elements) bottom = Math.max(bottom, e.rect.bottom());
+        return bottom;
+    }
+
+    public void clamp(Element e) {
+        Rect r = e.rect;
+        int maxBottom = maxBottom(e);
+        r.w = Math.max(1, Math.min(gui.size.w, r.w));
+        r.h = Math.max(1, Math.min(maxBottom, r.h));
+        r.x = Math.max(0, Math.min(gui.size.w - r.w, r.x));
+        r.y = Math.max(0, Math.min(maxBottom - r.h, r.y));
+    }
+
+    /** Puts an element into a scroll element, or back out with {@code null}. */
+    public void setScrollParent(Element e, String parentId) {
+        e.parent = parentId;
+        clamp(e);
+        revalidate();
     }
 
     public void clamp(Rect r) {

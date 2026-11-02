@@ -14,6 +14,12 @@ public final class Limits {
     public static final int MAX_COMMAND_LENGTH = 1024;
     public static final int MAX_PERMISSION_LENGTH = 128;
     public static final int MAX_COOLDOWN_SECONDS = 3600;
+    public static final int MAX_URL_LENGTH = 512;
+    /** Commands per button, including the first. */
+    public static final int MAX_CHAIN_COMMANDS = 8;
+    /** Lowest y a child of a scroll element may reach. */
+    public static final int MAX_SCROLL_BOTTOM = 1024;
+    public static final int MAX_ANIM_MS = 2000;
     /** Always on, not configurable. Drops extra clicks from a modified client. */
     public static final int MIN_CLICK_GAP_MS = 250;
     public static final int MAX_VERSIONS_PER_GUI = 50;

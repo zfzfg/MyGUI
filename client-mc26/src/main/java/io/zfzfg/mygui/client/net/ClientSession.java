@@ -1,6 +1,9 @@
 package io.zfzfg.mygui.client.net;
 
 import com.google.gson.JsonObject;
+import io.zfzfg.mygui.common.CommandText;
+import net.minecraft.client.gui.screens.ConfirmLinkScreen;
+import java.net.URI;
 import io.zfzfg.mygui.client.MyGuiClient;
 import io.zfzfg.mygui.client.render.TextureLoader;
 import io.zfzfg.mygui.client.screen.EditorScreen;
@@ -163,6 +166,13 @@ public final class ClientSession {
                             parent, versionPreview, env.integer("version", 0)));
                 } catch (GuiCodec.CodecException e) {
                     notify(Tr.c(e.key, e.detail == null ? "" : e.detail), true);
+                }
+            }
+            case Protocol.GUI_OPEN_URL -> {
+                String url = env.str("url");
+                if (CommandText.isWebUrl(url) && screen instanceof PlayerGuiScreen p) {
+                    p.keepSessionOnce();
+                    ConfirmLinkScreen.confirmLinkNow(screen, URI.create(url));
                 }
             }
             case Protocol.GUI_CLOSE -> {

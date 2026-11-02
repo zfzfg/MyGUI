@@ -178,9 +178,11 @@ MyGUI/
 - **Schema 3 ergänzt optional:** `style.color2` und `background.color2` (vertikaler Verlauf), `style.fit` (`stretch`, `contain`, `cover`), `item` (Item-ID ohne Daten), `tooltip`, `hoverSound` und `clickSound` (Vanilla-Ton-IDs, nur beim Client), `group` (nur Editor, `PlayerView` entfernt es).
 - **Farben** werden als `#AARRGGBB` gespeichert.
 - **Koordinaten** sind GUI-Pixel relativ zur linken oberen Ecke der GUI. Die GUI wird auf dem Bildschirm zentriert.
-- **Aktionen:** `open_gui` (ref = GUI-ID), `close`, `run_player`/`run_console`. Bei `run_*` steht entweder `command` (Freitext) oder `ref` (Vorlage). Dazu optional `permission`, `closeAfter`, `cooldown`, `confirm`, `feedback`, `whenDenied`.
+- **Scroll-Bereich:** Element vom Typ `scroll`. Kinder verweisen über `parent` darauf und bleiben flach in der Liste. Ihr `rect` nutzt GUI-Koordinaten und darf bis y = 1024 reichen. Der Editor zeigt sie an Ort und Stelle (auch unter der GUI), die Spieler-Ansicht beschneidet und verschiebt sie.
+- **Einblend-Effekt:** `anim` mit `preset` (`fade`, `slide_up`, `slide_down`, `slide_left`, `slide_right`, `scale`), `duration` und `delay` bis 2000 ms. Läuft nur beim Client, dort abschaltbar. Items haben keine Deckkraft und erscheinen deshalb nach der halben Einblendung.
+- **Aktionen:** `open_gui` (ref = GUI-ID), `close`, `open_url` (`url`, nur http/https; der Server schickt `gui.open_url` erst nach dem Klick, der Client fragt immer nach), `run_player`/`run_console`. Bei `run_*` steht entweder `command` (Freitext) oder `ref` (Vorlage). Zu `command` kann `more` bis zu 7 weitere Befehle mit demselben Modus ergänzen: Der Server prüft vor dem Start alle Rechte und stoppt beim ersten Fehler. Dazu optional `permission`, `closeAfter`, `cooldown`, `confirm`, `feedback`, `whenDenied`.
 - **Versionierung:** `schema` wird beim Laden geprüft. Ältere Schemata laufen durch `SchemaMigrator`, neuere werden abgelehnt. Ältere Schemata bleiben gültig: die Schritte setzen nur die Nummer.
-- **Spieler sehen keine Befehle.** `gui.open` geht durch `PlayerView` und enthält bei `run_*` nur `type` und `confirm`.
+- **Spieler sehen keine Befehle.** `gui.open` geht durch `PlayerView` und enthält bei `run_*` und `open_url` nur `type` und `confirm`.
 
 ### Befehls-Vorlagen (`plugins/MyGUI/actions.yml`)
 

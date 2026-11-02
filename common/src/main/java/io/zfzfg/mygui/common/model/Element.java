@@ -29,6 +29,10 @@ public class Element {
     public String hoverSound, clickSound;
     /** Elements with the same value select together in the editor. Players never receive it. */
     public String group;
+    /** Id of the scroll element this one scrolls inside. Rect stays in GUI coordinates and may reach below the GUI. */
+    public String parent;
+    /** Optional appear effect. */
+    public Anim anim;
 
     public Element() {}
 

@@ -5,6 +5,7 @@ import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.model.Action;
+import io.zfzfg.mygui.common.model.Anim;
 import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.ElementType;
@@ -66,7 +67,7 @@ public final class GuiValidator {
                 continue;
             }
             if (e.rect == null || e.rect.w < 1 || e.rect.h < 1 || e.rect.x < 0 || e.rect.y < 0
-                    || e.rect.right() > gui.size.w || e.rect.bottom() > gui.size.h)
+                    || e.rect.right() > gui.size.w || e.rect.bottom() > (e.parent != null ? Limits.MAX_SCROLL_BOTTOM : gui.size.h))
                 out.add(new ValidationIssue(id, "mygui.validation.outside"));
             if (e.text != null && e.text.length() > Limits.MAX_TEXT_LENGTH)
                 out.add(new ValidationIssue(id, "mygui.validation.text_length", Limits.MAX_TEXT_LENGTH));
@@ -90,6 +91,12 @@ public final class GuiValidator {
             if (e.type == ElementType.ITEM ? !Ids.isResource(e.item) : e.item != null) out.add(new ValidationIssue(id, "mygui.validation.item"));
             if ((e.hoverSound != null && !Ids.isResource(e.hoverSound)) || (e.clickSound != null && !Ids.isResource(e.clickSound)))
                 out.add(new ValidationIssue(id, "mygui.validation.sound"));
+            if (e.parent != null) {
+                boolean ok = e.type != ElementType.SCROLL && gui.find(e.parent).filter(p -> p.type == ElementType.SCROLL).isPresent();
+                if (!ok) out.add(new ValidationIssue(id, "mygui.validation.scroll_parent"));
+            }
+            if (e.anim != null && (!Anim.PRESETS.contains(e.anim.preset) || outOfRange(e.anim.duration) || outOfRange(e.anim.delay)))
+                out.add(new ValidationIssue(id, "mygui.validation.anim", Limits.MAX_ANIM_MS));
             if (e.group != null && !Ids.isValid(e.group)) out.add(new ValidationIssue(id, "mygui.validation.group"));
             if (e.min != null && e.max != null && e.min >= e.max) out.add(new ValidationIssue(id, "mygui.validation.slider_range"));
             if (e.playerEditable != null) {
@@ -99,6 +106,10 @@ public final class GuiValidator {
             action(out, id, e.action, actionExists, guiExists);
         }
         return out;
+    }
+
+    private static boolean outOfRange(Integer ms) {
+        return ms != null && (ms < 0 || ms > Limits.MAX_ANIM_MS);
     }
 
     public static boolean isValid(GuiDefinition gui) {
@@ -120,6 +131,9 @@ public final class GuiValidator {
         if (!CommandText.whenDeniedOk(a.whenDenied)) out.add(new ValidationIssue(id, "mygui.validation.when_denied"));
         switch (a.type) {
             case CLOSE -> {}
+            case OPEN_URL -> {
+                if (!CommandText.isWebUrl(a.url)) out.add(new ValidationIssue(id, "mygui.validation.url"));
+            }
             case OPEN_GUI -> {
                 if (!Ids.isValid(a.ref)) out.add(new ValidationIssue(id, "mygui.validation.action_ref"));
                 else if (guiExists != null && !guiExists.test(a.ref)) out.add(new ValidationIssue(id, "mygui.validation.gui_missing", a.ref));
@@ -136,11 +150,19 @@ public final class GuiValidator {
             return;
         }
         if (hasRef) {
+            if (a.more != null && !a.more.isEmpty()) out.add(new ValidationIssue(id, "mygui.validation.chain_template"));
             if (!Ids.isValid(a.ref)) out.add(new ValidationIssue(id, "mygui.validation.action_ref"));
             else if (actionExists != null && !actionExists.test(a.ref)) out.add(new ValidationIssue(id, "mygui.validation.action_missing", a.ref));
         } else {
             String key = CommandText.validate(CommandText.normalize(a.command));
             if (key != null) out.add(new ValidationIssue(id, key, Limits.MAX_COMMAND_LENGTH));
+            if (a.more != null) {
+                if (a.more.size() + 1 > Limits.MAX_CHAIN_COMMANDS) out.add(new ValidationIssue(id, "mygui.validation.chain_length", Limits.MAX_CHAIN_COMMANDS));
+                for (String next : a.more) {
+                    String nextKey = CommandText.validate(CommandText.normalize(next));
+                    if (nextKey != null) out.add(new ValidationIssue(id, nextKey, Limits.MAX_COMMAND_LENGTH));
+                }
+            }
             if (a.type == ActionType.RUN_CONSOLE && (a.permission == null || a.permission.isBlank()))
                 out.add(new ValidationIssue(id, "mygui.validation.permission_required"));
         }

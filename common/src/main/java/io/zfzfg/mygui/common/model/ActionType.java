@@ -6,6 +6,8 @@ public enum ActionType {
     /** {@code ref} is the target GUI id. */
     @SerializedName("open_gui") OPEN_GUI,
     @SerializedName("close") CLOSE,
+    /** {@code url} opens after the player confirmed it on their client. */
+    @SerializedName("open_url") OPEN_URL,
     /** The clicker runs {@code command}, or the template named by {@code ref}. */
     @SerializedName("run_player") RUN_PLAYER,
     /** Console runs {@code command}, or the template named by {@code ref}. For a template the file's {@code as} wins. */

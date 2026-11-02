@@ -1,5 +1,7 @@
 package io.zfzfg.mygui.common;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -41,6 +43,18 @@ public final class CommandText {
         Matcher m = PLACEHOLDER.matcher(normalized);
         while (m.find()) if (!"player".equals(m.group(1))) return "mygui.validation.command_placeholder";
         return null;
+    }
+
+    /** Only http and https with a host, so a button can't start another program through a custom scheme. */
+    public static boolean isWebUrl(String url) {
+        if (url == null || url.isBlank() || url.length() > Limits.MAX_URL_LENGTH || hasControl(url)) return false;
+        try {
+            URI uri = new URI(url);
+            String scheme = uri.getScheme();
+            return uri.getHost() != null && ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme));
+        } catch (URISyntaxException e) {
+            return false;
+        }
     }
 
     /** Lowercase node, no wildcards. Callers lowercase before storing. */
