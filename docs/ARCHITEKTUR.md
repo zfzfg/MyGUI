@@ -204,7 +204,7 @@ MyGUI/
 - **Einblend-Effekt:** `anim` mit `preset` (`fade`, `slide_up`, `slide_down`, `slide_left`, `slide_right`, `scale`), `duration` und `delay` bis 2000 ms. Läuft nur beim Client, dort abschaltbar. Items haben keine Deckkraft und erscheinen deshalb nach der halben Einblendung.
 - **Aktionen:** `open_gui` (ref = GUI-ID), `close`, `open_url` (`url`, nur http/https; der Server schickt `gui.open_url` erst nach dem Klick, der Client fragt immer nach), `run_player`/`run_console`. Bei `run_*` steht entweder `command` (Freitext) oder `ref` (Vorlage). Zu `command` kann `more` bis zu 7 weitere Befehle mit demselben Modus ergänzen: Der Server prüft vor dem Start alle Rechte und stoppt beim ersten Fehler. Dazu optional `permission`, `closeAfter`, `cooldown`, `confirm`, `feedback`, `whenDenied`.
 - **Versionierung:** `schema` wird beim Laden geprüft. Ältere Schemata laufen durch `SchemaMigrator`, neuere werden abgelehnt. Ältere Schemata bleiben gültig: die Schritte setzen meist nur die Nummer.
-- **Spieler sehen keine Befehle.** `gui.open` geht durch `PlayerView` und enthält bei `run_*` und `open_url` nur `type` und `confirm`.
+- **Spieler sehen keine Befehle.** `gui.open` geht durch `PlayerView` und enthält bei jeder Aktion nur `type` und `confirm`. Kann ein Knopf nicht laufen, nennt die Fehlermeldung den Befehl oder die Vorlage nur Spielern mit `mygui.creator`, alle anderen bekommen `mygui.error.button_broken`.
 
 ### Befehls-Vorlagen (`plugins/MyGUI/actions.yml`)
 
@@ -221,6 +221,8 @@ Vorlagen sind optional. Ein Creator mit `mygui.creator` kann den Befehl auch dir
 ### Versionen und Zugriff
 
 `guis/<id>.json` ist die freigegebene Fassung. `guis/<id>.meta.json` enthält nur, wer öffnen darf (`all`, `permission`, `admin`). Der Verlauf liegt in `versions/<id>/`. Speichern erzeugt eine neue Version und ändert die freigegebene Datei nicht. `/mygui open` und `open_gui` öffnen immer die freigegebene Version. Alte Versionen sind reine Ansicht (`gui.view`, Recht `mygui.versions`).
+
+Fällt ein Schritt beim Speichern aus, geht der Index im Speicher auf den Stand der Platte zurück. Versionsdateien werden erst gelöscht, wenn der neue Index geschrieben ist. Fehlt `index.json` oder ist sie defekt, wird sie beim Start aus den Versionsdateien neu aufgebaut: Nachrichten und Autoren fehlen dann, jede Fassung und jede Nummer bleibt. Die defekte Datei bleibt als `index.broken.<n>.json` liegen. Ein Schema-Schritt erzeugt keine neue Version. Wie das geprüft wird, steht in [TESTING.md](TESTING.md).
 
 ### Spieleranpassungen (`plugins/MyGUI/players/<uuid>.json`)
 

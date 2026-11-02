@@ -1,0 +1,27 @@
+// One-off mutation test, not part of the build: ./gradlew --init-script test-env/pit.init.gradle :common:pitest :server-core:pitest --no-configuration-cache
+// Reports: <module>/build/reports/pitest
+initscript {
+    repositories { gradlePluginPortal() }
+    dependencies { classpath 'info.solidsoft.gradle.pitest:gradle-pitest-plugin:1.19.0' }
+}
+def targets = [
+    'common': ['io.zfzfg.mygui.common.validation.GuiValidator', 'io.zfzfg.mygui.common.CommandText', 'io.zfzfg.mygui.common.protocol.ChunkAssembler', 'io.zfzfg.mygui.common.ListExpander'],
+    'server-core': ['io.zfzfg.mygui.server.PlayerView', 'io.zfzfg.mygui.server.storage.VersionStore'],
+]
+allprojects {
+    afterEvaluate { p ->
+        if (!targets.containsKey(p.name)) return
+        p.apply plugin: info.solidsoft.gradle.pitest.PitestPlugin
+        p.pitest {
+            targetClasses = targets[p.name]
+            targetTests = ['io.zfzfg.mygui.*Test']
+            pitestVersion = '1.20.4'
+            junit5PluginVersion = '1.2.3'
+            threads = 8
+            outputFormats = ['XML', 'HTML']
+            timestampedReports = false
+            jvmArgs = ['-Dmygui.fuzz.runs=30', '-Djava.awt.headless=true']
+            failWhenNoMutations = false
+        }
+    }
+}

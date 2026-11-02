@@ -1,6 +1,5 @@
 package io.zfzfg.mygui.common;
 
-import io.zfzfg.mygui.common.model.Action;
 import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.GuiDefinition;
@@ -31,19 +30,18 @@ public final class PreviewView {
 
         List<Element> kept = new ArrayList<>();
         for (Element element : expanded) {
-            if (element == null) continue;
+            if (element == null || element.id == null) continue;
             element.group = null;
             if (element.rowIndex == null) {
                 if (element.text != null) element.text = Placeholders.preview(element.text);
                 if (element.tooltip != null) element.tooltip = Placeholders.preview(element.tooltip);
                 if (element.placeholder != null) element.placeholder = Placeholders.preview(element.placeholder);
             }
-            if (element.action != null && element.action.type != null
-                    && (element.action.type.isRun() || element.action.type == ActionType.OPEN_URL)) {
-                Action view = new Action();
-                view.type = element.action.type;
-                view.confirm = element.action.confirm;
-                element.action = view;
+            if (element.action != null) {
+                // The preview toast names the target GUI. Everything else stays out, like in the player view.
+                String target = element.action.type == ActionType.OPEN_GUI ? element.action.ref : null;
+                element.action = element.action.forPlayer();
+                element.action.ref = target;
             }
             kept.add(element);
         }

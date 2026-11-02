@@ -1,0 +1,176 @@
+{
+  "schema": 6,
+  "id": "v1",
+  "title": "Schema 1",
+  "size": {
+    "w": 300,
+    "h": 200
+  },
+  "background": {
+    "color": "#FF101010",
+    "border": "#FF202020",
+    "texture": "abababababababababababababababababababababababababababababababab"
+  },
+  "elements": [
+    {
+      "id": "panel",
+      "type": "panel",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 50,
+        "h": 50
+      },
+      "style": {
+        "color": "#FF112233",
+        "hoverColor": "#FF223344",
+        "textColor": "#FFFFFFFF",
+        "hoverTextColor": "#FFEEEEEE",
+        "border": "#FF000000",
+        "align": "center",
+        "scale": 2,
+        "shadow": true,
+        "icon": "abababababababababababababababababababababababababababababababab"
+      },
+      "playerEditable": [
+        "style.color",
+        "style.border"
+      ]
+    },
+    {
+      "id": "label",
+      "type": "label",
+      "rect": {
+        "x": 60,
+        "y": 0,
+        "w": 50,
+        "h": 10
+      },
+      "text": "Label",
+      "style": {},
+      "playerEditable": []
+    },
+    {
+      "id": "image",
+      "type": "image",
+      "rect": {
+        "x": 60,
+        "y": 15,
+        "w": 16,
+        "h": 16
+      },
+      "style": {
+        "icon": "abababababababababababababababababababababababababababababababab"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "buy",
+      "type": "button",
+      "rect": {
+        "x": 60,
+        "y": 35,
+        "w": 50,
+        "h": 20
+      },
+      "text": "Buy",
+      "style": {},
+      "action": {
+        "type": "run_console",
+        "ref": "shop_buy"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "kit",
+      "type": "button",
+      "rect": {
+        "x": 60,
+        "y": 60,
+        "w": 50,
+        "h": 20
+      },
+      "text": "Kit",
+      "style": {},
+      "action": {
+        "type": "run_player",
+        "ref": "vip"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "next",
+      "type": "button",
+      "rect": {
+        "x": 60,
+        "y": 85,
+        "w": 50,
+        "h": 20
+      },
+      "text": "Next",
+      "style": {},
+      "action": {
+        "type": "open_gui",
+        "ref": "v1"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "close",
+      "type": "button",
+      "rect": {
+        "x": 60,
+        "y": 110,
+        "w": 50,
+        "h": 20
+      },
+      "text": "Close",
+      "style": {},
+      "action": {
+        "type": "close"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "toggle",
+      "type": "toggle",
+      "rect": {
+        "x": 120,
+        "y": 0,
+        "w": 50,
+        "h": 12
+      },
+      "style": {},
+      "playerEditable": [],
+      "checked": true
+    },
+    {
+      "id": "slider",
+      "type": "slider",
+      "rect": {
+        "x": 120,
+        "y": 20,
+        "w": 50,
+        "h": 12
+      },
+      "style": {},
+      "playerEditable": [],
+      "min": 0.0,
+      "max": 10.0,
+      "value": 2.5
+    },
+    {
+      "id": "input",
+      "type": "text_input",
+      "rect": {
+        "x": 120,
+        "y": 40,
+        "w": 50,
+        "h": 16
+      },
+      "style": {},
+      "playerEditable": [],
+      "placeholder": "Name"
+    }
+  ]
+}

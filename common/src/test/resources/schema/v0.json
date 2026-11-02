@@ -1,0 +1,156 @@
+{
+  "id": "v0",
+  "title": "Schema 0",
+  "size": {
+    "w": 300,
+    "h": 200
+  },
+  "background": {
+    "color": "#F01A222D"
+  },
+  "elements": [
+    {
+      "id": "panel",
+      "type": "panel",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 50,
+        "h": 50
+      },
+      "style": {
+        "color": "#FF112233",
+        "hoverColor": "#FF223344",
+        "textColor": "#FFFFFFFF",
+        "hoverTextColor": "#FFEEEEEE",
+        "border": "#FF000000",
+        "align": "center",
+        "scale": 2,
+        "shadow": true,
+        "icon": "abababababababababababababababababababababababababababababababab"
+      },
+      "playerEditable": [
+        "style.color",
+        "style.border"
+      ]
+    },
+    {
+      "id": "label",
+      "type": "label",
+      "text": "Label",
+      "rect": {
+        "x": 60,
+        "y": 0,
+        "w": 50,
+        "h": 10
+      }
+    },
+    {
+      "id": "image",
+      "type": "image",
+      "rect": {
+        "x": 60,
+        "y": 15,
+        "w": 16,
+        "h": 16
+      },
+      "style": {
+        "icon": "abababababababababababababababababababababababababababababababab"
+      }
+    },
+    {
+      "id": "buy",
+      "type": "button",
+      "text": "Buy",
+      "rect": {
+        "x": 60,
+        "y": 35,
+        "w": 50,
+        "h": 20
+      },
+      "action": {
+        "type": "run_console",
+        "ref": "shop_buy"
+      }
+    },
+    {
+      "id": "kit",
+      "type": "button",
+      "text": "Kit",
+      "rect": {
+        "x": 60,
+        "y": 60,
+        "w": 50,
+        "h": 20
+      },
+      "action": {
+        "type": "run_player",
+        "ref": "vip"
+      }
+    },
+    {
+      "id": "next",
+      "type": "button",
+      "text": "Next",
+      "rect": {
+        "x": 60,
+        "y": 85,
+        "w": 50,
+        "h": 20
+      },
+      "action": {
+        "type": "open_gui",
+        "ref": "v1"
+      }
+    },
+    {
+      "id": "close",
+      "type": "button",
+      "text": "Close",
+      "rect": {
+        "x": 60,
+        "y": 110,
+        "w": 50,
+        "h": 20
+      },
+      "action": {
+        "type": "close"
+      }
+    },
+    {
+      "id": "toggle",
+      "type": "toggle",
+      "rect": {
+        "x": 120,
+        "y": 0,
+        "w": 50,
+        "h": 12
+      },
+      "checked": true
+    },
+    {
+      "id": "slider",
+      "type": "slider",
+      "rect": {
+        "x": 120,
+        "y": 20,
+        "w": 50,
+        "h": 12
+      },
+      "min": 0.0,
+      "max": 10.0,
+      "value": 2.5
+    },
+    {
+      "id": "input",
+      "type": "text_input",
+      "placeholder": "Name",
+      "rect": {
+        "x": 120,
+        "y": 40,
+        "w": 50,
+        "h": 16
+      }
+    }
+  ]
+}

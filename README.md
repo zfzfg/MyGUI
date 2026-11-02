@@ -10,7 +10,7 @@ Architektur, Protokoll und Fahrplan stehen in [docs/ARCHITEKTUR.md](docs/ARCHITE
 ./gradlew build
 ```
 
-Der Build führt alle Tests aus und prüft mit `checkLang`, ob beide Sprachen dieselben Schlüssel haben. Die fertigen Jars liegen danach in `dist/`:
+Der Build führt alle Tests aus und prüft mit `checkLang`, ob Sprachdateien, Code und Plugin-Ressourcen zusammenpassen. Was die Tests zusichern und was vor einem Release läuft, steht in [docs/TESTING.md](docs/TESTING.md). Die fertigen Jars liegen danach in `dist/`:
 
 | Datei | Wohin |
 |---|---|

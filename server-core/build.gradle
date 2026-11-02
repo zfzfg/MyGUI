@@ -1,4 +1,5 @@
 // Platform-independent server logic (Paper today, a Fabric server adapter is possible later)
 dependencies {
     api project(':common')
+    testImplementation rootProject.findProject(':common').sourceSets.test.output
 }

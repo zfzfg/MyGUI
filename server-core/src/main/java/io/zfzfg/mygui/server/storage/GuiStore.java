@@ -50,7 +50,7 @@ public final class GuiStore {
                         log.warning("GUI " + name + " loaded with " + issues.size() + " problem(s): " + issues);
                     }
                     guis.put(id, gui);
-                } catch (GuiCodec.CodecException | IOException e) {
+                } catch (GuiCodec.CodecException | IOException | RuntimeException e) {
                     broken.add(name);
                     log.warning("GUI file " + name + " skipped: " + e.getMessage());
                 }

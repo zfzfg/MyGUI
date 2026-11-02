@@ -43,4 +43,5 @@ OldGuiCreatorForHTML
 # Test environment (generated)
 test-env/server/
 test-env/client/
+test-env/smoke/
 test-env/*.log

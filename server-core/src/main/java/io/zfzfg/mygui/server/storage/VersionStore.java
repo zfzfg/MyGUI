@@ -25,6 +25,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -33,10 +35,14 @@ import java.util.stream.Stream;
  *
  * <p>A publishing save writes the version file, then the released GUI, then the index.
  * The index is last so a crash cannot mark a version released before its bytes are the live file.
+ * Version files are deleted only after the index stopped naming them. When a step fails, the index in
+ * memory goes back to what the disk says. A broken or missing index is rebuilt from the version files.
  */
 public final class VersionStore {
     /** Stored as the version message when an admin edits {@code guis/<id>.json} by hand. */
     public static final String HAND_MESSAGE = "Von Hand geändert";
+
+    private static final Pattern VERSION_FILE = Pattern.compile("(\\d{1,9})\\.json");
 
     public enum Status { SAVED, UNCHANGED, TOO_MANY, NOT_FOUND, PROTECTED }
 
@@ -87,34 +93,109 @@ public final class VersionStore {
                     continue;
                 }
                 Path indexFile = folder.resolve("index.json");
-                if (!Files.exists(indexFile)) continue;
                 try {
-                    Index index = GuiCodec.GSON.fromJson(Files.readString(indexFile, StandardCharsets.UTF_8), Index.class);
-                    if (index == null || index.versions == null || index.schema > 1) throw new IOException("index");
-                    if (index.next < 1) index.next = 1;
-                    indexes.put(id, index);
+                    if (Files.exists(indexFile)) {
+                        indexes.put(id, readIndex(indexFile));
+                    } else if (!versionNumbers(folder).isEmpty()) {
+                        problems.add(id + "/index.json");
+                        log.warning("Version index " + id + " is missing and gets rebuilt");
+                        rebuild(id, folder, guis);
+                    }
                 } catch (RuntimeException | IOException e) {
                     problems.add(id + "/index.json");
-                    log.warning("Version index " + id + " skipped: " + e.getMessage());
+                    log.warning("Version index " + id + " is broken and gets rebuilt: " + e.getMessage());
+                    rebuildOrSkip(id, folder, guis, problems);
                 }
             }
         }
         for (String id : guis.ids()) {
-            Optional<GuiDefinition> disk = guis.get(id);
-            if (disk.isEmpty()) continue;
-            String hash = hash(disk.get());
-            Index index = indexes.get(id);
+            try {
+                adopt(id, guis, problems);
+            } catch (IOException e) {
+                // One GUI that cannot be written does not stop the others from loading
+                problems.add(id + " versions");
+                log.warning("GUI " + id + " could not join the version history: " + e.getMessage());
+            }
+        }
+        return problems;
+    }
+
+    private void adopt(String id, GuiStore guis, List<String> problems) throws IOException {
+        Optional<GuiDefinition> disk = guis.get(id);
+        if (disk.isEmpty()) return;
+        String hash = hash(disk.get());
+        Index index = indexes.get(id);
+        keepingIndexOnFailure(id, () -> {
             if (index == null) {
                 writeNew(disk.get(), null, null, null, true, null, guis::save);
             } else {
                 VersionMeta released = meta(index, index.released == null ? -1 : index.released);
-                if (released == null || !hash.equals(released.sha256)) {
+                if (released != null && !hash.equals(released.sha256) && read(id, released.v).map(VersionStore::hash).filter(hash::equals).isPresent()) {
+                    // Same GUI, read through a newer schema: the format moved on, nobody edited anything
+                    for (VersionMeta meta : index.versions) read(id, meta.v).ifPresent(gui -> meta.sha256 = hash(gui));
+                    writeIndex(id, index);
+                } else if (released == null || !hash.equals(released.sha256)) {
                     Outcome out = writeNew(disk.get(), HAND_MESSAGE, null, null, true, null, guis::save);
                     if (out.status == Status.TOO_MANY) problems.add(id + " versions");
                 }
             }
+            return null;
+        });
+    }
+
+    private static Index readIndex(Path file) throws IOException {
+        Index index = GuiCodec.GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), Index.class);
+        if (index == null || index.versions == null || index.versions.contains(null) || index.schema > 1) throw new IOException("index");
+        index.next = Math.max(Math.max(index.next, 1), highest(index) + 1);
+        return index;
+    }
+
+    private void rebuildOrSkip(String id, Path folder, GuiStore guis, List<String> problems) {
+        try {
+            rebuild(id, folder, guis);
+        } catch (IOException | RuntimeException e) {
+            problems.add(id + " versions");
+            log.warning("Version index " + id + " could not be rebuilt: " + e.getMessage());
         }
-        return problems;
+    }
+
+    /**
+     * Reads the history back from the version files. Messages and authors are gone, every design stays.
+     * An unreadable version keeps its file and its number. The broken index stays next to it for the admin.
+     */
+    private void rebuild(String id, Path folder, GuiStore guis) throws IOException {
+        Index index = new Index();
+        List<Integer> numbers = versionNumbers(folder);
+        Optional<String> live = guis.get(id).map(VersionStore::hash);
+        for (int number : numbers) {
+            index.next = Math.max(index.next, number + 1);
+            Optional<GuiDefinition> gui = read(id, number);
+            if (gui.isEmpty()) continue;
+            VersionMeta meta = new VersionMeta();
+            meta.v = number;
+            meta.at = Files.getLastModifiedTime(file(id, number)).toInstant().truncatedTo(ChronoUnit.SECONDS).toString();
+            meta.sha256 = hash(gui.get());
+            meta.title = gui.get().title == null ? "" : gui.get().title;
+            meta.commandCount = count(gui.get(), false);
+            meta.consoleCount = count(gui.get(), true);
+            index.versions.add(meta);
+            if (live.isPresent() && live.get().equals(meta.sha256)) index.released = number;
+        }
+        Path broken = folder.resolve("index.json");
+        if (Files.exists(broken)) {
+            int free = 0;
+            while (Files.exists(folder.resolve("index.broken." + free + ".json"))) free++;
+            Files.move(broken, folder.resolve("index.broken." + free + ".json"));
+        }
+        writeIndex(id, index);
+        indexes.put(id, index);
+    }
+
+    private static List<Integer> versionNumbers(Path folder) throws IOException {
+        try (Stream<Path> files = Files.list(folder)) {
+            return files.map(f -> VERSION_FILE.matcher(f.getFileName().toString()))
+                    .filter(Matcher::matches).map(m -> Integer.parseInt(m.group(1))).sorted().toList();
+        }
     }
 
     public synchronized boolean has(String id) {
@@ -202,7 +283,7 @@ public final class VersionStore {
     public synchronized Outcome save(GuiDefinition gui, String message, String by, String byName, boolean release,
                                      GuiDefinition baseline, Publisher publish) throws IOException {
         if (gui == null || !Ids.isValid(gui.id)) return new Outcome(Status.NOT_FOUND, 0, false);
-        return writeNew(gui, message, by, byName, release, baseline, publish);
+        return keepingIndexOnFailure(gui.id, () -> writeNew(gui, message, by, byName, release, baseline, publish));
     }
 
     public synchronized Outcome release(String id, int version, Publisher publish) throws IOException {
@@ -211,10 +292,12 @@ public final class VersionStore {
         if (index == null || meta(index, version) == null) return new Outcome(Status.NOT_FOUND, version, false);
         Optional<GuiDefinition> gui = read(id, version);
         if (gui.isEmpty()) return new Outcome(Status.NOT_FOUND, version, false);
-        index.released = version;
-        publish.publish(gui.get());
-        writeIndex(id, index);
-        return new Outcome(Status.SAVED, version, true);
+        return keepingIndexOnFailure(id, () -> {
+            index.released = version;
+            publish.publish(gui.get());
+            writeIndex(id, index);
+            return new Outcome(Status.SAVED, version, true);
+        });
     }
 
     /** Refuses the released version. Does not reuse its number. */
@@ -222,10 +305,12 @@ public final class VersionStore {
         Index index = indexes.get(id);
         if (!Ids.isValid(id) || index == null || meta(index, version) == null) return new Outcome(Status.NOT_FOUND, version, false);
         if (index.released != null && index.released == version) return new Outcome(Status.PROTECTED, version, false);
-        index.versions.removeIf(m -> m.v == version);
-        Files.deleteIfExists(file(id, version));
-        writeIndex(id, index);
-        return new Outcome(Status.SAVED, version, false);
+        return keepingIndexOnFailure(id, () -> {
+            index.versions.removeIf(m -> m.v == version);
+            writeIndex(id, index);
+            deleteFiles(id, List.of(version));
+            return new Outcome(Status.SAVED, version, false);
+        });
     }
 
     /** Drops every version except the released one and the newest. */
@@ -234,14 +319,15 @@ public final class VersionStore {
         if (index == null) return 0;
         int latest = highest(index);
         int released = index.released == null ? -1 : index.released;
-        List<VersionMeta> drop = new ArrayList<>();
-        for (VersionMeta meta : index.versions) if (meta.v != latest && meta.v != released) drop.add(meta);
-        for (VersionMeta meta : drop) {
-            index.versions.remove(meta);
-            Files.deleteIfExists(file(id, meta.v));
-        }
-        if (!drop.isEmpty()) writeIndex(id, index);
-        return drop.size();
+        List<Integer> drop = new ArrayList<>();
+        for (VersionMeta meta : index.versions) if (meta.v != latest && meta.v != released) drop.add(meta.v);
+        if (drop.isEmpty()) return 0;
+        return keepingIndexOnFailure(id, () -> {
+            index.versions.removeIf(meta -> drop.contains(meta.v));
+            writeIndex(id, index);
+            deleteFiles(id, drop);
+            return drop.size();
+        });
     }
 
     public synchronized boolean deleteGui(String id) throws IOException {
@@ -269,6 +355,23 @@ public final class VersionStore {
         void publish(GuiDefinition gui) throws IOException;
     }
 
+    private interface Step<T> {
+        T run() throws IOException;
+    }
+
+    /** A failed step puts the index in memory back, so it never names a state the disk does not have. */
+    private <T> T keepingIndexOnFailure(String id, Step<T> step) throws IOException {
+        Index before = indexes.get(id);
+        String snapshot = before == null ? null : GuiCodec.GSON.toJson(before);
+        try {
+            return step.run();
+        } catch (IOException | RuntimeException e) {
+            if (snapshot == null) indexes.remove(id);
+            else indexes.put(id, GuiCodec.GSON.fromJson(snapshot, Index.class));
+            throw e;
+        }
+    }
+
     private Outcome writeNew(GuiDefinition gui, String message, String by, String byName, boolean release,
                              GuiDefinition baseline, Publisher publish) throws IOException {
         String id = gui.id;
@@ -284,7 +387,8 @@ public final class VersionStore {
             }
             return new Outcome(Status.UNCHANGED, latest.v, index.released != null && index.released == latest.v);
         }
-        if (!makeRoom(id, index)) return new Outcome(Status.TOO_MANY, highest(index), false);
+        List<VersionMeta> dropped = makeRoom(index);
+        if (dropped == null) return new Outcome(Status.TOO_MANY, highest(index), false);
         int version = index.next++;
         VersionMeta meta = new VersionMeta();
         meta.v = version;
@@ -303,30 +407,38 @@ public final class VersionStore {
         meta.commandCount = count(gui, false);
         meta.consoleCount = count(gui, true);
         AtomicFiles.write(file(id, version), GuiCodec.toPrettyJson(gui));
+        index.versions.removeAll(dropped);
         index.versions.add(meta);
         if (release) {
             index.released = version;
             publish.publish(gui);
         }
         writeIndex(id, index);
+        deleteFiles(id, dropped.stream().map(m -> m.v).toList());
         return new Outcome(Status.SAVED, version, release);
     }
 
-    private boolean makeRoom(String id, Index index) throws IOException {
-        while (index.versions.size() >= Limits.MAX_VERSIONS_PER_GUI) {
-            int latest = highest(index);
-            int released = index.released == null ? -1 : index.released;
-            VersionMeta victim = null;
-            for (VersionMeta meta : index.versions) {
-                if (meta.v == latest || meta.v == released) continue;
-                if (meta.message != null && !meta.message.isBlank()) continue;
-                if (victim == null || meta.v < victim.v) victim = meta;
+    /** The oldest unlabeled versions that have to go for one more. {@code null} when too many are protected. */
+    private static List<VersionMeta> makeRoom(Index index) {
+        int excess = index.versions.size() - Limits.MAX_VERSIONS_PER_GUI + 1;
+        if (excess <= 0) return List.of();
+        int latest = highest(index);
+        int released = index.released == null ? -1 : index.released;
+        List<VersionMeta> dropped = index.versions.stream()
+                .filter(meta -> meta.v != latest && meta.v != released && (meta.message == null || meta.message.isBlank()))
+                .sorted(Comparator.comparingInt(meta -> meta.v)).limit(excess).toList();
+        return dropped.size() < excess ? null : dropped;
+    }
+
+    /** The index no longer names these. A file that stays behind is only unused disk space. */
+    private void deleteFiles(String id, List<Integer> numbers) {
+        for (int number : numbers) {
+            try {
+                Files.deleteIfExists(file(id, number));
+            } catch (IOException e) {
+                log.warning("Version " + id + "/" + number + " could not be deleted: " + e.getMessage());
             }
-            if (victim == null) return false;
-            index.versions.remove(victim);
-            Files.deleteIfExists(file(id, victim.v));
         }
-        return true;
     }
 
     private void writeIndex(String id, Index index) throws IOException {

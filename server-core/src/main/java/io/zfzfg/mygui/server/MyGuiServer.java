@@ -43,6 +43,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.logging.Level;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
@@ -389,6 +390,10 @@ public final class MyGuiServer {
         } catch (IOException e) {
             platform.logger().warning("Storage error: " + e.getMessage());
             error(player, env, "mygui.error.storage");
+        } catch (RuntimeException e) {
+            // Whatever a packet triggers stays here: the sender gets an answer and the next packet works
+            platform.logger().log(Level.SEVERE, "Failed to handle " + env.type() + " from " + platform.name(player), e);
+            error(player, env, "mygui.error.internal");
         }
     }
 
@@ -580,7 +585,7 @@ public final class MyGuiServer {
                     switch (platform.checkCommand(session.player, next)) {
                         case UNKNOWN -> {
                             logClick(session, element, "player", next, "unknown");
-                            error(session.player, env, "mygui.error.command_unknown", CommandText.firstToken(next));
+                            brokenButton(session, env, "mygui.error.command_unknown", CommandText.firstToken(next));
                             return;
                         }
                         case DENIED -> {
@@ -599,7 +604,7 @@ public final class MyGuiServer {
         } else {
             Optional<ActionWhitelist.Entry> entry = actions.get(action.ref);
             if (entry.isEmpty()) {
-                error(session.player, env, "mygui.error.action_missing", String.valueOf(action.ref));
+                brokenButton(session, env, "mygui.error.action_missing", String.valueOf(action.ref));
                 return;
             }
             ActionWhitelist.Entry template = entry.get();
@@ -625,7 +630,7 @@ public final class MyGuiServer {
             }
             if (!found) {
                 logClick(session, element, console ? "console" : "player", shown, "unknown");
-                error(session.player, env, "mygui.error.command_unknown", CommandText.firstToken(command));
+                brokenButton(session, env, "mygui.error.command_unknown", CommandText.firstToken(command));
                 return;
             }
             logClick(session, element, console ? "console" : "player", shown, "ok");
@@ -644,6 +649,12 @@ public final class MyGuiServer {
     private void logClick(Session session, Element element, String mode, String shown, String result) {
         platform.logger().info(platform.name(session.player) + " clicked " + session.openGui + "/" + element.id
                 + " [" + mode + "] " + shown + " -> " + result);
+    }
+
+    /** A button that cannot run. Only someone who can fix it reads which command or template is meant. */
+    private void brokenButton(Session session, Envelope env, String key, String detail) {
+        if (isCreator(session.player)) error(session.player, env, key, detail);
+        else error(session.player, env, "mygui.error.button_broken");
     }
 
     private void onCustom(Session session, Envelope env) throws IOException {

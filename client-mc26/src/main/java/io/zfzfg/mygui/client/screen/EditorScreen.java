@@ -434,7 +434,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         Path f = draftFile(id);
         try {
             if (!Files.isRegularFile(f)) return null;
-            GuiDefinition g = GuiCodec.fromJson(Files.readString(f, StandardCharsets.UTF_8));
+            // The copy fills in fields a damaged file has set to null, like a GUI that came from the server
+            GuiDefinition g = GuiCodec.copy(GuiCodec.fromJson(Files.readString(f, StandardCharsets.UTF_8)));
             if (GuiCodec.toJson(g).equals(GuiCodec.toJson(doc.gui()))) {
                 Files.deleteIfExists(f);
                 return null;

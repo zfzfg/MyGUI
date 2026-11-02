@@ -34,6 +34,8 @@ errors shown on the element, clear German and English texts.
 | `client-common/` | Version-independent client logic: `EditorState` (undo/redo, selection, clipboard), `Snapping`, `Templates`, `StyleResolver`, `Theme` (design tokens), `ImageConverter`, `TextureCache`. |
 | `client-mc26/` | Fabric mod for MC 26.3: `net/` (payload, `ClientSession`), `render/` (`GuiPainter`, `TextureLoader`), `screen/` (player view, editor, converter), `ui/` (small immediate-mode UI, popups, toasts), lang files. |
 | `docs/ARCHITEKTUR.md` | Architecture, protocol with examples, security concept, risks, roadmap. Keep it in sync. |
+| `docs/TESTING.md` | Quality promise, kinds of tests, release steps, manual checklist. |
+| `test-env/` | Throwaway Purpur server and dev client, smoke and end-to-end runs. |
 | `item-texture-studio.html` | Reference for the image converter (sizes, palette, steps). `ImageConverter` is its Java port. |
 | `docs/Future_Plans/` | Task descriptions for deferred work, e.g. `PROMPT_FABRIC_SERVER.md` (Fabric server adapter). Only on request. |
 
@@ -105,16 +107,24 @@ build_all.bat            # Windows: same build, then copies the jars to JARS/Cli
 ```
 
 - `./gradlew build` must stay green before you call a change done. If you can't run it, say so.
-- `checkLang` fails the build when `en_us.json` and `de_de.json` (client) or `messages_en/de.properties`
-  (Paper) don't have the same keys.
-- Unit tests cover pure logic in the three core modules (`CommonTest`, `MyGuiServerTest` with a fake
-  `PlatformBridge`, `ClientCoreTest`). Put new logic there when you can, so it stays testable.
-- There are no automated tests for screens or rendering. Behavior in the game is checked by hand:
-  Fabric client (`./gradlew :client-mc26:runClient` or the maintainer's Modrinth profile) joined to a
-  Paper/Purpur server with the plugin. Singleplayer has no plugin, so `/mygui` doesn't exist there.
-  When a change is only unit-tested or only compiled, say that it still needs an in-game check.
-- A local Purpur 26.3 server lives in `../Plugins/server`. For smoke tests copy it (jar, `libraries/`,
-  `versions/`, `cache/`) to a temporary folder and run it there. **Never start or modify the original.**
+- [docs/TESTING.md](docs/TESTING.md) holds the quality promise and which test proves which part of it.
+  Keep it in sync.
+- `checkLang` fails the build when the language files differ in keys or arguments, a `mygui.*` key in the
+  code has no text, a permission constant is missing from `plugin.yml` or a template in `actions.yml` is incomplete.
+- JaCoCo fails the build below `coverageFloor` in `build.gradle`. Raise those values after adding tests, never lower them.
+- Unit tests cover pure logic in the three core modules. Put new logic there when you can, so it stays testable.
+  `server-core` tests use `TestServer` and `FakePlatform`, which records logged failures in `severe`.
+- **A bug fix comes with a regression test.** A new client message needs a row in `PermissionMatrixTest` and
+  `ProtocolFuzzTest.SERVERBOUND`. A new schema needs `common/src/test/resources/schema/vN.json`.
+  The tests fail until these exist.
+- Real systems: `.\test-env\run.ps1 smoke` (Purpur without a client) and `e2e-full` (Purpur plus the scripted
+  client test `MyGuiE2E`, which opens a game window). `release-check` runs both after the build, and it has to pass
+  before a release. They only touch `test-env/`.
+- Most of the editor UI has no automated test. It is checked by hand with the Fabric client
+  (`./gradlew :client-mc26:runClient` or the maintainer's Modrinth profile) joined to a Paper/Purpur server with
+  the plugin. Singleplayer has no plugin, so `/mygui` doesn't exist there. When a change is only unit-tested or
+  only compiled, say that it still needs an in-game check.
+- A local Purpur 26.3 server lives in `../Plugins/server`. **Never start or modify it.** Use `test-env/`.
 
 ## Code conventions
 

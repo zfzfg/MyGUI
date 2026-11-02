@@ -48,9 +48,8 @@ public final class TextureStore {
         ImageIO.write(argb, "png", out);
         byte[] clean = out.toByteArray();
         String hash = Chunks.sha256(clean);
-        Files.createDirectories(dir);
-        Path target = dir.resolve(hash + ".png");
-        if (!Files.exists(target)) Files.write(target, clean);
+        // Same name means same bytes, so writing again repairs a damaged file and changes nothing else
+        AtomicFiles.write(dir.resolve(hash + ".png"), clean);
         return hash;
     }
 

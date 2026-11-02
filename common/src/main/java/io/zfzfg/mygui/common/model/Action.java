@@ -37,6 +37,14 @@ public class Action {
 
     public Action() {}
 
+    /** What a player's client gets: the kind and the confirm text. The server keeps the rest for the click. */
+    public Action forPlayer() {
+        Action view = new Action();
+        view.type = type;
+        view.confirm = confirm;
+        return view;
+    }
+
     /** All free-text commands in run order. */
     public List<String> commands() {
         List<String> out = new ArrayList<>();

@@ -7,8 +7,10 @@ import io.zfzfg.mygui.client.render.TextureLoader;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.network.chat.Component;
 import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.client.net.ClientSession;
+import io.zfzfg.mygui.client.net.MainPayload;
 import io.zfzfg.mygui.client.screen.EditorScreen;
 import io.zfzfg.mygui.client.screen.PlayerGuiScreen;
 import io.zfzfg.mygui.client.ui.EditorLook;
@@ -20,9 +22,13 @@ import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.model.Rect;
+import io.zfzfg.mygui.common.protocol.Envelope;
 import io.zfzfg.mygui.common.protocol.Protocol;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotComparisonAlgorithm;
+import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotComparisonOptions;
 import net.minecraft.client.gui.screens.TitleScreen;
 
 import javax.imageio.ImageIO;
@@ -37,9 +43,10 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 
-/** Scripted run against the server from test-env: upload, player view, appear effects, editor look after a preview. */
+/** Scripted run against the server from test-env: upload, player view, appear effects, editor look, the whole release flow and the rights. */
 public class MyGuiE2E implements FabricClientGameTest {
     private static final String GUI = "e2e_all";
+    private static final String FLOW = "e2e_flow";
 
     @Override
     public void runTest(ClientGameTestContext ctx) {
@@ -69,6 +76,9 @@ public class MyGuiE2E implements FabricClientGameTest {
         fadingImage(ctx);
         lookSurvivesPreview(ctx);
         shortcuts(ctx);
+        paintedElementsLookTheSame(ctx);
+        saveReleaseOpenClick(ctx);
+        rightsAreCheckedOnTheServer(ctx);
         ctx.runOnClient(mc -> mc.disconnect(new TitleScreen(), false));
         ctx.waitTicks(20);
     }
@@ -129,6 +139,192 @@ public class MyGuiE2E implements FabricClientGameTest {
         ctx.takeScreenshot("scrolled");
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(10);
+    }
+
+    /**
+     * The one check for what {@code GuiPainter} draws. The reference is templates/painted_elements.png, compared with a
+     * tolerance. After an intended change, look at the new picture in the screenshots folder and replace the reference.
+     */
+    private void paintedElementsLookTheSame(ClientGameTestContext ctx) {
+        GuiDefinition g = new GuiDefinition();
+        g.id = "e2e_paint";
+        g.size = new GuiDefinition.Size(200, 120);
+        g.elements.add(new Element("panel", ElementType.PANEL, new Rect(4, 4, 60, 40)));
+        Element label = new Element("label", ElementType.LABEL, new Rect(70, 6, 100, 10));
+        label.text = "Label";
+        g.elements.add(label);
+        Element button = new Element("button", ElementType.BUTTON, new Rect(70, 20, 100, 20));
+        button.text = "Button";
+        button.action = new Action(ActionType.CLOSE, null);
+        g.elements.add(button);
+        Element colored = new Element("colored", ElementType.BUTTON, new Rect(4, 50, 60, 20));
+        colored.text = "Color";
+        colored.style.color = "#FF803030";
+        colored.style.color2 = "#FF301010";
+        colored.style.border = "#FFFFFF00";
+        g.elements.add(colored);
+        Element toggle = new Element("toggle", ElementType.TOGGLE, new Rect(70, 46, 60, 12));
+        toggle.checked = true;
+        g.elements.add(toggle);
+        Element slider = new Element("slider", ElementType.SLIDER, new Rect(70, 62, 100, 12));
+        slider.min = 0.0;
+        slider.max = 10.0;
+        slider.value = 7.0;
+        g.elements.add(slider);
+        Element input = new Element("input", ElementType.TEXT_INPUT, new Rect(70, 78, 100, 16));
+        input.placeholder = "Name";
+        g.elements.add(input);
+        Element item = new Element("item", ElementType.ITEM, new Rect(4, 76, 32, 32));
+        item.item = "minecraft:diamond";
+        g.elements.add(item);
+
+        int[] region = ctx.computeOnClient(mc -> {
+            mc.gui.setScreen(new PlayerGuiScreen(g, new JsonObject(), false, new TitleScreen()));
+            int scale = mc.getWindow().getGuiScale(), w = g.size.w * scale, h = g.size.h * scale;
+            return new int[]{(mc.getWindow().getWidth() - w) / 2, (mc.getWindow().getHeight() - h) / 2, w, h};
+        });
+        ctx.waitTicks(10);
+        ctx.assertScreenshotEquals(TestScreenshotComparisonOptions.of("painted_elements")
+                .withRegion(region[0], region[1], region[2], region[3])
+                .withAlgorithm(TestScreenshotComparisonAlgorithm.meanSquaredDifference(0.002f))
+                .saveWithFileName("painted_elements"));
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(5);
+    }
+
+    /** Collects the answers the server sends to the open screen, so the steps below can wait for one. */
+    private static final class Recorder extends Screen implements ClientSession.Listener {
+        final List<Envelope> received = new ArrayList<>();
+
+        Recorder() {
+            super(Component.literal("E2E"));
+        }
+
+        @Override
+        public void onEnvelope(Envelope env) {
+            received.add(env);
+        }
+    }
+
+    private Envelope await(ClientGameTestContext ctx, Recorder recorder, String requestId) {
+        ctx.waitFor(mc -> recorder.received.stream().anyMatch(e -> requestId.equals(e.id())), 200);
+        return ctx.computeOnClient(mc -> recorder.received.stream().filter(e -> requestId.equals(e.id())).findFirst().orElseThrow());
+    }
+
+    private String commitGui(ClientGameTestContext ctx, GuiDefinition gui, boolean release) {
+        return ctx.computeOnClient(mc -> {
+            JsonObject extra = new JsonObject();
+            extra.addProperty("release", release);
+            extra.addProperty("force", true);
+            String id = ClientSession.upload(Protocol.KIND_GUI, GuiCodec.toJson(gui).getBytes(StandardCharsets.UTF_8), extra);
+            if (id == null) throw new AssertionError("upload refused");
+            return id;
+        });
+    }
+
+    private Recorder listen(ClientGameTestContext ctx) {
+        Recorder recorder = ctx.computeOnClient(mc -> {
+            Recorder created = new Recorder();
+            mc.gui.setScreen(created);
+            return created;
+        });
+        ctx.waitTicks(2);
+        return recorder;
+    }
+
+    private static void assertType(String expected, Envelope env, String step) {
+        if (!expected.equals(env.type())) throw new AssertionError(step + ": expected " + expected + ", got " + env.type() + " " + env.body());
+    }
+
+    private static GuiDefinition flowGui() {
+        GuiDefinition g = new GuiDefinition();
+        g.id = FLOW;
+        g.title = "Flow";
+        Element run = new Element("run", ElementType.BUTTON, new Rect(4, 4, 100, 20));
+        run.text = "Run";
+        run.action = new Action(ActionType.RUN_PLAYER, null);
+        run.action.command = "say e2e-flow-clicked";
+        g.elements.add(run);
+        return g;
+    }
+
+    /** The whole way of a GUI: a draft players cannot see, the release, the view without the command, a click that runs. */
+    private void saveReleaseOpenClick(ClientGameTestContext ctx) {
+        Recorder recorder = listen(ctx);
+
+        GuiDefinition broken = flowGui();
+        broken.elements.getFirst().rect.x = 5000;
+        assertType(Protocol.EDITOR_REJECTED, await(ctx, recorder, commitGui(ctx, broken, false)), "invalid GUI");
+
+        Envelope saved = await(ctx, recorder, commitGui(ctx, flowGui(), false));
+        assertType(Protocol.EDITOR_SAVED, saved, "draft");
+        int version = saved.integer("version", -1);
+        if (version < 1) throw new AssertionError("the draft got no version: " + saved.body());
+
+        ctx.runOnClient(mc -> mc.player.connection.sendCommand("mygui open " + FLOW));
+        ctx.waitTicks(40);
+        if (ctx.computeOnClient(mc -> mc.gui.screen() instanceof PlayerGuiScreen)) throw new AssertionError("a draft opened for players");
+
+        JsonObject release = new JsonObject();
+        release.addProperty("gui", FLOW);
+        release.addProperty("version", version);
+        String releaseId = ctx.computeOnClient(mc -> ClientSession.request(Protocol.EDITOR_RELEASE, release));
+        assertType(Protocol.EDITOR_SAVED, await(ctx, recorder, releaseId), "release");
+
+        ctx.runOnClient(mc -> mc.player.connection.sendCommand("mygui open " + FLOW));
+        ctx.waitFor(mc -> mc.gui.screen() instanceof PlayerGuiScreen, 200);
+        GuiDefinition seen = ctx.computeOnClient(mc -> {
+            try {
+                var field = PlayerGuiScreen.class.getDeclaredField("gui");
+                field.setAccessible(true);
+                return (GuiDefinition) field.get(mc.gui.screen());
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        Action action = seen.find("run").orElseThrow().action;
+        if (action.type != ActionType.RUN_PLAYER || action.command != null || action.permission != null)
+            throw new AssertionError("the player view keeps server-side fields: " + GuiCodec.toJson(seen));
+        ctx.takeScreenshot("flow_open");
+
+        // run.ps1 e2e-full finds this in the server log
+        click(ctx, seen, "run");
+        ctx.waitTicks(20);
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(5);
+    }
+
+    /** Runs last, it takes the operator rights away. The client still believes it is a creator until the server answers. */
+    private void rightsAreCheckedOnTheServer(ClientGameTestContext ctx) {
+        Recorder recorder = listen(ctx);
+
+        // Garbage on the channel may not cost the connection or the session
+        ctx.runOnClient(mc -> ClientPlayNetworking.send(new MainPayload(new byte[]{0, 123, 1, 2, 3})));
+        ctx.runOnClient(mc -> ClientPlayNetworking.send(new MainPayload(new byte[]{1, 31, 44})));
+        ctx.waitTicks(10);
+        String list = ctx.computeOnClient(mc -> ClientSession.request(Protocol.EDITOR_LIST, new JsonObject()));
+        assertType(Protocol.EDITOR_LIST_RESULT, await(ctx, recorder, list), "after garbage packets");
+
+        ctx.runOnClient(mc -> mc.player.connection.sendCommand("deop " + mc.getUser().getName()));
+        ctx.waitTicks(40);
+
+        String denied = ctx.computeOnClient(mc -> ClientSession.request(Protocol.EDITOR_LIST, new JsonObject()));
+        assertNoPermission(await(ctx, recorder, denied), "list");
+        assertNoPermission(await(ctx, recorder, commitGui(ctx, flowGui(), true)), "commit");
+        JsonObject delete = new JsonObject();
+        delete.addProperty("gui", FLOW);
+        assertNoPermission(await(ctx, recorder, ctx.computeOnClient(mc -> ClientSession.request(Protocol.EDITOR_DELETE, delete))), "delete");
+
+        // A normal player may still open the released GUI
+        ctx.runOnClient(mc -> mc.player.connection.sendCommand("mygui open " + FLOW));
+        ctx.waitFor(mc -> mc.gui.screen() instanceof PlayerGuiScreen, 200);
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(5);
+    }
+
+    private static void assertNoPermission(Envelope env, String step) {
+        assertType(Protocol.EDITOR_REJECTED, env, step);
+        if (!"mygui.error.no_permission".equals(env.str("key"))) throw new AssertionError(step + ": " + env.body());
     }
 
     private void click(ClientGameTestContext ctx, GuiDefinition g, String id) {

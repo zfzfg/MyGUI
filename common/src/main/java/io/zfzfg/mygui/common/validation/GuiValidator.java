@@ -138,13 +138,13 @@ public final class GuiValidator {
                 boolean ok = e.type != ElementType.SCROLL && gui.find(e.parent).filter(p -> p.type == ElementType.SCROLL).isPresent();
                 if (!ok) out.add(new ValidationIssue(id, "mygui.validation.scroll_parent"));
             }
-            if (e.anim != null && (!Anim.PRESETS.contains(e.anim.preset) || outOfRange(e.anim.duration) || outOfRange(e.anim.delay)))
+            if (e.anim != null && (e.anim.preset == null || !Anim.PRESETS.contains(e.anim.preset) || outOfRange(e.anim.duration) || outOfRange(e.anim.delay)))
                 out.add(new ValidationIssue(id, "mygui.validation.anim", Limits.MAX_ANIM_MS));
             if (e.group != null && !Ids.isValid(e.group)) out.add(new ValidationIssue(id, "mygui.validation.group"));
             if (e.min != null && e.max != null && e.min >= e.max) out.add(new ValidationIssue(id, "mygui.validation.slider_range"));
             if (e.playerEditable != null) {
                 for (String p : e.playerEditable)
-                    if (!Style.PLAYER_EDITABLE.contains(p)) out.add(new ValidationIssue(id, "mygui.validation.player_editable"));
+                    if (p == null || !Style.PLAYER_EDITABLE.contains(p)) out.add(new ValidationIssue(id, "mygui.validation.player_editable"));
             }
             action(out, id, e.action, actionExists, guiExists);
         }

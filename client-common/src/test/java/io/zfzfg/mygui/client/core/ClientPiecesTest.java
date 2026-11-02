@@ -1,0 +1,202 @@
+package io.zfzfg.mygui.client.core;
+
+import com.google.gson.JsonObject;
+import io.zfzfg.mygui.client.core.image.ImageConverter;
+import io.zfzfg.mygui.client.core.image.ImageConverter.Pixels;
+import io.zfzfg.mygui.client.core.image.ImageConverter.Settings;
+import io.zfzfg.mygui.common.Colors;
+import io.zfzfg.mygui.common.model.Element;
+import io.zfzfg.mygui.common.model.ElementType;
+import io.zfzfg.mygui.common.model.Rect;
+import io.zfzfg.mygui.common.protocol.Chunks;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ClientPiecesTest {
+    @TempDir
+    Path dir;
+
+    private static final byte[] DATA = "image".getBytes(StandardCharsets.UTF_8);
+    private static final String HASH = Chunks.sha256(DATA);
+
+    @Test
+    void cacheStoresOnlyWhatMatchesItsHash() {
+        TextureCache cache = new TextureCache(dir);
+        assertFalse(cache.write("0".repeat(64), DATA));
+        assertFalse(cache.write("../evil", DATA));
+        assertFalse(cache.has(HASH));
+        assertTrue(cache.write(HASH, DATA));
+        assertArrayEquals(DATA, cache.read(HASH).orElseThrow());
+    }
+
+    @Test
+    void cacheDropsADamagedFileSoItIsRequestedAgain() throws Exception {
+        TextureCache cache = new TextureCache(dir);
+        cache.write(HASH, DATA);
+        Files.writeString(dir.resolve(HASH + ".png"), "damaged");
+        assertTrue(cache.read(HASH).isEmpty());
+        assertFalse(cache.has(HASH));
+    }
+
+    @Test
+    void cacheRefusesNamesThatAreNoHash() throws Exception {
+        TextureCache cache = new TextureCache(dir);
+        Files.writeString(dir.getParent().resolve("evil.png"), "x");
+        for (String bad : new String[]{null, "", "../evil", "ABC", "A".repeat(64)}) {
+            assertFalse(cache.has(bad), String.valueOf(bad));
+            assertTrue(cache.read(bad).isEmpty(), String.valueOf(bad));
+        }
+    }
+
+    @Test
+    void cleanupRemovesOldFilesAndKeepsFreshOnes() throws Exception {
+        TextureCache cache = new TextureCache(dir);
+        cache.write(HASH, DATA);
+        byte[] other = "old".getBytes(StandardCharsets.UTF_8);
+        String oldHash = Chunks.sha256(other);
+        cache.write(oldHash, other);
+        Files.setLastModifiedTime(dir.resolve(oldHash + ".png"), FileTime.from(Instant.now().minus(TextureCache.MAX_AGE).minusSeconds(60)));
+        Files.writeString(dir.resolve("note.txt"), "keep");
+
+        cache.cleanup();
+
+        assertTrue(cache.has(HASH));
+        assertFalse(cache.has(oldHash));
+        assertTrue(Files.exists(dir.resolve("note.txt")), "cleanup only touches PNGs");
+        new TextureCache(dir.resolve("missing")).cleanup();
+    }
+
+    @Test
+    void cleanupDeletesOldestFirstOverTheSizeLimit() throws Exception {
+        TextureCache cache = new TextureCache(dir);
+        byte[] big = new byte[(int) (TextureCache.MAX_BYTES / 2 + 1)];
+        for (int i = 0; i < 3; i++) {
+            big[0] = (byte) i;
+            String hash = Chunks.sha256(big);
+            cache.write(hash, big);
+            Files.setLastModifiedTime(dir.resolve(hash + ".png"), FileTime.from(Instant.now().minusSeconds(1000 - i)));
+        }
+        big[0] = 2;
+        String newest = Chunks.sha256(big);
+        big[0] = 0;
+        String oldest = Chunks.sha256(big);
+
+        cache.cleanup();
+
+        assertTrue(cache.has(newest));
+        assertFalse(cache.has(oldest));
+    }
+
+    private static Element button() {
+        return new Element("b", ElementType.BUTTON, new Rect(0, 0, 10, 10));
+    }
+
+    private static JsonObject override(String key, String value) {
+        JsonObject overrides = new JsonObject();
+        overrides.addProperty(key, value);
+        return overrides;
+    }
+
+    @Test
+    void colorsResolvePlayerThenStyleThenType() {
+        Element e = button();
+        int fallback = StyleResolver.defaultColor(ElementType.BUTTON);
+        assertEquals(fallback, StyleResolver.color(e, null));
+        e.style.color = "#FF010203";
+        assertEquals(0xFF010203, StyleResolver.color(e, null));
+
+        JsonObject player = override("style.color", "#FF0A0B0C");
+        assertEquals(0xFF010203, StyleResolver.color(e, player), "only a released property may be changed");
+        e.playerEditable.add("style.color");
+        assertEquals(0xFF0A0B0C, StyleResolver.color(e, player));
+        assertEquals(0xFF010203, StyleResolver.color(e, override("style.color", "not a color")));
+    }
+
+    @Test
+    void missingStylePartsFallBack() {
+        Element e = button();
+        e.style = null;
+        e.playerEditable = null;
+        assertEquals(StyleResolver.defaultColor(ElementType.BUTTON), StyleResolver.color(e, new JsonObject()));
+        assertEquals(StyleResolver.defaultBorder(ElementType.BUTTON), StyleResolver.border(e, null));
+        assertEquals(0xFFFFFFFF, StyleResolver.textColor(e, null));
+        assertEquals(0xFFFFFFFF, StyleResolver.hoverTextColor(e, null));
+        assertEquals("center", StyleResolver.align(e));
+        assertEquals(1, StyleResolver.scale(e));
+        assertTrue(StyleResolver.shadow(e));
+    }
+
+    @Test
+    void hoverLightensButtonsOnlyUnlessSet() {
+        Element button = button();
+        assertEquals(Colors.shade(StyleResolver.color(button, null), 0.18f), StyleResolver.hoverColor(button, null));
+        Element panel = new Element("p", ElementType.PANEL, new Rect(0, 0, 1, 1));
+        assertEquals(StyleResolver.color(panel, null), StyleResolver.hoverColor(panel, null));
+        button.style.hoverColor = "#FF111111";
+        assertEquals(0xFF111111, StyleResolver.hoverColor(button, null));
+    }
+
+    @Test
+    void everyDesignGivesEveryTypeAColor() {
+        for (String id : io.zfzfg.mygui.common.Skins.IDS) {
+            Skin skin = Skin.of(id);
+            assertNotNull(skin, id);
+            for (ElementType type : ElementType.values()) {
+                Element e = new Element("e", type, new Rect(0, 0, 1, 1));
+                assertDoesNotThrow(() -> {
+                    StyleResolver.color(e, null, skin);
+                    StyleResolver.hoverColor(e, null, skin);
+                    StyleResolver.textColor(e, null, skin);
+                    StyleResolver.border(e, null, skin);
+                }, id + " " + type);
+            }
+        }
+    }
+
+    /** Fixed input, fixed pixels: a change to the converter has to be a decision. Update the hashes only after looking at the result. */
+    @Test
+    void converterOutputIsStable() {
+        int[] argb = new int[64 * 40];
+        for (int y = 0; y < 40; y++) for (int x = 0; x < 64; x++)
+            argb[y * 64 + x] = (x * y) % 11 == 0 ? 0x00FFFFFF : 0xFF000000 | (x * 4) << 16 | (y * 6) << 8 | (x + y);
+        Pixels source = new Pixels(64, 40, argb);
+
+        Settings plain = new Settings();
+        assertEquals("6e398451cd2afa6c", digest(ImageConverter.render(source, plain)));
+
+        Settings crop = new Settings();
+        crop.size = 16;
+        crop.mode = ImageConverter.Mode.CROP;
+        crop.zoom = 1.5;
+        crop.smooth = false;
+        crop.colors = 4;
+        crop.outline = ImageConverter.Outline.DARK;
+        assertEquals("99b495c32e5a40b1", digest(ImageConverter.render(source, crop)));
+
+        Settings key = new Settings();
+        key.size = 64;
+        key.mode = ImageConverter.Mode.STRETCH;
+        key.key = true;
+        key.keyColor = 0x000000;
+        key.tolerance = 60;
+        key.colors = 0;
+        key.padding = 0;
+        key.outline = ImageConverter.Outline.BLACK;
+        assertEquals("2f17496c0fdbdb5e", digest(ImageConverter.render(source, key)));
+    }
+
+    private static String digest(int[] pixels) {
+        ByteBuffer bytes = ByteBuffer.allocate(pixels.length * 4);
+        bytes.asIntBuffer().put(pixels);
+        return Chunks.sha256(bytes.array()).substring(0, 16);
+    }
+}

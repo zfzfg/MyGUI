@@ -1,0 +1,407 @@
+package io.zfzfg.mygui.server.storage;
+
+import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.model.GuiDefinition;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.logging.Logger;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Failures and crashes while saving: nothing that was stored may get lost, and memory has to match the disk. */
+class VersionStoreTest {
+    @TempDir
+    Path root;
+    GuiStore guis;
+    VersionStore versions;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        guis = new GuiStore(root.resolve("guis"), Logger.getLogger("test"));
+        guis.loadAll();
+        versions = new VersionStore(root.resolve("versions"), Logger.getLogger("test"));
+        versions.loadAndAdopt(guis);
+    }
+
+    private static GuiDefinition gui(String title) {
+        GuiDefinition g = new GuiDefinition();
+        g.id = "shop";
+        g.title = title;
+        return g;
+    }
+
+    private void release(String title) throws IOException {
+        assertEquals(VersionStore.Status.SAVED, versions.save(gui(title), null, "u", "n", true, null, guis::save).status());
+    }
+
+    private void draft(String title) throws IOException {
+        assertEquals(VersionStore.Status.SAVED, versions.save(gui(title), null, "u", "n", false, null, guis::save).status());
+    }
+
+    private Path folder() {
+        return root.resolve("versions").resolve("shop");
+    }
+
+    /** Fresh objects over the same folders, like a server restart. */
+    private List<String> restart() throws IOException {
+        guis = new GuiStore(root.resolve("guis"), Logger.getLogger("test"));
+        guis.loadAll();
+        versions = new VersionStore(root.resolve("versions"), Logger.getLogger("test"));
+        return versions.loadAndAdopt(guis);
+    }
+
+    @Test
+    void brokenIndexKeepsHistoryAndIsReported() throws Exception {
+        release("one");
+        draft("two");
+        release("three");
+        Files.writeString(folder().resolve("index.json"), "{ broken");
+
+        List<String> problems = restart();
+
+        assertTrue(problems.contains("shop/index.json"), problems.toString());
+        assertEquals(3, versions.versionCount("shop"));
+        assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+        assertEquals("two", versions.get("shop", 2).orElseThrow().title);
+        assertEquals(Integer.valueOf(3), versions.releasedNumber("shop"));
+        assertEquals("three", versions.released("shop").orElseThrow().title);
+        try (var files = Files.list(folder())) {
+            assertTrue(files.anyMatch(f -> f.getFileName().toString().startsWith("index.broken")), "the broken index stays for the admin");
+        }
+    }
+
+    @Test
+    void savingAfterABrokenIndexNeverReusesANumber() throws Exception {
+        release("one");
+        release("two");
+        Files.writeString(folder().resolve("index.json"), "[]");
+        restart();
+
+        VersionStore.Outcome next = versions.save(gui("three"), null, "u", "n", false, null, guis::save);
+        assertEquals(3, next.version());
+        assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+    }
+
+    @Test
+    void missingIndexIsRebuiltFromTheVersionFiles() throws Exception {
+        release("one");
+        release("two");
+        Files.delete(folder().resolve("index.json"));
+
+        restart();
+
+        assertEquals(2, versions.versionCount("shop"));
+        assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+        assertEquals(Integer.valueOf(2), versions.releasedNumber("shop"));
+    }
+
+    @Test
+    void unreadableVersionFileStillBlocksItsNumberAfterARebuild() throws Exception {
+        release("one");
+        draft("two");
+        release("three");
+        Files.writeString(folder().resolve("2.json"), "{ broken");
+        Files.delete(folder().resolve("index.json"));
+
+        restart();
+
+        assertEquals(2, versions.versionCount("shop"));
+        assertEquals(4, versions.save(gui("four"), null, "u", "n", false, null, guis::save).version());
+        assertEquals("{ broken", Files.readString(folder().resolve("2.json")));
+    }
+
+    @Test
+    void failedPublishLeavesMemoryAtTheOldState() throws Exception {
+        release("one");
+        assertThrows(IOException.class, () -> versions.save(gui("two"), null, "u", "n", true, null, g -> {
+            throw new IOException("disk full");
+        }));
+
+        assertEquals(1, versions.latestNumber("shop"));
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertEquals(1, versions.versionCount("shop"));
+        assertEquals("one", versions.released("shop").orElseThrow().title);
+    }
+
+    @Test
+    void failedReleaseKeepsTheOldReleasedVersion() throws Exception {
+        release("one");
+        draft("two");
+        assertThrows(IOException.class, () -> versions.release("shop", 2, g -> {
+            throw new IOException("disk full");
+        }));
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+    }
+
+    @Test
+    void failedIndexWriteLeavesMemoryAtTheOldState() throws Exception {
+        release("one");
+        Files.createDirectory(folder().resolve("index.json.tmp"));
+
+        assertThrows(IOException.class, () -> versions.save(gui("two"), null, "u", "n", false, null, guis::save));
+
+        assertEquals(1, versions.latestNumber("shop"));
+        assertEquals(1, versions.versionCount("shop"));
+    }
+
+    @Test
+    void failedIndexWriteDeletesNoVersionFiles() throws Exception {
+        for (int i = 1; i <= Limits.MAX_VERSIONS_PER_GUI; i++) draft("v" + i);
+        Files.createDirectory(folder().resolve("index.json.tmp"));
+
+        assertThrows(IOException.class, () -> versions.save(gui("over"), null, "u", "n", false, null, guis::save));
+        assertTrue(Files.exists(folder().resolve("1.json")), "making room must wait until the new index is on disk");
+        assertEquals("v1", versions.get("shop", 1).orElseThrow().title);
+
+        assertThrows(IOException.class, () -> versions.deleteOne("shop", 2));
+        assertTrue(Files.exists(folder().resolve("2.json")));
+        assertEquals("v2", versions.get("shop", 2).orElseThrow().title);
+
+        assertThrows(IOException.class, () -> versions.deleteOld("shop"));
+        assertEquals("v3", versions.get("shop", 3).orElseThrow().title);
+    }
+
+    @Test
+    void crashBeforeTheIndexWriteLosesNothing() throws Exception {
+        release("one");
+        // Saving wrote the version file, then the process died
+        Files.writeString(folder().resolve("2.json"), "orphan");
+
+        restart();
+
+        assertEquals(1, versions.latestNumber("shop"));
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertEquals(2, versions.save(gui("two"), null, "u", "n", false, null, guis::save).version());
+        assertEquals("two", versions.get("shop", 2).orElseThrow().title);
+    }
+
+    @Test
+    void crashBetweenPublishAndIndexKeepsTheLiveGui() throws Exception {
+        release("one");
+        // Live file already holds the new GUI, the index still names version 1
+        guis.save(gui("two"));
+
+        restart();
+
+        assertEquals("two", guis.get("shop").orElseThrow().title);
+        assertEquals("two", versions.released("shop").orElseThrow().title);
+        assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+    }
+
+    @Test
+    void indexPointingToAMissingFileStartsAndSavesAgain() throws Exception {
+        release("one");
+        draft("two");
+        Files.delete(folder().resolve("2.json"));
+
+        assertTrue(restart().isEmpty());
+
+        assertEquals("one", guis.get("shop").orElseThrow().title);
+        assertTrue(versions.get("shop", 2).isEmpty());
+        assertEquals(3, versions.save(gui("three"), null, "u", "n", false, null, guis::save).version());
+    }
+
+    @Test
+    void oneGuiThatCannotBeWrittenDoesNotStopTheOthers() throws Exception {
+        release("one");
+        GuiDefinition other = gui("other");
+        other.id = "other";
+        guis.save(other);
+        guis.save(gui("edited by hand"));
+        Files.createDirectory(folder().resolve("index.json.tmp"));
+
+        List<String> problems = restart();
+
+        assertTrue(problems.contains("shop versions"), problems.toString());
+        assertTrue(versions.has("other"));
+        assertEquals("edited by hand", guis.get("shop").orElseThrow().title);
+    }
+
+    @Test
+    void strayTempFilesAreIgnored() throws Exception {
+        release("one");
+        Files.writeString(folder().resolve("2.json.tmp"), "half");
+        Files.writeString(folder().resolve("index.json.tmp"), "half");
+        Files.writeString(root.resolve("guis").resolve("shop.json.tmp"), "half");
+
+        assertTrue(restart().isEmpty());
+
+        assertEquals(1, versions.versionCount("shop"));
+        assertEquals("one", guis.get("shop").orElseThrow().title);
+        assertEquals(2, versions.save(gui("two"), null, "u", "n", true, null, guis::save).version());
+    }
+
+
+    @Test
+    void aRebuiltIndexIsWrittenAndSurvivesTheNextStart() throws Exception {
+        release("one");
+        Files.writeString(folder().resolve("index.json"), "{ broken");
+        restart();
+        assertTrue(Files.readString(folder().resolve("index.json")).contains("\"versions\""));
+
+        assertTrue(restart().isEmpty());
+        assertEquals(1, versions.versionCount("shop"));
+    }
+
+    @Test
+    void repeatedBreakageKeepsEveryBrokenIndex() throws Exception {
+        release("one");
+        Files.writeString(folder().resolve("index.json"), "first");
+        restart();
+        Files.writeString(folder().resolve("index.json"), "second");
+        restart();
+        assertEquals("first", Files.readString(folder().resolve("index.broken.0.json")));
+        assertEquals("second", Files.readString(folder().resolve("index.broken.1.json")));
+    }
+
+    @Test
+    void indexEntriesThatMakeNoSenseCountAsBroken() throws Exception {
+        release("one");
+        Files.writeString(folder().resolve("index.json"), "{\"schema\":1,\"next\":1,\"versions\":[null]}");
+        assertTrue(restart().contains("shop/index.json"));
+        assertEquals(1, versions.versionCount("shop"));
+        Files.writeString(folder().resolve("index.json"), "{\"schema\":99,\"next\":1,\"versions\":[]}");
+        assertTrue(restart().contains("shop/index.json"));
+        assertEquals(1, versions.versionCount("shop"));
+    }
+
+    @Test
+    void aTooSmallNextNumberCannotOverwriteAVersion() throws Exception {
+        release("one");
+        release("two");
+        String index = Files.readString(folder().resolve("index.json")).replaceAll("\"next\":\\d+", "\"next\":1");
+        Files.writeString(folder().resolve("index.json"), index);
+        restart();
+        assertEquals(3, versions.save(gui("three"), null, "u", "n", false, null, guis::save).version());
+        assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+    }
+
+    @Test
+    void historyIsNewestFirstAndCopied() throws Exception {
+        release("one");
+        draft("two");
+        assertEquals(List.of(2, 1), versions.history("shop").stream().map(m -> m.v).toList());
+        versions.history("shop").getFirst().message = "changed";
+        assertNull(versions.meta("shop", 2).message, "callers get copies");
+        assertEquals(List.of(), versions.history("nope"));
+        assertEquals(0, versions.latestNumber("nope"));
+        assertEquals(0, versions.versionCount("nope"));
+        assertNull(versions.releasedNumber("nope"));
+        assertNull(versions.meta("nope", 1));
+        assertTrue(versions.latest("nope").isEmpty());
+        assertTrue(versions.get("shop", 0).isEmpty());
+        assertTrue(versions.get("shop", 99).isEmpty());
+        assertTrue(versions.get("../shop", 1).isEmpty());
+        assertEquals(java.util.Set.of("shop"), versions.ids());
+        assertEquals(1, versions.size());
+    }
+
+    private static GuiDefinition withCommand(String title, String command) {
+        GuiDefinition g = gui(title);
+        io.zfzfg.mygui.common.model.Element button = new io.zfzfg.mygui.common.model.Element("b",
+                io.zfzfg.mygui.common.model.ElementType.BUTTON, new io.zfzfg.mygui.common.model.Rect(0, 0, 5, 5));
+        button.action = new io.zfzfg.mygui.common.model.Action(io.zfzfg.mygui.common.model.ActionType.RUN_PLAYER, null);
+        button.action.command = command;
+        g.elements.add(button);
+        return g;
+    }
+
+    @Test
+    void knownCommandsComeFromTheLatestAndTheReleasedVersion() throws Exception {
+        versions.save(withCommand("live", "warp live"), null, "u", "n", true, null, guis::save);
+        versions.save(withCommand("new", "warp draft"), null, "u", "n", false, null, guis::save);
+
+        assertEquals(2, versions.knownTuples("shop").size());
+        assertEquals(1, versions.releasedTuples("shop").size());
+        assertTrue(versions.releasedTuples("shop").iterator().next().contains("warp live"));
+        assertEquals(1, versions.meta("shop", 2).commandCount);
+        assertEquals(0, versions.meta("shop", 2).consoleCount);
+    }
+
+    @Test
+    void savingAgainChangesNothingAndReleasingTheSameIsOneStep() throws Exception {
+        draft("one");
+        VersionStore.Outcome same = versions.save(gui("one"), null, "u", "n", false, null, guis::save);
+        assertEquals(VersionStore.Status.UNCHANGED, same.status());
+        assertFalse(same.published());
+        assertEquals(1, same.version());
+        assertFalse(guis.has("shop"), "a draft does not reach the live file");
+
+        VersionStore.Outcome released = versions.save(gui("one"), null, "u", "n", true, null, guis::save);
+        assertEquals(VersionStore.Status.SAVED, released.status());
+        assertTrue(released.published());
+        assertEquals(1, versions.versionCount("shop"));
+        assertTrue(guis.has("shop"));
+
+        VersionStore.Outcome again = versions.save(gui("one"), null, "u", "n", true, null, guis::save);
+        assertEquals(VersionStore.Status.UNCHANGED, again.status());
+        assertTrue(again.published());
+    }
+
+    @Test
+    void deletingAVersionFollowsTheRules() throws Exception {
+        release("one");
+        draft("two");
+        draft("three");
+        assertEquals(VersionStore.Status.PROTECTED, versions.deleteOne("shop", 1).status());
+        assertEquals(VersionStore.Status.NOT_FOUND, versions.deleteOne("shop", 99).status());
+        assertEquals(VersionStore.Status.NOT_FOUND, versions.deleteOne("nope", 1).status());
+        assertEquals(VersionStore.Status.SAVED, versions.deleteOne("shop", 2).status());
+        assertFalse(Files.exists(folder().resolve("2.json")));
+        assertEquals(4, versions.save(gui("four"), null, "u", "n", false, null, guis::save).version(), "numbers are never reused");
+
+        draft("five");
+        assertEquals(2, versions.deleteOld("shop"), "three and four go, the released one and the newest stay");
+        assertFalse(Files.exists(folder().resolve("3.json")));
+        assertEquals(0, versions.deleteOld("shop"));
+        assertEquals(0, versions.deleteOld("nope"));
+        restart();
+        assertEquals(List.of(5, 1), versions.history("shop").stream().map(m -> m.v).toList());
+
+        assertTrue(versions.deleteGui("shop"));
+        assertFalse(Files.exists(folder()));
+        assertFalse(versions.deleteGui("shop"));
+        assertFalse(versions.deleteGui("../x"));
+    }
+
+    @Test
+    void releaseChecksItsInput() throws Exception {
+        release("one");
+        for (int bad : new int[]{0, -1, 99})
+            assertEquals(VersionStore.Status.NOT_FOUND, versions.release("shop", bad, guis::save).status(), "version " + bad);
+        assertEquals(VersionStore.Status.NOT_FOUND, versions.release("nope", 1, guis::save).status());
+        assertEquals(VersionStore.Status.NOT_FOUND, versions.release("../x", 1, guis::save).status());
+        draft("two");
+        Files.delete(folder().resolve("2.json"));
+        assertEquals(VersionStore.Status.NOT_FOUND, versions.release("shop", 2, guis::save).status());
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertEquals(VersionStore.Status.NOT_FOUND, versions.save(null, null, "u", "n", false, null, guis::save).status());
+    }
+
+    @Test
+    void aReleaseAfterRestartPublishesTheChosenVersion() throws Exception {
+        release("one");
+        draft("two");
+        restart();
+        versions.release("shop", 2, guis::save);
+        restart();
+        assertEquals(Integer.valueOf(2), versions.releasedNumber("shop"));
+        assertEquals("two", guis.get("shop").orElseThrow().title);
+    }
+
+    @Test
+    void foldersThatAreNoGuiIdsAreReportedAndKept() throws Exception {
+        Files.createDirectories(root.resolve("versions/Bad Id"));
+        assertTrue(restart().contains("Bad Id"));
+        assertTrue(Files.isDirectory(root.resolve("versions/Bad Id")));
+        Files.createDirectories(root.resolve("versions/empty"));
+        assertFalse(restart().contains("empty"));
+        assertFalse(versions.has("empty"));
+    }
+}

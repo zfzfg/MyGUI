@@ -32,6 +32,9 @@ public final class GuiCodec {
             return fromTree(JsonParser.parseString(json));
         } catch (JsonParseException | IllegalStateException e) {
             throw new CodecException("mygui.error.json_invalid", e.getMessage());
+        } catch (StackOverflowError e) {
+            // Files have no depth limit, unlike packets. Copying a very deep tree must not take the caller down.
+            throw new CodecException("mygui.error.json_invalid", "too deep");
         }
     }
 

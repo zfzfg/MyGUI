@@ -1,0 +1,91 @@
+package io.zfzfg.mygui.server.storage;
+
+import io.zfzfg.mygui.common.protocol.Chunks;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.UUID;
+import java.util.logging.Logger;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** A broken file only affects itself, and a failed write leaves the old file in place. */
+class StoreFilesTest {
+    @TempDir
+    Path dir;
+
+    private static String guiJson(String id, String extra) {
+        return "{\"schema\":6,\"id\":\"" + id + "\",\"title\":\"\",\"size\":{\"w\":100,\"h\":100},\"elements\":[" + extra + "]}";
+    }
+
+    private static final String PANEL = "\"id\":\"a\",\"type\":\"panel\",\"rect\":{\"x\":0,\"y\":0,\"w\":10,\"h\":10}";
+
+    @Test
+    void oneBadGuiFileDoesNotStopTheOthers() throws Exception {
+        Files.writeString(dir.resolve("good.json"), guiJson("good", ""));
+        Files.writeString(dir.resolve("garbage.json"), "{ nope");
+        Files.writeString(dir.resolve("array.json"), "[]");
+        Files.writeString(dir.resolve("mismatch.json"), guiJson("other", ""));
+        Files.writeString(dir.resolve("newer.json"), "{\"schema\":999,\"id\":\"newer\"}");
+        Files.write(dir.resolve("binary.json"), new byte[]{(byte) 0xff, (byte) 0xfe, 0, 1});
+        Files.writeString(dir.resolve("anim.json"), guiJson("anim", "{" + PANEL + ",\"anim\":{}}"));
+        Files.writeString(dir.resolve("hole.json"), guiJson("hole", "null,{" + PANEL + ",\"parent\":\"x\"}"));
+        Files.writeString(dir.resolve("editable.json"), guiJson("editable", "{" + PANEL + ",\"playerEditable\":[null]}"));
+
+        GuiStore store = new GuiStore(dir, Logger.getLogger("test"));
+        List<String> problems = store.loadAll();
+
+        assertTrue(store.has("good"));
+        for (String bad : List.of("garbage.json", "array.json", "mismatch.json", "newer.json", "binary.json"))
+            assertTrue(problems.contains(bad), bad + " in " + problems);
+        for (String check : List.of("anim.json", "hole.json", "editable.json"))
+            assertTrue(problems.contains("check: " + check), check + " in " + problems);
+        assertEquals("{ nope", Files.readString(dir.resolve("garbage.json")), "a broken file stays for the admin");
+    }
+
+    @Test
+    void metaFilesAreNotReportedAsGuis() throws Exception {
+        Files.writeString(dir.resolve("a.meta.json"), "{}");
+        assertTrue(new GuiStore(dir, Logger.getLogger("test")).loadAll().isEmpty());
+    }
+
+    @Test
+    void textureStoreRepairsATruncatedFile() throws Exception {
+        TextureStore store = new TextureStore(dir);
+        String hash = store.store(png());
+        byte[] clean = Files.readAllBytes(dir.resolve(hash + ".png"));
+        Files.write(dir.resolve(hash + ".png"), new byte[]{1, 2, 3});
+
+        assertEquals(hash, store.store(png()));
+
+        assertArrayEquals(clean, Files.readAllBytes(dir.resolve(hash + ".png")));
+        assertEquals(hash, Chunks.sha256(store.read(hash).orElseThrow()));
+    }
+
+    @Test
+    void failedPlayerDataWriteLeavesTheOldFile() throws Exception {
+        UUID player = UUID.randomUUID();
+        PlayerDataStore store = new PlayerDataStore(dir);
+        store.set(player, "shop", "buy", "style.color", "#FF000000");
+        Path file = dir.resolve(player + ".json");
+        String before = Files.readString(file);
+        Files.createDirectory(dir.resolve(player + ".json.tmp"));
+
+        assertThrows(IOException.class, () -> store.set(player, "shop", "buy", "style.color", "#FFFFFFFF"));
+
+        assertEquals(before, Files.readString(file));
+    }
+
+    private static byte[] png() throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB), "png", out);
+        return out.toByteArray();
+    }
+}

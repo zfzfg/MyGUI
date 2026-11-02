@@ -72,8 +72,14 @@ public final class PlayerDataStore {
     private void write(UUID player, JsonObject all) throws IOException {
         Files.createDirectories(dir);
         Path f = dir.resolve(player + ".json");
-        if (all.isEmpty()) Files.deleteIfExists(f);
-        else Files.writeString(f, GuiCodec.GSON.toJson(all), StandardCharsets.UTF_8);
+        try {
+            if (all.isEmpty()) Files.deleteIfExists(f);
+            else AtomicFiles.write(f, GuiCodec.GSON.toJson(all));
+        } catch (IOException e) {
+            // The cache already holds the new value: drop it so memory goes back to what the file says
+            cache.remove(player);
+            throw e;
+        }
     }
 
     private static JsonObject child(JsonObject parent, String key) {

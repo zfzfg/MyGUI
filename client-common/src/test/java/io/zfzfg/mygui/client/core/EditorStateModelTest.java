@@ -1,0 +1,264 @@
+package io.zfzfg.mygui.client.core;
+
+import io.zfzfg.mygui.common.FuzzGui;
+import io.zfzfg.mygui.common.GuiCodec;
+import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.model.Element;
+import io.zfzfg.mygui.common.model.ElementType;
+import io.zfzfg.mygui.common.model.GuiDefinition;
+import io.zfzfg.mygui.common.validation.GuiValidator;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Random;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Random editing sessions, driven the way the screens do it: checkpoint, change, revalidate. */
+class EditorStateModelTest {
+    private static final int STEPS = 60;
+
+    private static GuiDefinition start() {
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = "model";
+        gui.size = new GuiDefinition.Size(300, 200);
+        return gui;
+    }
+
+    private static String randomId(EditorState doc, Random random) {
+        List<Element> elements = doc.gui().elements;
+        return elements.isEmpty() ? "none" : elements.get(random.nextInt(elements.size())).id;
+    }
+
+    /** One random user action. The name is for the failure message. */
+    private static String step(EditorState doc, Random random) {
+        ElementType[] types = ElementType.values();
+        switch (random.nextInt(19)) {
+            case 0, 1, 2 -> {
+                if (doc.canAdd()) doc.add(types[random.nextInt(types.length)], random.nextInt(320), random.nextInt(220), "Text");
+                return "add";
+            }
+            case 3 -> {
+                if (!doc.gui().elements.isEmpty()) doc.select(randomId(doc, random), random.nextBoolean());
+                return "select";
+            }
+            case 4 -> {
+                doc.selectAll();
+                return "selectAll";
+            }
+            case 5 -> {
+                doc.deleteSelected();
+                return "delete";
+            }
+            case 6 -> {
+                doc.duplicateSelected();
+                return "duplicate";
+            }
+            case 7 -> {
+                doc.copy();
+                doc.paste();
+                return "copyPaste";
+            }
+            case 8 -> {
+                doc.moveSelected(random.nextInt(800) - 400, random.nextInt(800) - 400);
+                return "move";
+            }
+            case 9 -> {
+                doc.reorderSelected(random.nextBoolean() ? 1 : -1);
+                return "reorder";
+            }
+            case 10 -> {
+                doc.reorderToEdge(random.nextBoolean());
+                return "reorderToEdge";
+            }
+            case 11 -> {
+                doc.moveToIndex(randomId(doc, random), random.nextInt(40) - 5);
+                return "moveToIndex";
+            }
+            case 12 -> {
+                doc.align(random.nextInt(6));
+                return "align";
+            }
+            case 13 -> {
+                doc.distribute(random.nextBoolean());
+                return "distribute";
+            }
+            case 14 -> {
+                doc.copyStyle();
+                if (!doc.gui().elements.isEmpty()) doc.select(randomId(doc, random), false);
+                doc.pasteStyle();
+                return "style";
+            }
+            case 15 -> {
+                if (random.nextBoolean()) doc.groupSelected();
+                else doc.ungroupSelected();
+                return "group";
+            }
+            case 16 -> {
+                doc.resizeGui(Limits.MIN_GUI_SIZE + random.nextInt(600), Limits.MIN_GUI_SIZE + random.nextInt(400));
+                return "resize";
+            }
+            case 17 -> {
+                doc.gui().find(randomId(doc, random)).ifPresent(e -> doc.rename(e, "r" + random.nextInt(50)));
+                return "rename";
+            }
+            default -> {
+                var element = doc.gui().find(randomId(doc, random));
+                var scroll = doc.gui().elements.stream().filter(e -> e.type == ElementType.SCROLL).findFirst();
+                if (element.isPresent() && element.get().type != ElementType.SCROLL && scroll.isPresent())
+                    doc.setScrollParent(element.get(), random.nextBoolean() ? scroll.get().id : null);
+                return "parent";
+            }
+        }
+    }
+
+    private static void assertSound(EditorState doc, String hint) {
+        GuiDefinition gui = doc.gui();
+        Set<String> ids = new HashSet<>();
+        for (Element element : gui.elements) {
+            assertNotNull(element, hint);
+            assertTrue(ids.add(element.id), hint + ": duplicate id " + element.id);
+        }
+        assertTrue(ids.containsAll(doc.selection()), hint + ": selection " + doc.selection() + " of " + ids);
+        assertTrue(gui.elements.size() <= Limits.MAX_ELEMENTS, hint);
+        assertEquals(List.of(), GuiValidator.validate(gui, null, null), hint);
+        assertDoesNotThrow(() -> GuiCodec.fromJson(GuiCodec.toJson(gui)), hint);
+    }
+
+    @Test
+    void everyStepKeepsTheDocumentValid() {
+        for (int seed = 0; seed < FuzzGui.RUNS; seed++) {
+            Random random = new Random(seed);
+            EditorState doc = new EditorState(start());
+            List<String> done = new ArrayList<>();
+            for (int i = 0; i < STEPS; i++) {
+                doc.checkpoint();
+                done.add(step(doc, random));
+                doc.revalidate();
+                assertSound(doc, "seed " + seed + " " + done);
+            }
+        }
+    }
+
+    @Test
+    void undoWalksBackExactlyAndRedoForward() {
+        for (int seed = 0; seed < FuzzGui.RUNS; seed++) {
+            Random random = new Random(seed);
+            EditorState doc = new EditorState(start());
+            List<String> states = new ArrayList<>();
+            List<String> done = new ArrayList<>();
+            states.add(GuiCodec.toJson(doc.gui()));
+            for (int i = 0; i < STEPS; i++) {
+                doc.checkpoint();
+                done.add(step(doc, random));
+                doc.revalidate();
+                states.add(GuiCodec.toJson(doc.gui()));
+            }
+            String hint = "seed " + seed + " " + done;
+            for (int i = STEPS - 1; i >= 0; i--) {
+                assertTrue(doc.canUndo(), hint);
+                doc.undo();
+                assertEquals(states.get(i), GuiCodec.toJson(doc.gui()), hint + " undo to " + i);
+                assertSound(doc, hint);
+            }
+            assertFalse(doc.canUndo(), hint);
+            for (int i = 1; i <= STEPS; i++) {
+                assertTrue(doc.canRedo(), hint);
+                doc.redo();
+                assertEquals(states.get(i), GuiCodec.toJson(doc.gui()), hint + " redo to " + i);
+            }
+            assertFalse(doc.canRedo(), hint);
+        }
+    }
+
+    @Test
+    void aNewChangeAfterUndoDropsTheRedoBranch() {
+        EditorState doc = new EditorState(start());
+        doc.checkpoint();
+        doc.add(ElementType.PANEL, 10, 10, null);
+        doc.undo();
+        assertTrue(doc.canRedo());
+        doc.checkpoint();
+        doc.add(ElementType.LABEL, 10, 10, "x");
+        assertFalse(doc.canRedo());
+    }
+
+    @Test
+    void historyIsBoundedAndKeepsTheNewestSteps() {
+        EditorState doc = new EditorState(start());
+        for (int i = 0; i < 150; i++) {
+            doc.checkpoint();
+            doc.gui().title = "t" + i;
+        }
+        int undone = 0;
+        while (doc.canUndo()) {
+            doc.undo();
+            undone++;
+        }
+        assertEquals(100, undone);
+        assertEquals("t49", doc.gui().title);
+    }
+
+    @Test
+    void dirtyFollowsTheSavedState() {
+        EditorState doc = new EditorState(start());
+        assertFalse(doc.isDirty());
+        doc.checkpoint();
+        doc.add(ElementType.PANEL, 10, 10, null);
+        assertTrue(doc.isDirty());
+        doc.undo();
+        assertFalse(doc.isDirty(), "back at the saved state");
+        doc.redo();
+        doc.markSaved();
+        assertFalse(doc.isDirty());
+        doc.markUnsaved();
+        assertTrue(doc.isDirty());
+    }
+
+    @Test
+    void addStopsAtTheElementLimit() {
+        EditorState doc = new EditorState(start());
+        for (int i = 0; i < Limits.MAX_ELEMENTS; i++) doc.add(ElementType.PANEL, 5, 5, null);
+        assertEquals(Limits.MAX_ELEMENTS, doc.gui().elements.size());
+        assertFalse(doc.canAdd());
+        doc.selectAll();
+        doc.duplicateSelected();
+        doc.copy();
+        doc.paste();
+        assertEquals(Limits.MAX_ELEMENTS, doc.gui().elements.size(), "paste must not pass the limit");
+    }
+
+    /** A file edited by hand opens in the editor with its problems marked. It must not take the screen down. */
+    @Test
+    void aDamagedGuiCanBeOpenedAndWorkedOn() {
+        FuzzGui.everySingleDamage(FuzzGui.RICH, json -> {
+            GuiDefinition gui;
+            try {
+                gui = GuiCodec.fromJson(json);
+            } catch (GuiCodec.CodecException expected) {
+                return;
+            }
+            try {
+                // What the server sends: leaving null fields out of the JSON brings the defaults back
+                EditorState doc = new EditorState(GuiCodec.fromTree(GuiCodec.toTree(gui)));
+                doc.issueCount();
+                doc.elementAt(10, 10);
+                doc.selectAll();
+                doc.checkpoint();
+                doc.moveSelected(1, 1);
+                doc.copy();
+                doc.paste();
+                doc.align(0);
+                doc.deleteSelected();
+                doc.undo();
+                doc.redo();
+                doc.contentBottom();
+            } catch (GuiCodec.CodecException | RuntimeException e) {
+                throw new AssertionError(json, e);
+            }
+        });
+    }
+}

@@ -1,4 +1,5 @@
 // Versionsunabhängige Client-Logik: Editor-Zustand, Bild-Konverter, Textur-Cache
 dependencies {
     api project(':common')
+    testImplementation rootProject.findProject(':common').sourceSets.test.output
 }

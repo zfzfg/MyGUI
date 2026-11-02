@@ -53,6 +53,9 @@ public final class EditorState {
     /** Ersetzt das Dokument (z. B. nach dem Laden vom Server) und leert die Historie. */
     public void load(GuiDefinition gui) {
         this.gui = gui;
+        // From a hand-edited file. A hole cannot be shown or edited, and saving must not bring it back.
+        gui.elements.removeIf(java.util.Objects::isNull);
+        for (Element e : gui.elements) if (e.id == null) e.id = uniqueId("element");
         selection.clear();
         locked.clear();
         hidden.clear();
@@ -378,6 +381,8 @@ public final class EditorState {
                 case 4 -> r.y = (minY + maxY) / 2 - r.h / 2;
                 default -> r.y = maxY - r.h;
             }
+            // A box around a scrolled child can reach below the GUI, where other elements may not go
+            clamp(e);
         }
         revalidate();
     }
@@ -396,6 +401,8 @@ public final class EditorState {
             if (horizontal) e.rect.x = (int) Math.round(pos);
             else e.rect.y = (int) Math.round(pos);
             pos += (horizontal ? e.rect.w : e.rect.h) + gap;
+            // Overlapping elements make the gap negative, and that can push one out of the GUI
+            clamp(e);
         }
         revalidate();
     }

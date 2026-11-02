@@ -13,6 +13,13 @@ allprojects {
 // Platform-independent modules without Minecraft dependencies (unit-tested with JUnit)
 def coreModules = ['common', 'server-core', 'client-common']
 
+// Line and branch coverage each core module must keep (docs/TESTING.md). Raise after adding tests, never lower.
+def coverageFloor = [
+        'common'       : [line: 0.90, branch: 0.83],
+        'server-core'  : [line: 0.88, branch: 0.72],
+        'client-common': [line: 0.87, branch: 0.76],
+]
+
 subprojects {
     apply plugin: 'java-library'
 
@@ -31,30 +38,141 @@ subprojects {
             testImplementation 'org.junit.jupiter:junit-jupiter'
             testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
         }
-        tasks.named('test') { useJUnitPlatform() }
+        tasks.named('test') {
+            useJUnitPlatform()
+            // More fuzz rounds for a thorough run: ./gradlew test -Dmygui.fuzz.runs=5000
+            systemProperty 'mygui.fuzz.runs', System.getProperty('mygui.fuzz.runs', '300')
+            systemProperty 'mygui.golden.update', System.getProperty('mygui.golden.update', 'false')
+            systemProperty 'java.awt.headless', 'true'
+            finalizedBy 'jacocoTestReport'
+        }
+
+        apply plugin: 'jacoco'
+        jacoco { toolVersion = rootProject.jacoco_version }
+        tasks.named('jacocoTestReport') {
+            dependsOn 'test'
+            reports {
+                xml.required = true
+                html.required = true
+            }
+        }
+        tasks.named('jacocoTestCoverageVerification') {
+            dependsOn 'test'
+            violationRules {
+                rule {
+                    limit { counter = 'LINE'; minimum = coverageFloor[project.name].line }
+                    limit { counter = 'BRANCH'; minimum = coverageFloor[project.name].branch }
+                }
+            }
+        }
+        tasks.named('check') { dependsOn 'jacocoTestCoverageVerification' }
     }
 }
 
-// Prüft, dass alle Sprachdateien dieselben Schlüssel haben
+// Texts and permission nodes live in files the compiler cannot check, so the build compares them with the code
 tasks.register('checkLang') {
     group = 'verification'
-    description = 'Vergleicht die Schlüssel der deutschen und englischen Sprachdateien.'
+    description = 'Checks language files against each other and the code, permission nodes and the plugin resources.'
     def langDir = file('client-mc26/src/main/resources/assets/mygui/lang')
     def msgDir = file('server-paper/src/main/resources')
+    def sourceDirs = ['client-mc26', 'client-common', 'common', 'server-core', 'server-paper'].collect { file("$it/src/main/java") }
+    def permissionsFile = file('server-core/src/main/java/io/zfzfg/mygui/server/Permissions.java')
     inputs.dir(langDir)
     inputs.dir(msgDir)
+    inputs.files(sourceDirs)
     doLast {
         def problems = []
         def compare = { String label, Set a, Set b ->
-            (a - b).each { problems << "$label: nur in der ersten Datei: $it" }
-            (b - a).each { problems << "$label: nur in der zweiten Datei: $it" }
+            (a - b).each { problems << "$label: only in the first file: $it" }
+            (b - a).each { problems << "$label: only in the second file: $it" }
         }
-        def json = { File f -> (new JsonSlurper().parse(f, 'UTF-8') as Map).keySet() }
-        compare('lang en_us/de_de', json(new File(langDir, 'en_us.json')), json(new File(langDir, 'de_de.json')))
-        def props = { File f -> def p = new Properties(); f.withReader('UTF-8') { p.load(it) }; p.stringPropertyNames() }
-        compare('messages en/de', props(new File(msgDir, 'messages_en.properties')), props(new File(msgDir, 'messages_de.properties')))
-        if (problems) throw new GradleException("Sprachdateien unvollständig:\n" + problems.join('\n'))
-        logger.lifecycle('Sprachdateien vollständig.')
+        // Same arguments in both languages, or one of them shows a raw %s or drops a value
+        def compareArguments = { String label, Map a, Map b, pattern ->
+            a.each { key, text ->
+                if (!b.containsKey(key)) return
+                def args = { String t -> (t =~ pattern).collect { it instanceof List ? it[0] : it }.sort() }
+                if (args(text) != args(b[key])) problems << "$label: different arguments in $key"
+            }
+        }
+        def json = { File f -> new JsonSlurper().parse(f, 'UTF-8') as Map }
+        def props = { File f ->
+            def p = new Properties()
+            f.withReader('UTF-8') { p.load(it) }
+            p.stringPropertyNames().collectEntries { [(it): p.getProperty(it)] }
+        }
+
+        def enLang = json(new File(langDir, 'en_us.json')), deLang = json(new File(langDir, 'de_de.json'))
+        compare('lang en_us/de_de', enLang.keySet(), deLang.keySet())
+        compareArguments('lang en_us/de_de', enLang, deLang, /%(?:\d+\$)?[sd]/)
+
+        def enMsg = props(new File(msgDir, 'messages_en.properties')), deMsg = props(new File(msgDir, 'messages_de.properties'))
+        compare('messages en/de', enMsg.keySet(), deMsg.keySet())
+        compareArguments('messages en/de', enMsg, deMsg, /\{\d+\}/)
+        // Messages formats these at runtime, a broken pattern would only show up in chat
+        (enMsg + deMsg).each { key, text ->
+            try {
+                new java.text.MessageFormat(text.replace("'", "''"))
+            } catch (IllegalArgumentException e) {
+                problems << "messages: $key is no valid MessageFormat: ${e.message}"
+            }
+        }
+
+        def permissions = (permissionsFile.text =~ /String [A-Z_]+ = "([^"]+)"/).collect { it[1] }
+        def sources = sourceDirs.collectMany { dir -> fileTree(dir) { include '**/*.java' }.files }
+        // Every translation key in the code exists. A key that ends in a dot is the start of a built name.
+        def serverSideOnly = ['mygui.error.no_mod']
+        def usedKeys = sources.collectMany { f -> (f.getText('UTF-8') =~ /"(mygui\.[a-z0-9_.]+)"/).collect { it[1] } }.toSet()
+        usedKeys.findAll { !it.endsWith('.') && !permissions.contains(it) && !serverSideOnly.contains(it) && !enLang.containsKey(it) }
+                .each { problems << "code: $it is not in en_us.json" }
+
+        def usedMessages = sources.findAll { it.path.contains('server-paper') || it.path.contains('server-core') }.collectMany { f ->
+            (f.getText('UTF-8') =~ /(?:\bmsg|messages\(\)|platform)\.(?:send|get|message)\([^"\n]*"([a-z0-9_]+)"/).collect { it[1] }
+        }.toSet()
+        (usedMessages - enMsg.keySet()).each { problems << "code: $it is not in messages_en.properties" }
+
+        // plugin.yml has to declare every node: only then do its defaults and children apply
+        def pluginYml = new File(msgDir, 'plugin.yml').text
+        permissions.findAll { !it.endsWith('.') }.each {
+            if (!pluginYml.contains("  ${it}:")) problems << "plugin.yml: permission $it is not declared"
+        }
+        // Gradle has no YAML parser and this is not worth a dependency. The smoke test loads the files for real.
+        def template = null
+        def templates = [:]
+        new File(msgDir, 'actions.yml').eachLine('UTF-8') { line ->
+            if (line =~ /^[^\s#][^:]*:\s*$/) templates[template = line.replace(':', '').strip()] = []
+            else if (template != null && line =~ /^\s+\w+:/) templates[template] << line.strip()
+        }
+        if (templates.isEmpty()) problems << 'actions.yml: no entries'
+        templates.each { name, fields ->
+            if (!fields.any { it.startsWith('command:') }) problems << "actions.yml: $name has no command"
+            if (!fields.any { it == 'as: player' || it == 'as: console' }) problems << "actions.yml: $name needs as: player or as: console"
+        }
+        json(file('client-mc26/src/main/resources/fabric.mod.json'))
+
+        if (problems) throw new GradleException('Texts or resources do not match:\n' + problems.join('\n'))
+        def unused = enLang.keySet().findAll { key -> !usedKeys.contains(key) && !usedKeys.any { it.endsWith('.') && key.startsWith(it) } }
+        logger.lifecycle("Texts and resources match. ${unused.size()} of ${enLang.size()} keys have no literal in the code; many are built at runtime.")
+    }
+}
+
+// Prints the coverage of every core module; the HTML reports are in <module>/build/reports/jacoco/test/html
+tasks.register('coverageReport') {
+    group = 'verification'
+    description = 'Prints line and branch coverage of the core modules.'
+    dependsOn coreModules.collect { ":$it:jacocoTestReport" }
+    def reports = coreModules.collectEntries { [(it): file("$it/build/reports/jacoco/test/jacocoTestReport.xml")] }
+    doLast {
+        reports.each { name, xml ->
+            def parser = new groovy.xml.XmlSlurper(false, false, true)
+            parser.setFeature('http://apache.org/xml/features/nonvalidating/load-external-dtd', false)
+            def counters = parser.parse(xml).counter.collectEntries { [(it.@type.text()): it] }
+            def percent = { String type ->
+                def c = counters[type]
+                def covered = c.@covered.toInteger(), missed = c.@missed.toInteger()
+                String.format(Locale.ROOT, '%.1f%% (%d/%d)', 100.0 * covered / (covered + missed), covered, covered + missed)
+            }
+            logger.lifecycle("$name: lines ${percent('LINE')}, branches ${percent('BRANCH')}")
+        }
     }
 }
 

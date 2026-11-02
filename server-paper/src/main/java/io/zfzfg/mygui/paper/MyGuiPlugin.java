@@ -50,8 +50,9 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
         try {
             List<String> problems = reload();
             if (!problems.isEmpty()) getLogger().warning("Probleme beim Laden: " + problems);
-        } catch (IOException e) {
-            getLogger().severe("Daten konnten nicht geladen werden: " + e.getMessage());
+        } catch (IOException | RuntimeException e) {
+            // The plugin stays on: the command and the channel still work and the log names the problem
+            getLogger().severe("Daten konnten nicht geladen werden: " + e);
         }
 
         var messenger = getServer().getMessenger();

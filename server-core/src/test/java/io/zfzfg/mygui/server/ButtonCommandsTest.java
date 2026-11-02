@@ -31,14 +31,14 @@ import static org.junit.jupiter.api.Assertions.*;
 class ButtonCommandsTest {
     @TempDir
     Path dir;
-    MyGuiServerTest.FakePlatform platform;
+    FakePlatform platform;
     MyGuiServer server;
     final AtomicLong clock = new AtomicLong(10_000_000);
     int uploads;
 
     @BeforeEach
     void setUp() throws Exception {
-        platform = new MyGuiServerTest.FakePlatform();
+        platform = new FakePlatform();
         server = new MyGuiServer(platform, dir, "test");
         server.setClock(clock::get);
         server.reload(Map.of(

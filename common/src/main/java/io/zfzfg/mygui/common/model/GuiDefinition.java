@@ -19,14 +19,15 @@ public class GuiDefinition {
 
     public Optional<Element> find(String elementId) {
         if (elementId == null || elements == null) return Optional.empty();
-        for (Element e : elements) if (elementId.equals(e.id)) return Optional.of(e);
+        for (Element e : elements) if (e != null && elementId.equals(e.id)) return Optional.of(e);
         return Optional.empty();
     }
 
     /** How far a scroll element can scroll: from its own bottom to the lowest child. */
     public int scrollMax(Element scroll) {
         int bottom = scroll.rect.bottom();
-        if (elements != null) for (Element e : elements) if (scroll.id.equals(e.parent)) bottom = Math.max(bottom, e.rect.bottom());
+        if (elements != null) for (Element e : elements)
+            if (e != null && e.rect != null && scroll.id.equals(e.parent)) bottom = Math.max(bottom, e.rect.bottom());
         return bottom - scroll.rect.bottom();
     }
 

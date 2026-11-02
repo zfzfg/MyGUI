@@ -4,8 +4,6 @@ import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.ListExpander;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.Placeholders;
-import io.zfzfg.mygui.common.model.Action;
-import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 
@@ -57,7 +55,8 @@ public final class PlayerView {
         // Filter and sanitize elements for player
         List<Element> kept = new ArrayList<>();
         for (Element element : expanded) {
-            if (element == null) continue;
+            // A hand-edited file can get here with holes. The copy above already filled in rect and type.
+            if (element == null || element.id == null) continue;
             element.group = null;
 
             // Row copies are already resolved during expansion
@@ -94,15 +93,9 @@ public final class PlayerView {
         }
     }
 
-    /** Keeps the action kind and confirm text for the client; the command, template and permission stay on the server. */
+    /** Every action kind, because a hand-edited file can put a command on a close button too. */
     private static void stripCommands(Element element) {
-        if (element.action != null && element.action.type != null
-                && (element.action.type.isRun() || element.action.type == ActionType.OPEN_URL)) {
-            Action view = new Action();
-            view.type = element.action.type;
-            view.confirm = element.action.confirm;
-            element.action = view;
-        }
+        if (element.action != null) element.action = element.action.forPlayer();
     }
 
     /**

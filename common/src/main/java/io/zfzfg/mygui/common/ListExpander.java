@@ -53,11 +53,12 @@ public final class ListExpander {
                 if (s.parent == null || !listIds.contains(s.parent)) out.add(s);
                 continue;
             }
+            if (s.id == null) continue;
 
             out.add(s);
             List<Element> template = new ArrayList<>();
             for (Element child : elements) {
-                if (child != null && s.id.equals(child.parent)) template.add(child);
+                if (child != null && child.rect != null && s.id.equals(child.parent)) template.add(child);
             }
 
             int rowHeight = s.list.rowHeight != null ? s.list.rowHeight : 16;
