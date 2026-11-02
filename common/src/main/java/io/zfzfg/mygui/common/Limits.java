@@ -32,6 +32,8 @@ public final class Limits {
     public static final int MAX_LIST_LIMIT = 100;
     public static final int MIN_ROW_HEIGHT = 6;
     public static final int MAX_ROW_HEIGHT = 120;
+    /** Upper bound for elements in a player view after list expansion (rows times template size). */
+    public static final int MAX_VIEW_ELEMENTS = 1024;
 
     public static final int MIN_TEXTURE_SIZE = 16;
     public static final int MAX_TEXTURE_SIZE = 256;

@@ -7,7 +7,7 @@ import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.zfzfg.mygui.client.core.CommandSearch;
 import io.zfzfg.mygui.client.core.EditorState;
-import io.zfzfg.mygui.client.core.GuiPreview;
+import io.zfzfg.mygui.common.PreviewView;
 import io.zfzfg.mygui.client.core.Snapping;
 import io.zfzfg.mygui.client.core.StyleResolver;
 import io.zfzfg.mygui.client.core.Templates;
@@ -703,7 +703,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     }
 
     private void preview() {
-        minecraft.gui.setScreen(new PlayerGuiScreen(GuiPreview.sample(doc.gui()), new JsonObject(), false, this));
+        minecraft.gui.setScreen(new PlayerGuiScreen(PreviewView.sample(doc.gui()), new JsonObject(), false, this));
     }
 
     private void undo() {

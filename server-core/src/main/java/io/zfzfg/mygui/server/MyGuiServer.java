@@ -9,6 +9,8 @@ import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.GuiDiff;
 import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.ListExpander;
+import io.zfzfg.mygui.common.PreviewView;
 import io.zfzfg.mygui.common.model.Action;
 import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.Element;
@@ -60,6 +62,8 @@ public final class MyGuiServer {
     private final TextureStore textures;
     private final PlayerDataStore playerData;
     private final ActionWhitelist actions = new ActionWhitelist();
+    /** Player names allowed in {row.name}: the only row value that may reach a command. */
+    private static final String PLAYER_NAME = "[a-zA-Z0-9_]{1,16}";
     private final DataSourceRegistry dataSources = new DataSourceRegistry();
     private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
     private final AtomicReference<LongSupplier> clock = new AtomicReference<>(System::currentTimeMillis);
@@ -435,65 +439,11 @@ public final class MyGuiServer {
         Optional<GuiDefinition> gui = guis.get(guiId);
         if (gui.isEmpty()) return;
 
-        Optional<Element> found = gui.get().find(elementId);
-        Element elementToRun = null;
-        Action action = null;
-
-        if (found.isPresent()) {
-            elementToRun = found.get();
-            action = elementToRun.action;
-        } else if (session.currentView != null) {
-            Optional<Element> viewEl = session.currentView.find(elementId);
-            if (viewEl.isPresent() && viewEl.get().rowIndex != null && viewEl.get().rowTemplate != null) {
-                int rowIndex = viewEl.get().rowIndex;
-                String templateId = viewEl.get().rowTemplate;
-                Optional<Element> templateOpt = gui.get().find(templateId);
-                if (templateOpt.isPresent() && templateOpt.get().action != null) {
-                    Element templateEl = templateOpt.get();
-                    elementToRun = viewEl.get();
-                    Action resolvedAction = GuiCodec.GSON.fromJson(GuiCodec.GSON.toJsonTree(templateEl.action), Action.class);
-
-                    // Strictly validate and substitute row data from server-remembered list data
-                    List<Map<String, String>> rows = session.lastListData.get(templateEl.parent);
-                    if (rows != null && rowIndex >= 0 && rowIndex < rows.size()) {
-                        Map<String, String> rowData = rows.get(rowIndex);
-                        String playerName = rowData.get("name");
-                        if (resolvedAction.command != null && resolvedAction.command.contains("{row.name}")) {
-                            if (playerName == null || !playerName.matches("^[a-zA-Z0-9_]{1,16}$")) {
-                                platform.logger().warning("Rejected click on row with unsafe player name: " + playerName);
-                                return;
-                            }
-                            resolvedAction.command = resolvedAction.command.replace("{row.name}", playerName);
-                        }
-                        if (resolvedAction.more != null) {
-                            List<String> moreResolved = new ArrayList<>();
-                            for (String cmd : resolvedAction.more) {
-                                if (cmd.contains("{row.name}")) {
-                                    if (playerName == null || !playerName.matches("^[a-zA-Z0-9_]{1,16}$")) {
-                                        platform.logger().warning("Rejected click on row with unsafe player name: " + playerName);
-                                        return;
-                                    }
-                                    cmd = cmd.replace("{row.name}", playerName);
-                                }
-                                moreResolved.add(cmd);
-                            }
-                            resolvedAction.more = moreResolved;
-                        }
-
-                        String rank = rowData.get("rank");
-                        if (rank != null && rank.matches("^[0-9]+$")) {
-                            if (resolvedAction.command != null) resolvedAction.command = resolvedAction.command.replace("{row.rank}", rank);
-                            if (resolvedAction.more != null) {
-                                resolvedAction.more = resolvedAction.more.stream().map(c -> c.replace("{row.rank}", rank)).toList();
-                            }
-                        }
-                    }
-                    action = resolvedAction;
-                }
-            }
-        }
-
-        if (elementToRun == null || action == null || action.type == null || elementToRun.type == null || !elementToRun.type.isClickable()) return;
+        Clicked clicked = resolveClick(session, gui.get(), elementId);
+        if (clicked == null || clicked.action() == null || clicked.action().type == null
+                || clicked.element().type == null || !clicked.element().type.isClickable()) return;
+        Element elementToRun = clicked.element();
+        Action action = clicked.action();
 
         long now = now();
         String clickKey = guiId + "\0" + elementId;
@@ -533,6 +483,84 @@ public final class MyGuiServer {
             }
             case RUN_PLAYER, RUN_CONSOLE -> runClick(session, env, elementToRun, action, clickKey, now);
         }
+    }
+
+    /** What a click refers to: the element and the action to run, with row data already filled in. */
+    private record Clicked(Element element, Action action) {}
+
+    /**
+     * Finds the target of a click. A row template is never clickable by its own id: only the row copy
+     * the player was shown, and its data from the snapshot that view was built from.
+     */
+    private Clicked resolveClick(Session session, GuiDefinition gui, String elementId) {
+        Optional<Element> stored = gui.find(elementId);
+        if (stored.isPresent()) {
+            Element element = stored.get();
+            if (isRowTemplate(gui, element) || hasRowPlaceholder(element.action)) return null;
+            return new Clicked(element, element.action);
+        }
+        if (session.currentView == null) return null;
+        Optional<Element> row = session.currentView.find(elementId);
+        if (row.isEmpty() || row.get().rowIndex == null || row.get().rowTemplate == null) return null;
+        Optional<Element> template = gui.find(row.get().rowTemplate);
+        if (template.isEmpty() || template.get().action == null) return null;
+        Map<String, String> data = rowData(session, template.get().parent, row.get().rowIndex);
+        if (data == null) return null;
+        Action action = rowAction(template.get().action, data);
+        return action == null ? null : new Clicked(row.get(), action);
+    }
+
+    private static boolean isRowTemplate(GuiDefinition gui, Element element) {
+        return element.parent != null && gui.find(element.parent).map(ListExpander::isList).orElse(false);
+    }
+
+    private static boolean hasRowPlaceholder(Action action) {
+        if (action == null) return false;
+        if (action.command != null && action.command.contains("{row.")) return true;
+        return action.more != null && action.more.stream().anyMatch(c -> c != null && c.contains("{row."));
+    }
+
+    private static Map<String, String> rowData(Session session, String scrollId, int index) {
+        List<Map<String, String>> rows = session.lastListData.get(scrollId);
+        return rows != null && index >= 0 && index < rows.size() ? rows.get(index) : null;
+    }
+
+    /** Copies a template action and fills its row placeholders. Null if the row data cannot be used safely. */
+    private Action rowAction(Action template, Map<String, String> row) {
+        Action action = GuiCodec.GSON.fromJson(GuiCodec.GSON.toJsonTree(template), Action.class);
+        String name = row.get("name");
+        String rank = row.get("rank");
+        if (action.command != null) {
+            action.command = fillRow(action.command, name, rank);
+            if (action.command == null) return null;
+        }
+        if (action.more != null) {
+            List<String> filled = new ArrayList<>();
+            for (String next : action.more) {
+                String fill = fillRow(next, name, rank);
+                if (fill == null) return null;
+                filled.add(fill);
+            }
+            action.more = filled;
+        }
+        return action;
+    }
+
+    /** Fills {row.name} and {row.rank} in one command. Null if a value is missing or unsafe, or another row value is left. */
+    private String fillRow(String command, String name, String rank) {
+        String out = command;
+        if (out.contains("{row.name}")) {
+            if (name == null || !name.matches(PLAYER_NAME)) {
+                platform.logger().warning("Rejected click on row with unsafe player name: " + name);
+                return null;
+            }
+            out = out.replace("{row.name}", name);
+        }
+        if (out.contains("{row.rank}")) {
+            if (rank == null || !rank.matches("[0-9]+")) return null;
+            out = out.replace("{row.rank}", rank);
+        }
+        return out.contains("{row.") ? null : out;
     }
 
     private void runClick(Session session, Envelope env, Element element, Action action, String clickKey, long now) {
@@ -1059,7 +1087,11 @@ public final class MyGuiServer {
     private void normalize(GuiDefinition gui) {
         if (gui.elements == null) return;
         for (Element element : gui.elements) {
-            if (element == null || element.action == null) continue;
+            if (element == null) continue;
+            // Row fields exist only in generated player views, never in a stored GUI
+            element.rowIndex = null;
+            element.rowTemplate = null;
+            if (element.action == null) continue;
             Action action = element.action;
             if (action.command != null) {
                 action.command = CommandText.normalize(action.command);
@@ -1087,7 +1119,7 @@ public final class MyGuiServer {
     private List<ValidationIssue> validate(GuiDefinition gui) {
         String self = gui.id;
         List<ValidationIssue> issues = new ArrayList<>(GuiValidator.validate(gui, actions::has, id -> exists(id) || id.equals(self),
-                platform::isPapiAllowed, dataSources::has));
+                platform::isPapiAvailable, platform::isPapiAllowed, dataSources::has));
         Set<String> missing = new HashSet<>();
         if (gui.background != null && gui.background.texture != null && !textures.has(gui.background.texture)) missing.add(null);
         if (gui.elements != null) {
@@ -1193,7 +1225,7 @@ public final class MyGuiServer {
     private void sendOpen(Session session, GuiDefinition full, boolean assign, boolean byServer, boolean preview, int version) {
         Map<String, List<Map<String, String>>> listData = new HashMap<>();
         GuiDefinition view = preview
-                ? PlayerView.sample(full)
+                ? PreviewView.sample(full)
                 : PlayerView.of(full, session.player, element -> blocked(session.player, element), platform, dataSources, listData);
         JsonObject body = new JsonObject();
         body.add("gui", GuiCodec.toTree(view));
@@ -1209,10 +1241,8 @@ public final class MyGuiServer {
             session.currentView = view;
             session.lastListData.clear();
             session.lastListData.putAll(listData);
-            session.lastSentTexts.clear();
-            for (Element e : view.elements) {
-                session.lastSentTexts.put(e.id, e.text != null ? e.text : "");
-            }
+            session.lastSent = signatures(view);
+            session.lastSentTitle = view.title;
             if (full.refresh != null && full.refresh >= Limits.MIN_REFRESH_SECONDS) {
                 session.refreshInterval = full.refresh;
                 session.nextRefreshTime = now() + (full.refresh * 1000L);
@@ -1233,12 +1263,17 @@ public final class MyGuiServer {
         for (Session session : sessions.values()) {
             if (session.openGui == null || session.refreshInterval <= 0 || currentNow < session.nextRefreshTime) continue;
             session.nextRefreshTime = currentNow + (session.refreshInterval * 1000L);
-            refreshSession(session);
+            // One broken GUI or data source must not stop the refresh for every other player
+            try {
+                refreshSession(session);
+            } catch (RuntimeException e) {
+                platform.logger().warning("Live refresh failed for " + session.openGui + ": " + e);
+            }
         }
     }
 
+    /** Sends only what changed since the last packet: element texts, tooltips, disabled state, title, or the element list. */
     private void refreshSession(Session session) {
-        if (session.openGui == null) return;
         GuiDefinition live = liveGui(session.openGui);
         if (live == null) return;
 
@@ -1247,31 +1282,51 @@ public final class MyGuiServer {
 
         JsonObject values = new JsonObject();
         for (Element e : newView.elements) {
-            String oldText = session.lastSentTexts.get(e.id);
-            String newText = e.text != null ? e.text : "";
-            if (!newText.equals(oldText)) {
-                JsonObject elObj = new JsonObject();
-                elObj.addProperty("text", newText);
-                if (e.tooltip != null) elObj.addProperty("tooltip", e.tooltip);
-                values.add(e.id, elObj);
-                session.lastSentTexts.put(e.id, newText);
-            }
+            String signature = signature(e);
+            if (signature.equals(session.lastSent.get(e.id))) continue;
+            JsonObject elObj = new JsonObject();
+            elObj.addProperty("text", e.text != null ? e.text : "");
+            if (e.tooltip != null) elObj.addProperty("tooltip", e.tooltip);
+            elObj.addProperty("disabled", Boolean.TRUE.equals(e.disabled));
+            values.add(e.id, elObj);
         }
 
-        boolean structureChanged = session.currentView == null || newView.elements.size() != session.currentView.elements.size();
+        String title = newView.title != null ? newView.title : "";
+        boolean titleChanged = !title.equals(session.lastSentTitle);
+        boolean structureChanged = session.currentView == null || !sameIds(session.currentView, newView);
+
+        session.lastSent = signatures(newView);
+        session.lastSentTitle = title;
         session.currentView = newView;
         session.lastListData.clear();
         session.lastListData.putAll(newListData);
 
-        if (!values.keySet().isEmpty() || structureChanged) {
-            JsonObject body = new JsonObject();
-            body.addProperty("gui", session.openGui);
-            body.add("values", values);
-            if (structureChanged) {
-                body.add("elements", GuiCodec.GSON.toJsonTree(newView.elements));
-            }
-            send(session.player, Envelope.of(Protocol.GUI_UPDATE, body));
+        if (values.size() == 0 && !titleChanged && !structureChanged) return;
+        JsonObject body = new JsonObject();
+        body.addProperty("gui", session.openGui);
+        body.add("values", values);
+        if (titleChanged) body.addProperty("title", title);
+        if (structureChanged) body.add("elements", GuiCodec.GSON.toJsonTree(newView.elements));
+        send(session.player, Envelope.of(Protocol.GUI_UPDATE, body));
+    }
+
+    private static boolean sameIds(GuiDefinition a, GuiDefinition b) {
+        if (a.elements.size() != b.elements.size()) return false;
+        for (int i = 0; i < a.elements.size(); i++) {
+            if (!a.elements.get(i).id.equals(b.elements.get(i).id)) return false;
         }
+        return true;
+    }
+
+    /** What the player last got for each element. A change in any part of it is sent again. */
+    private static Map<String, String> signatures(GuiDefinition view) {
+        Map<String, String> out = new HashMap<>();
+        for (Element e : view.elements) out.put(e.id, signature(e));
+        return out;
+    }
+
+    private static String signature(Element e) {
+        return (e.text == null ? "" : e.text) + '\0' + (e.tooltip == null ? "" : e.tooltip) + '\0' + Boolean.TRUE.equals(e.disabled);
     }
 
     private void refreshOpen(String guiId) {

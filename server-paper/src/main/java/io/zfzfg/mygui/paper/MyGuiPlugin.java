@@ -32,6 +32,7 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
     private Messages messages;
     private StatsCache statsCache;
     private List<String> allowedPapi = new ArrayList<>();
+    private static final int PAPI_CACHE_LIMIT = 2000;
     private final Map<String, PapiCacheEntry> papiCache = new ConcurrentHashMap<>();
 
     private record PapiCacheEntry(String value, long expiresAt) {}
@@ -128,6 +129,8 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
         }
 
         papiCache.put(cacheKey, new PapiCacheEntry(result, now + 1500L));
+        // Entries expire quickly; drop them in bulk so the cache cannot grow with every player and identifier
+        if (papiCache.size() > PAPI_CACHE_LIMIT) papiCache.values().removeIf(entry -> entry.expiresAt() <= now);
         return result;
     }
 

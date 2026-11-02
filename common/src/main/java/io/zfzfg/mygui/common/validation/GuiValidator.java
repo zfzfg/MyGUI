@@ -172,7 +172,7 @@ public final class GuiValidator {
                 } else if (papiAllowed != null && !papiAllowed.test(ident)) {
                     out.add(new ValidationIssue(id, "mygui.validation.papi_not_allowed", ident));
                 }
-            } else if (!Placeholders.isBuiltIn(key) && !Placeholders.isStat(key)) {
+            } else if (!Placeholders.isBuiltIn(key) && !Placeholders.isSupportedStat(key)) {
                 out.add(new ValidationIssue(id, "mygui.validation.placeholder_unknown", key));
             }
         }

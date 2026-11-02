@@ -200,7 +200,7 @@ public final class ClientSession {
             }
             case Protocol.GUI_UPDATE -> {
                 if (screen instanceof PlayerGuiScreen p) {
-                    p.applyUpdate(env.str("gui"), env.obj("values"), env.body().has("elements") && env.body().get("elements").isJsonArray() ? env.body().getAsJsonArray("elements") : null);
+                    p.applyUpdate(env.str("gui"), env.str("title"), env.obj("values"), env.body().has("elements") && env.body().get("elements").isJsonArray() ? env.body().getAsJsonArray("elements") : null);
                 }
             }
             case Protocol.GUI_CUSTOM_RESULT -> {

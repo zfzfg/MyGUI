@@ -32,8 +32,9 @@ final class Session {
     /** Live refresh interval in seconds, or 0 if disabled. */
     int refreshInterval;
     long nextRefreshTime;
-    /** Texts of elements in the open GUI that were sent to the player (for diff calculation). */
-    final Map<String, String> lastSentTexts = new HashMap<>();
+    /** Per element of the open GUI: what the player last received (text, tooltip, disabled). Used for diffs. */
+    Map<String, String> lastSent = new HashMap<>();
+    String lastSentTitle;
     /** Remembered list data from the server: scrollId -> list of row maps (for clickable rows). */
     final Map<String, java.util.List<Map<String, String>>> lastListData = new HashMap<>();
     /** The player view sent to the client (for mapping clickable row elements to template). */
@@ -44,7 +45,8 @@ final class Session {
         openedByServer = false;
         refreshInterval = 0;
         nextRefreshTime = 0;
-        lastSentTexts.clear();
+        lastSent = new HashMap<>();
+        lastSentTitle = null;
         lastListData.clear();
         currentView = null;
     }

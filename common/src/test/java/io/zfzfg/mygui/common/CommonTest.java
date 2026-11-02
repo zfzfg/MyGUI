@@ -156,6 +156,20 @@ class CommonTest {
     }
 
     @Test
+    void unresolvedPlaceholdersStayAsWrittenAndStatsAreChecked() {
+        assertEquals("{foo} 5", Placeholders.replace("{foo} {online}", key -> "online".equals(key) ? "5" : null));
+
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = "stat_check";
+        Element lbl = new Element("lbl", ElementType.LABEL, new Rect(0, 0, 50, 10));
+        lbl.text = "{stat:deaths} {stat:bogus}";
+        gui.elements.add(lbl);
+        long unknown = GuiValidator.validate(gui, null, null).stream()
+                .filter(i -> "mygui.validation.placeholder_unknown".equals(i.key())).count();
+        assertEquals(1, unknown);
+    }
+
+    @Test
     void idsAndColors() {
         assertTrue(Ids.isValid("shop_1"));
         assertFalse(Ids.isValid("Shop"));

@@ -121,7 +121,10 @@ public final class StatsCache {
                         collectors.get(stat).add(new Entry(uuid, name, val));
                     }
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                // One broken stats file must not hide the rest of the ranking
+                logger.fine("Skipped stats file " + fname + ": " + e);
+            }
         }
 
         for (String m : monitored) {
@@ -162,9 +165,6 @@ public final class StatsCache {
         if (Bukkit.getWorlds().isEmpty()) return null;
         File worldFolder = Bukkit.getWorlds().get(0).getWorldFolder();
         File stats = new File(worldFolder, "stats");
-        if (stats.isDirectory()) return stats;
-        File rootStats = new File("world/stats");
-        if (rootStats.isDirectory()) return rootStats;
-        return null;
+        return stats.isDirectory() ? stats : null;
     }
 }

@@ -20,6 +20,11 @@ public final class Placeholders {
             "online", "max_players", "player", "world", "tps", "ping"
     );
 
+    /** Vanilla statistics the server can read. Anything else would silently show 0. */
+    public static final Set<String> SUPPORTED_STATS = Set.of(
+            "deaths", "mob_kills", "player_kills", "play_time", "jump"
+    );
+
     private Placeholders() {}
 
     /** True if the string contains at least one placeholder syntax {key}. */
@@ -50,6 +55,10 @@ public final class Placeholders {
         return key != null && key.startsWith("stat:") && key.length() > 5;
     }
 
+    public static boolean isSupportedStat(String key) {
+        return isStat(key) && SUPPORTED_STATS.contains(key.substring(5));
+    }
+
     public static boolean isRow(String key) {
         return key != null && key.startsWith("row.") && key.length() > 4;
     }
@@ -58,21 +67,27 @@ public final class Placeholders {
         return key != null && key.startsWith("papi:") && key.length() > 5;
     }
 
-    /** Cleans dynamic text to avoid formatting spoofing, control chars or newlines. */
+    /** Cleans dynamic text against formatting codes, control characters and line breaks. */
     public static String clean(String raw) {
         if (raw == null) return "";
-        return raw.replaceAll("§[0-9a-fk-orA-FK-OR]", "").replace("§", "").replace("\r", "").replace("\n", " ").trim();
+        return raw.replaceAll("[§&][0-9a-fk-orA-FK-OR]", "")
+                .replace("§", "")
+                .replaceAll("\\p{Cntrl}", " ")
+                .trim();
     }
 
-    /** Replaces placeholders {key} using the provided resolver. Unresolved keys become empty. */
+    /**
+     * Replaces placeholders {key} using the provided resolver.
+     * A {@code null} result keeps the original {key} text, so typos stay visible instead of vanishing.
+     */
     public static String replace(String text, Function<String, String> resolver) {
         if (!hasPlaceholders(text)) return text;
         Matcher m = PATTERN.matcher(text);
         StringBuilder sb = new StringBuilder();
         while (m.find()) {
-            String key = m.group(1);
-            String val = resolver.apply(key);
-            m.appendReplacement(sb, Matcher.quoteReplacement(val == null ? "" : clean(val)));
+            String val = resolver.apply(m.group(1));
+            String out = val == null ? m.group() : clean(val);
+            m.appendReplacement(sb, Matcher.quoteReplacement(out));
         }
         m.appendTail(sb);
         return sb.toString();

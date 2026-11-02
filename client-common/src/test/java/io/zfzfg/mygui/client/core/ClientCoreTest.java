@@ -3,6 +3,7 @@ package io.zfzfg.mygui.client.core;
 import io.zfzfg.mygui.client.core.image.ImageConverter;
 import io.zfzfg.mygui.client.core.image.ImageConverter.Pixels;
 import io.zfzfg.mygui.client.core.image.ImageConverter.Settings;
+import io.zfzfg.mygui.common.PreviewView;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
@@ -423,15 +424,15 @@ class ClientCoreTest {
         rowLbl.text = "#{row.rank} {row.name}: {row.value}";
         g.elements.add(rowLbl);
 
-        GuiDefinition sample = GuiPreview.sample(g);
+        GuiDefinition sample = PreviewView.sample(g);
         assertEquals("Server stats: 12/50", sample.title);
         // Scroll container + 3 sample rows = 4 elements
         assertEquals(4, sample.elements.size());
         assertEquals("list", sample.elements.get(0).id);
-        Element r0 = sample.find("lbl_0").orElseThrow();
+        Element r0 = sample.find("lbl~0").orElseThrow();
         assertEquals("#1 Notch: 100", r0.text);
         assertEquals(2, r0.rect.y);
-        Element r1 = sample.find("lbl_1").orElseThrow();
+        Element r1 = sample.find("lbl~1").orElseThrow();
         assertEquals("#2 Jeb: 85", r1.text);
         assertEquals(2 + 14, r1.rect.y);
     }

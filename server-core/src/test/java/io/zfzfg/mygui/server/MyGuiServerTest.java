@@ -399,30 +399,38 @@ class MyGuiServerTest {
         assertEquals(5, view.elements.size());
         assertEquals("scroll_area", view.elements.get(0).id);
 
-        Element row0Rank = view.find("r_rank_0").orElseThrow();
+        Element row0Rank = view.find("r_rank~0").orElseThrow();
         assertEquals("#1", row0Rank.text);
         assertEquals(12, row0Rank.rect.y);
 
-        Element row0Btn = view.find("r_btn_0").orElseThrow();
+        Element row0Btn = view.find("r_btn~0").orElseThrow();
         assertEquals("Notch", row0Btn.text);
         assertEquals(12, row0Btn.rect.y);
 
-        Element row1Rank = view.find("r_rank_1").orElseThrow();
+        Element row1Rank = view.find("r_rank~1").orElseThrow();
         assertEquals("#2", row1Rank.text);
         assertEquals(12 + 15, row1Rank.rect.y);
 
-        Element row1Btn = view.find("r_btn_1").orElseThrow();
+        Element row1Btn = view.find("r_btn~1").orElseThrow();
         assertEquals("Jeb", row1Btn.text);
         assertEquals(12 + 15, row1Btn.rect.y);
 
-        // Click row 0 button: client sends ONLY element "r_btn_0"
+        // Click row 0 button: client sends ONLY element "r_btn~0"
         JsonObject click = new JsonObject();
         click.addProperty("gui", "top_list");
-        click.addProperty("element", "r_btn_0");
+        click.addProperty("element", "r_btn~0");
         receive(Protocol.GUI_CLICK, click);
 
         // Server executed command with verified player name Notch
         assertTrue(platform.console.contains("tp Tester Notch"));
+
+        // The template itself is never clickable, only its generated rows
+        platform.console.clear();
+        JsonObject templateClick = new JsonObject();
+        templateClick.addProperty("gui", "top_list");
+        templateClick.addProperty("element", "r_btn");
+        receive(Protocol.GUI_CLICK, templateClick);
+        assertTrue(platform.console.isEmpty());
 
         // Injection attempt: if data contained malicious string, server rejects
         platform.topStats.put("mob_kills", List.of(
@@ -433,6 +441,35 @@ class MyGuiServerTest {
         receive(Protocol.GUI_CLICK, click);
         // Command must NOT be run!
         assertTrue(platform.console.isEmpty());
+    }
+
+    @Test
+    void failingDataSourceShowsEmptyListInsteadOfBreakingTheGui() throws Exception {
+        platform.perms.add(Permissions.CREATOR);
+        platform.perms.add(Permissions.PUBLIC);
+        hello();
+        server.registerDataSource(new DataSource() {
+            @Override
+            public String name() { return "broken"; }
+            @Override
+            public List<Map<String, String>> fetch(UUID player, int limit) { throw new IllegalStateException("boom"); }
+        });
+
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = "broken_list";
+        Element scroll = new Element("broken_scroll", ElementType.SCROLL, new Rect(10, 10, 120, 80));
+        scroll.list = new Element.ListConfig("broken", 10, 15);
+        gui.elements.add(scroll);
+        Element rowLbl = new Element("broken_row", ElementType.LABEL, new Rect(12, 12, 30, 10));
+        rowLbl.parent = "broken_scroll";
+        rowLbl.text = "{row.name}";
+        gui.elements.add(rowLbl);
+
+        upload(Protocol.KIND_GUI, GuiCodec.toJson(gui).getBytes(StandardCharsets.UTF_8), release());
+        server.openGui(P, "broken_list", false);
+        Envelope open = last();
+        assertEquals(Protocol.GUI_OPEN, open.type());
+        assertEquals(1, GuiCodec.fromTree(open.body().getAsJsonObject("gui")).elements.size());
     }
 
     static byte[] png(int w, int h) throws Exception {

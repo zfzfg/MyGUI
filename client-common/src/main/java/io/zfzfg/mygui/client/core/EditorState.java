@@ -20,6 +20,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 /**
  * Das Dokument im Editor: GUI, Auswahl, Undo/Redo und Zwischenablage.
@@ -480,15 +482,11 @@ public final class EditorState {
 
     // ── Validation ───────────────────────────────────────────────────────────────
 
-    private java.util.function.BooleanSupplier papiAvailable;
-    private java.util.function.Predicate<String> papiValidator;
-    private java.util.function.Predicate<String> sourceValidator;
+    private BooleanSupplier papiAvailable;
+    private Predicate<String> papiValidator;
+    private Predicate<String> sourceValidator;
 
-    public void setValidators(java.util.function.Predicate<String> papiValidator, java.util.function.Predicate<String> sourceValidator) {
-        setValidators(null, papiValidator, sourceValidator);
-    }
-
-    public void setValidators(java.util.function.BooleanSupplier papiAvailable, java.util.function.Predicate<String> papiValidator, java.util.function.Predicate<String> sourceValidator) {
+    public void setValidators(BooleanSupplier papiAvailable, Predicate<String> papiValidator, Predicate<String> sourceValidator) {
         this.papiAvailable = papiAvailable;
         this.papiValidator = papiValidator;
         this.sourceValidator = sourceValidator;

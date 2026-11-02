@@ -285,8 +285,9 @@ public final class PlayerGuiScreen extends Screen {
     /**
      * Applies live updates from the server without resetting input focus, scrolls or animations.
      */
-    public void applyUpdate(String guiId, JsonObject values, com.google.gson.JsonArray newElements) {
+    public void applyUpdate(String guiId, String title, JsonObject values, com.google.gson.JsonArray newElements) {
         if (!gui.id.equals(guiId)) return;
+        if (title != null) gui.title = title;
         if (values != null) {
             for (String elId : values.keySet()) {
                 if (values.get(elId).isJsonObject()) {
@@ -294,6 +295,7 @@ public final class PlayerGuiScreen extends Screen {
                     gui.find(elId).ifPresent(e -> {
                         if (obj.has("text")) e.text = obj.get("text").getAsString();
                         if (obj.has("tooltip")) e.tooltip = obj.get("tooltip").getAsString();
+                        if (obj.has("disabled")) e.disabled = obj.get("disabled").getAsBoolean();
                     });
                 }
             }
