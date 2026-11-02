@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.client.screen;
 
+import io.zfzfg.mygui.client.ui.EditorLook;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.client.core.Theme;
@@ -20,7 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** History of one GUI. Viewing a version never runs its commands. */
-public final class VersionsScreen extends Screen implements ClientSession.Listener {
+public final class VersionsScreen extends Screen implements ClientSession.Listener, EditorLook.Styled {
     private final EditorScreen editor;
     private final String guiId;
     private final Ui ui = new Ui();
@@ -38,6 +39,7 @@ public final class VersionsScreen extends Screen implements ClientSession.Listen
 
     @Override
     protected void init() {
+        EditorLook.enter(this);
         JsonObject body = new JsonObject();
         body.addProperty("gui", guiId);
         ClientSession.request(Protocol.EDITOR_VERSIONS, body);

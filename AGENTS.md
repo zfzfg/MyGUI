@@ -128,7 +128,9 @@ build_all.bat            # Windows: same build, then copies the jars to JARS/Cli
   `mygui.<area>.<element>[.<state>]`. German uses "du". Buttons start with a verb. Error messages say
   what happened and what to do. Confirmations name the action ("GUI löschen" / "GUI behalten", not
   OK/Cancel). Check that long German texts still fit (`Ui.clip` adds "…" and a tooltip).
-- Editor colors, spacing and sizes come from `Theme` tokens, not hard-coded values.
+- Editor colors, spacing and sizes come from `Theme` tokens, not hard-coded values. Colors are set at runtime from
+  `ThemePalette` presets, so every new color needs a value in all presets. Editor screens call `EditorLook.enter(this)`
+  first in `init()` and implement `EditorLook.Styled`.
 - Motion: no animation on keyboard actions or selection. Short feedback on press, toasts slide in
   150 ms with ease-out.
 - Security is not optional: validate every incoming field, keep the limits in `Limits`, build file
@@ -141,7 +143,7 @@ build_all.bat            # Windows: same build, then copies the jars to JARS/Cli
 ## Data
 
 - Don't commit build output (`build/`, `dist/`, `JARS/`), `run/` folders, logs or server files.
-- The client writes `.minecraft/mygui-cache`, `mygui-drafts` and `mygui-images`. The server writes
+- The client writes `.minecraft/mygui-cache`, `mygui-drafts`, `mygui-images` and `config/mygui-editor.json`. The server writes
   `plugins/MyGUI/guis` (released GUI JSON plus `<id>.meta.json` with access rules), `versions/<id>/`
   (history; saving is not releasing), `textures`, `players` and `actions.yml`. Don't commit any of them.
 

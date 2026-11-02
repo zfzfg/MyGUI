@@ -98,6 +98,10 @@ Das letzte Paket `editor.commit{upload, kind, sha256, message, release, baseVers
 | C→S | `editor.versions` / `editor.release` / `editor.version.delete` | Verlauf, Freigeben, Löschen |
 | C→S | `editor.suggest` / `editor.test` | Befehlsvorschläge und ein echter Testlauf |
 
+### Editor-Einstellungen (nur Client)
+
+`EditorSettings` und `ThemePalette` (client-common) beschreiben persönliche Einstellungen, gespeichert in `.minecraft/config/mygui-editor.json`. `EditorLook` (client-mc26) setzt beim Öffnen eines Editor-Screens die `Theme`-Tokens und die ganzzahlige GUI-Skalierung des Fensters und nimmt beides beim Verlassen zurück, damit Spieleransicht und Vorschau unverändert bleiben. Mod Menu ist optional (Entrypoint `modmenu`, nicht in der Jar). Protokoll und Server sind nicht betroffen.
+
 ### Texturverteilung ohne Resource Pack
 
 Texturen werden über das Protokoll übertragen und im Client unter `.minecraft/mygui-cache/<sha256>.png` gespeichert.

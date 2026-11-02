@@ -19,6 +19,68 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ClientCoreTest {
 
+    private static double luminance(int argb) {
+        double[] c = {(argb >> 16 & 255) / 255.0, (argb >> 8 & 255) / 255.0, (argb & 255) / 255.0};
+        for (int i = 0; i < 3; i++) c[i] = c[i] <= 0.03928 ? c[i] / 12.92 : Math.pow((c[i] + 0.055) / 1.055, 2.4);
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    }
+
+    private static double contrast(int a, int b) {
+        double x = luminance(a), y = luminance(b);
+        return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    }
+
+    @Test
+    void presetTextIsReadable() {
+        for (ThemePalette p : ThemePalette.PRESETS) {
+            for (int fg : new int[]{p.text(), p.textMuted(), p.textDisabled(), p.error(), p.warning(), p.accent()})
+                assertTrue(contrast(fg, p.surface()) >= 4.5, p.id() + " " + Integer.toHexString(fg));
+            for (int bg : new int[]{p.surfaceRaised(), p.accentBg(), p.accentBgHover(), p.buttonHover(), p.errorBg(), p.dangerHover()})
+                assertTrue(contrast(p.text(), bg) >= 4.5, p.id() + " on " + Integer.toHexString(bg));
+            assertTrue(contrast(p.accent(), p.canvasBg()) >= 3, p.id() + " selection");
+        }
+    }
+
+    @Test
+    void editorSettingsRoundTrip() {
+        EditorSettings s = new EditorSettings();
+        s.scale = 3;
+        s.preset = "birch";
+        s.canvasColor = 0xFF102030;
+        s.wideSidebars = true;
+        s.gridStrength = EditorSettings.GRID_WEAK;
+        s.showGrid = false;
+        s.gridSize = 8;
+        assertEquals(s.toJson(), EditorSettings.parse(s.toJson().toString()).toJson());
+    }
+
+    @Test
+    void editorSettingsFallBackOnBadValues() {
+        assertEquals(new EditorSettings().toJson(), EditorSettings.parse("not json {").toJson());
+        EditorSettings r = EditorSettings.parse("{\"scale\":99,\"preset\":\"x\",\"canvasColor\":\"red\",\"gridStrength\":-4,\"gridSize\":3,\"showGrid\":\"no\"}");
+        assertEquals(EditorSettings.MAX_SCALE, r.scale);
+        assertEquals("midnight", r.preset);
+        assertNull(r.canvasColor);
+        assertEquals(EditorSettings.GRID_WEAK, r.gridStrength);
+        assertEquals(4, r.gridSize);
+        assertTrue(r.showGrid);
+    }
+
+    @Test
+    void themeUsesSettingsAndResets() {
+        EditorSettings s = new EditorSettings();
+        s.preset = "birch";
+        s.canvasColor = 0xFF102030;
+        s.wideSidebars = true;
+        Theme.apply(s);
+        assertEquals(ThemePalette.BIRCH.surface(), Theme.SURFACE);
+        assertEquals(0xFF102030, Theme.CANVAS_BG);
+        assertEquals(140, Theme.LEFT_W);
+        Theme.reset();
+        assertEquals(ThemePalette.MIDNIGHT.surface(), Theme.SURFACE);
+        assertEquals(112, Theme.LEFT_W);
+    }
+
     static EditorState state() {
         GuiDefinition g = new GuiDefinition();
         g.id = "test";

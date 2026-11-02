@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.client.screen;
 
+import io.zfzfg.mygui.client.ui.EditorLook;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -8,6 +9,7 @@ import io.zfzfg.mygui.client.core.EditorState;
 import io.zfzfg.mygui.client.core.Snapping;
 import io.zfzfg.mygui.client.core.StyleResolver;
 import io.zfzfg.mygui.client.core.Templates;
+import io.zfzfg.mygui.client.core.EditorSettings;
 import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.client.net.ClientSession;
 import io.zfzfg.mygui.client.render.GuiPainter;
@@ -60,11 +62,11 @@ import java.util.function.Function;
  * Ohne geladene GUI zeigt er den Startbildschirm mit Vorlagen und vorhandenen GUIs.
  * Alle Änderungen laufen über {@link EditorState} (Undo/Redo); gespeichert wird nur auf dem Server.
  */
-public final class EditorScreen extends Screen implements ClientSession.Listener {
+public final class EditorScreen extends Screen implements ClientSession.Listener, EditorLook.Styled {
     private static EditorScreen active;
 
     private static final ElementType[] PALETTE = ElementType.values();
-    private static final int[] GRIDS = {1, 2, 4, 8};
+    private static final int[] GRIDS = EditorSettings.GRID_SIZES;
     private static final float[] ZOOMS = {0.5f, 1f, 2f, 3f};
     private static final Set<String> COLLAPSED = new HashSet<>();
 
@@ -93,8 +95,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     // Layout
     private int canvasX, canvasY, canvasW, canvasH;
     private float zoom = 1;
-    private int gridIndex = 2;
-    private boolean showGrid = true;
+    private int gridIndex = EditorLook.settings().gridIndex();
+    private boolean showGrid = EditorLook.settings().showGrid;
     private int layerScroll, inspectorScroll, inspectorContentH;
 
     // Ziehen
@@ -131,6 +133,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     @Override
     protected void init() {
+        EditorLook.enter(this);
         active = this;
         canvasX = Theme.LEFT_W;
         canvasY = Theme.TOOLBAR_H;
@@ -447,7 +450,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         if (drag == Drag.PALETTE && dragType != null) {
             ui.overlay();
             int w = Math.max(8, Math.round(dragType.defaultWidth * zoom)), h = Math.max(6, Math.round(dragType.defaultHeight * zoom));
-            g.fill(mouseX - w / 2, mouseY - h / 2, mouseX + w / 2, mouseY + h / 2, 0x6028523D);
+            g.fill(mouseX - w / 2, mouseY - h / 2, mouseX + w / 2, mouseY + h / 2, Theme.ACCENT_BG & 0xFFFFFF | 0x60000000);
             g.outline(mouseX - w / 2, mouseY - h / 2, w, h, Theme.ACCENT);
         }
         if (popup != null) {
@@ -598,7 +601,9 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         x = tb(x, Tr.c("mygui.editor.preview"), Ui.Kind.NORMAL, true, Tr.c("mygui.editor.preview.tip"), this::preview);
         if (ClientSession.canVersions()) x = tb(x, Tr.c("mygui.editor.versions"), Ui.Kind.GHOST, doc != null, null,
                 () -> minecraft.gui.setScreen(new VersionsScreen(this, doc.gui().id)));
-        tb(x, Tr.c("mygui.editor.commands"), Ui.Kind.GHOST, true, null, this::showCommands);
+        x = tb(x, Tr.c("mygui.editor.commands"), Ui.Kind.GHOST, true, null, this::showCommands);
+        x = tb(x, Component.literal("⚙"), Ui.Kind.GHOST, true, Tr.c("mygui.settings.title"),
+                () -> minecraft.gui.setScreen(new EditorSettingsScreen(this)));
 
         Component close = Tr.c("mygui.editor.close");
         int cw = font.width(close) + 12;
@@ -715,13 +720,13 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             int sx = toScreenX(r.x), sy = toScreenY(r.y), sw = Math.max(1, Math.round(r.w * zoom)), sh = Math.max(1, Math.round(r.h * zoom));
             if (!doc.issuesOf(e.id).isEmpty()) g.outline(sx - 1, sy - 1, sw + 2, sh + 2, Theme.ERROR);
             if (doc.selection().contains(e.id)) g.outline(sx - 1, sy - 1, sw + 2, sh + 2, Theme.SELECTION);
-            else if (e == hover) g.outline(sx - 1, sy - 1, sw + 2, sh + 2, 0x80FFFFFF);
+            else if (e == hover) g.outline(sx - 1, sy - 1, sw + 2, sh + 2, Theme.HOVER_OUTLINE);
         }
         Element primary = doc.selection().size() == 1 ? doc.primary() : null;
         if (primary != null) {
             for (int[] h : handles(primary.rect)) {
                 g.fill(h[0] - 2, h[1] - 2, h[0] + 2, h[1] + 2, Theme.SELECTION);
-                g.outline(h[0] - 2, h[1] - 2, 4, 4, 0xFF0B1017);
+                g.outline(h[0] - 2, h[1] - 2, 4, 4, Theme.SURFACE_SUNKEN);
             }
         }
         for (Snapping.Guide gd : guides) {
@@ -734,7 +739,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             }
         }
         if (drag == Drag.MARQUEE) {
-            g.fill(marqueeX, marqueeY, marqueeX + marqueeW, marqueeY + marqueeH, 0x207BE0A3);
+            g.fill(marqueeX, marqueeY, marqueeX + marqueeW, marqueeY + marqueeH, Theme.ACCENT & 0xFFFFFF | 0x20000000);
             g.outline(marqueeX, marqueeY, marqueeW, marqueeH, Theme.ACCENT);
         }
         if (gui.elements.isEmpty()) {
@@ -749,7 +754,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     private void renderDraftBanner(GuiGraphicsExtractor g) {
         int x = canvasX + 6, y = canvasY + 6, w = canvasW - 12, h = 20;
-        g.fill(x, y, x + w, y + h, 0xF02E2A1A);
+        g.fill(x, y, x + w, y + h, Theme.WARNING_BG);
         g.outline(x, y, w, h, Theme.WARNING);
         ui.text(ui.clip(Tr.s("mygui.editor.draft.found"), w - 150), x + 6, y + 6, Theme.WARNING);
         ui.button(x + w - 140, y + 3, 70, 14, Tr.c("mygui.editor.draft.restore"), Ui.Kind.PRIMARY, true, null, () -> {

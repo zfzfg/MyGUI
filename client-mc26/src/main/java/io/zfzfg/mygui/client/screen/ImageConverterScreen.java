@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.client.screen;
 
+import io.zfzfg.mygui.client.ui.EditorLook;
 import com.mojang.blaze3d.platform.NativeImage;
 import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.client.core.image.ImageConverter;
@@ -37,7 +38,7 @@ import java.util.stream.Stream;
  * Bild-Konverter im Spiel (Port des Item Texture Studio). Bilder kommen per Drag & Drop aufs Fenster
  * oder aus dem Ordner {@code .minecraft/mygui-images}. Das Ergebnis wird hochgeladen und als Hash zurückgegeben.
  */
-public final class ImageConverterScreen extends Screen implements ClientSession.Listener {
+public final class ImageConverterScreen extends Screen implements ClientSession.Listener, EditorLook.Styled {
     private static final Identifier RESULT_ID = Identifier.fromNamespaceAndPath("mygui", "converter/result");
     private static final Identifier SOURCE_ID = Identifier.fromNamespaceAndPath("mygui", "converter/source");
     private static final int SOURCE_MAX = 256;
@@ -72,6 +73,7 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
 
     @Override
     protected void init() {
+        EditorLook.enter(this);
         refreshLibrary();
     }
 
@@ -219,7 +221,7 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
         // Ablagefläche
         int dropH = 44;
         boolean hov = ui.hover(x, y, w, dropH);
-        g.fill(x, y, x + w, y + dropH, hov ? 0xFF243D34 : Theme.SURFACE_SUNKEN);
+        g.fill(x, y, x + w, y + dropH, hov ? Theme.DROP_HOVER : Theme.SURFACE_SUNKEN);
         dashed(g, x, y, w, dropH, hov ? Theme.ACCENT : Theme.LINE_STRONG);
         ui.wrapped(Tr.c("mygui.converter.drop"), x + 6, y + 6, w - 12, Theme.TEXT_MUTED);
         y += dropH + 8;

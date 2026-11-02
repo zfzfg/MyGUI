@@ -107,9 +107,9 @@ public final class Ui {
         switch (kind) {
             case PRIMARY -> { bg = hov ? Theme.ACCENT_BG_HOVER : Theme.ACCENT_BG; border = Theme.ACCENT_LINE; text = Theme.TEXT; }
             case GHOST -> { bg = hov ? Theme.SURFACE_RAISED : 0; border = hov ? Theme.LINE : 0; text = Theme.TEXT; }
-            case DANGER -> { bg = hov ? 0xFF6A2A31 : Theme.ERROR_BG; border = 0xFF8A3A42; text = Theme.TEXT; }
+            case DANGER -> { bg = hov ? Theme.DANGER_HOVER : Theme.ERROR_BG; border = Theme.DANGER_LINE; text = Theme.TEXT; }
             case SELECTED -> { bg = Theme.ACCENT_BG; border = Theme.ACCENT; text = Theme.TEXT; }
-            default -> { bg = hov ? 0xFF324259 : Theme.SURFACE_RAISED; border = hov ? Theme.ACCENT : Theme.LINE; text = Theme.TEXT; }
+            default -> { bg = hov ? Theme.BUTTON_HOVER : Theme.SURFACE_RAISED; border = hov ? Theme.ACCENT : Theme.LINE; text = Theme.TEXT; }
         }
         if (!enabled) {
             bg = kind == Kind.GHOST ? 0 : Theme.SURFACE_SUNKEN;
@@ -212,7 +212,7 @@ public final class Ui {
         for (FormattedCharSequence l : lines) w = Math.max(w, font.width(l));
         int h = lines.size() * 10 + 4;
         int x = Math.min(tipX + 10, g.guiWidth() - w - 8), y = Math.min(tipY + 12, g.guiHeight() - h - 4);
-        g.fill(x - 3, y - 3, x + w + 3, y + h - 1, 0xF0090D12);
+        g.fill(x - 3, y - 3, x + w + 3, y + h - 1, Theme.TOOLTIP_BG);
         g.outline(x - 3, y - 3, w + 6, h + 2, Theme.LINE_STRONG);
         for (int i = 0; i < lines.size(); i++) g.text(font, lines.get(i), x, y + i * 10, Theme.TEXT, false);
     }

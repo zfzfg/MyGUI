@@ -3,6 +3,7 @@ package io.zfzfg.mygui.client;
 import io.zfzfg.mygui.client.net.ClientSession;
 import io.zfzfg.mygui.client.net.MainPayload;
 import io.zfzfg.mygui.client.render.TextureLoader;
+import io.zfzfg.mygui.client.ui.EditorLook;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -32,7 +33,12 @@ public final class MyGuiClient implements ClientModInitializer {
             ClientSession.reset();
             TextureLoader.reset();
         });
-        ClientTickEvents.END_CLIENT_TICK.register(client -> TextureLoader.tick());
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            TextureLoader.tick();
+            EditorLook.tick();
+        });
+
+        EditorLook.load();
 
         TextureLoader.init();
         LOG.info("MyGUI {} geladen", version());

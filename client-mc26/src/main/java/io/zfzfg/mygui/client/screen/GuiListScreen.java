@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.client.screen;
 
+import io.zfzfg.mygui.client.ui.EditorLook;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -29,7 +30,7 @@ import java.util.List;
 import java.util.Locale;
 
 /** Scrollable GUI list: search, access, duplicate, delete, versions. */
-public final class GuiListScreen extends Screen implements ClientSession.Listener {
+public final class GuiListScreen extends Screen implements ClientSession.Listener, EditorLook.Styled {
     private final EditorScreen editor;
     private final Ui ui = new Ui();
     private final List<JsonObject> rows = new ArrayList<>();
@@ -51,6 +52,7 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
 
     @Override
     protected void init() {
+        EditorLook.enter(this);
         search = new EditBox(font, 8, 22, 160, 14, Tr.c("mygui.list.search"));
         search.setMaxLength(48);
         search.setHint(Tr.c("mygui.list.search"));

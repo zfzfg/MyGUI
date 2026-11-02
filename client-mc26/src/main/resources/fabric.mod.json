@@ -12,7 +12,13 @@
   "entrypoints": {
     "client": [
       "io.zfzfg.mygui.client.MyGuiClient"
+    ],
+    "modmenu": [
+      "io.zfzfg.mygui.client.compat.ModMenuIntegration"
     ]
+  },
+  "suggests": {
+    "modmenu": "*"
   },
   "depends": {
     "fabricloader": ">=0.20.1",

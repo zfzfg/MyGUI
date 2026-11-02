@@ -50,6 +50,10 @@ Der Build führt alle Tests aus und prüft mit `checkLang`, ob beide Sprachen di
 | Alt beim Ziehen | ohne Einrasten |
 | P / G | Vorschau / Raster ein- und ausblenden |
 
+### Editor-Einstellungen
+
+Skalierung, Farbschema (Midnight, Deepslate, Nether, Birch, Kontrast), Farbe der Arbeitsfläche, Seitenleisten und Raster stellst du über das Zahnrad in der Editor-Toolbar oder in [Mod Menu](https://github.com/TerraformersMC/ModMenu) ein (optional, Version 21 für MC 26.3). Sie gelten nur für den Editor auf deinem Rechner und liegen in `.minecraft/config/mygui-editor.json`. Die Spieleransicht ändert sich dadurch nicht.
+
 ### Bilder
 
 Bilder auf das Editor-Fenster ziehen oder in `.minecraft/mygui-images` ablegen. Der Bild-Konverter macht daraus eine Pixel-Textur (16 bis 256 px) und lädt sie auf den Server. Spieler bekommen Texturen über das Protokoll und speichern sie in `.minecraft/mygui-cache`.

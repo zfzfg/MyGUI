@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.client.screen;
 
+import io.zfzfg.mygui.client.ui.EditorLook;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.zfzfg.mygui.client.core.StyleResolver;
@@ -69,6 +70,7 @@ public final class PlayerGuiScreen extends Screen {
 
     @Override
     protected void init() {
+        EditorLook.leave(this);
         // Große GUIs auf kleinen Fenstern verkleinern, kleine nie aufblasen (unscharfe Schrift vermeiden)
         scale = 1;
         ox = (width - gui.size.w) / 2;

@@ -64,7 +64,7 @@ public final class Toasts {
                 case ERROR -> Theme.ERROR;
                 default -> Theme.LINE_STRONG;
             };
-            g.fill(x, top, x + w + 16, top + h, withAlpha(0xF0111B26, alpha));
+            g.fill(x, top, x + w + 16, top + h, withAlpha(Theme.TOAST_BG, alpha));
             g.fill(x, top, x + 2, top + h, withAlpha(accent, alpha));
             g.outline(x, top, w + 16, h, withAlpha(Theme.LINE, alpha));
             for (int j = 0; j < lines.size(); j++) g.text(font, lines.get(j), x + 9, top + 5 + j * 10, withAlpha(Theme.TEXT, Math.max(alpha, 8)), false);

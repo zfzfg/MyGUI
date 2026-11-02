@@ -1,0 +1,86 @@
+package io.zfzfg.mygui.client.core;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import io.zfzfg.mygui.common.Colors;
+
+/** The creator's personal editor preferences. Reading never fails: bad values fall back to their default. */
+public final class EditorSettings {
+    /** Scale value that means "use the game's GUI scale". */
+    public static final int SCALE_GAME = 0;
+    public static final int MAX_SCALE = 8;
+    public static final int[] GRID_SIZES = {1, 2, 4, 8};
+    public static final int GRID_WEAK = 0, GRID_MEDIUM = 1, GRID_STRONG = 2;
+
+    public int scale = SCALE_GAME;
+    public String preset = ThemePalette.MIDNIGHT.id();
+    /** Opaque ARGB, or null to use the scheme's colour. */
+    public Integer canvasColor;
+    public boolean wideSidebars;
+    public int gridStrength = GRID_MEDIUM;
+    public boolean showGrid = true;
+    public int gridSize = 4;
+
+    public ThemePalette palette() {
+        return ThemePalette.byId(preset);
+    }
+
+    public int gridIndex() {
+        for (int i = 0; i < GRID_SIZES.length; i++) if (GRID_SIZES[i] == gridSize) return i;
+        return 2;
+    }
+
+    public static EditorSettings parse(String json) {
+        EditorSettings s = new EditorSettings();
+        JsonObject o;
+        try {
+            o = JsonParser.parseString(json).getAsJsonObject();
+        } catch (RuntimeException e) {
+            return s;
+        }
+        s.scale = Math.clamp(intOf(o, "scale", s.scale), SCALE_GAME, MAX_SCALE);
+        s.preset = ThemePalette.byId(stringOf(o, "preset")).id();
+        String canvas = stringOf(o, "canvasColor");
+        if (Colors.isValid(canvas)) s.canvasColor = 0xFF000000 | Colors.parse(canvas, 0);
+        s.wideSidebars = boolOf(o, "wideSidebars", s.wideSidebars);
+        s.gridStrength = Math.clamp(intOf(o, "gridStrength", s.gridStrength), GRID_WEAK, GRID_STRONG);
+        s.showGrid = boolOf(o, "showGrid", s.showGrid);
+        int size = intOf(o, "gridSize", s.gridSize);
+        for (int g : GRID_SIZES) if (g == size) s.gridSize = size;
+        return s;
+    }
+
+    public JsonObject toJson() {
+        JsonObject o = new JsonObject();
+        o.addProperty("scale", scale);
+        o.addProperty("preset", preset);
+        if (canvasColor != null) o.addProperty("canvasColor", Colors.format(canvasColor));
+        o.addProperty("wideSidebars", wideSidebars);
+        o.addProperty("gridStrength", gridStrength);
+        o.addProperty("showGrid", showGrid);
+        o.addProperty("gridSize", gridSize);
+        return o;
+    }
+
+    private static JsonPrimitive primitive(JsonObject o, String key) {
+        JsonElement e = o.get(key);
+        return e != null && e.isJsonPrimitive() ? e.getAsJsonPrimitive() : null;
+    }
+
+    private static int intOf(JsonObject o, String key, int fallback) {
+        JsonPrimitive p = primitive(o, key);
+        return p != null && p.isNumber() ? p.getAsInt() : fallback;
+    }
+
+    private static boolean boolOf(JsonObject o, String key, boolean fallback) {
+        JsonPrimitive p = primitive(o, key);
+        return p != null && p.isBoolean() ? p.getAsBoolean() : fallback;
+    }
+
+    private static String stringOf(JsonObject o, String key) {
+        JsonPrimitive p = primitive(o, key);
+        return p != null && p.isString() ? p.getAsString() : null;
+    }
+}

@@ -6,6 +6,13 @@ base {
     archivesName = 'MyGUI-Fabric-mc26'
 }
 
+repositories {
+    exclusiveContent {
+        forRepository { maven { url = 'https://maven.terraformersmc.com/' } }
+        filter { includeGroup 'com.terraformersmc' }
+    }
+}
+
 dependencies {
     // Minecraft 26.x ships unobfuscated: no mappings, no remapping
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
@@ -14,6 +21,10 @@ dependencies {
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
     implementation project(':client-common')
+
+    // Optional: the settings entry in Mod Menu. Never bundled into the jar.
+    compileOnly "com.terraformersmc:modmenu:${project.modmenu_version}"
+    localRuntime "com.terraformersmc:modmenu:${project.modmenu_version}"
 }
 
 java {
