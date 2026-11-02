@@ -1,0 +1,534 @@
+package io.zfzfg.mygui.server;
+
+import com.google.gson.JsonObject;
+import io.zfzfg.mygui.common.GuiCodec;
+import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.model.Action;
+import io.zfzfg.mygui.common.model.ActionType;
+import io.zfzfg.mygui.common.model.Element;
+import io.zfzfg.mygui.common.model.ElementType;
+import io.zfzfg.mygui.common.model.GuiDefinition;
+import io.zfzfg.mygui.common.model.Rect;
+import io.zfzfg.mygui.common.protocol.Chunks;
+import io.zfzfg.mygui.common.protocol.Envelope;
+import io.zfzfg.mygui.common.protocol.EnvelopeCodec;
+import io.zfzfg.mygui.common.protocol.Protocol;
+import io.zfzfg.mygui.server.storage.GuiAccess;
+import io.zfzfg.mygui.server.storage.VersionStore;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Cases from the button-command plan: view, save, click, access, versions. */
+class ButtonCommandsTest {
+    @TempDir
+    Path dir;
+    MyGuiServerTest.FakePlatform platform;
+    MyGuiServer server;
+    final AtomicLong clock = new AtomicLong(10_000_000);
+    int uploads;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        platform = new MyGuiServerTest.FakePlatform();
+        server = new MyGuiServer(platform, dir, "test");
+        server.setClock(clock::get);
+        server.reload(Map.of(
+                "shop_buy", new ActionWhitelist.Entry("eco take %player% 100", true, Permissions.PUBLIC, "Buy"),
+                "vip", new ActionWhitelist.Entry("kit vip", false, "group.vip", "Kit")));
+        server.onJoin(MyGuiServerTest.P);
+        platform.perms.add(Permissions.CREATOR);
+        platform.perms.add(Permissions.COMMAND_CONSOLE);
+        platform.perms.add(Permissions.USE_ALL);
+        platform.perms.add(Permissions.PUBLIC);
+        platform.commandAccess.put("warp", CommandAccess.OK);
+        platform.commandAccess.put("give", CommandAccess.OK);
+        hello();
+    }
+
+    @Test
+    void openHidesCommandTextAndLoadKeepsIt() throws Exception {
+        GuiDefinition gui = buttonGui("shop", "buy", command(ActionType.RUN_CONSOLE, "warp secret-token", "vip.node"));
+        gui.elements.get(0).action.confirm = "Sure?";
+        assertNull(save(gui, true));
+        assertEquals(MyGuiServer.OpenResult.OK, server.openGui(MyGuiServerTest.P, "shop", true));
+        String open = last().body().toString();
+        assertFalse(open.contains("secret-token"));
+        assertFalse(open.contains("vip.node"));
+        assertTrue(open.contains("Sure?"));
+
+        JsonObject load = new JsonObject();
+        load.addProperty("gui", "shop");
+        receive(Protocol.EDITOR_LOAD, load);
+        String full = last().body().toString();
+        assertTrue(full.contains("secret-token"));
+        assertTrue(full.contains("vip.node"));
+    }
+
+    @Test
+    void saveRejectsBadCommands() throws Exception {
+        platform.commandAccess.put("warp", CommandAccess.UNKNOWN);
+        assertEquals("mygui.validation.command_unknown", issue(save(buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp x", null)), true)));
+
+        platform.commandAccess.put("warp", CommandAccess.DENIED);
+        assertEquals("mygui.validation.command_no_permission", issue(save(buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp x", null)), true)));
+
+        platform.commandAccess.put("warp", CommandAccess.OK);
+        platform.perms.remove(Permissions.COMMAND_CONSOLE);
+        assertEquals("mygui.validation.console_no_permission", issue(save(buttonGui("shop", "buy", command(ActionType.RUN_CONSOLE, "warp x", Permissions.PUBLIC)), true)));
+
+        platform.perms.add(Permissions.COMMAND_CONSOLE);
+        Action missing = command(ActionType.RUN_CONSOLE, "warp x", null);
+        assertEquals("mygui.validation.permission_required", issue(save(buttonGui("shop", "buy", missing), true)));
+        assertEquals("mygui.validation.command_placeholder", issue(save(buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp %name%", null)), true)));
+        assertFalse(server.guis().has("shop"));
+    }
+
+    @Test
+    void unchangedTupleSkipsTheRightsCheck() throws Exception {
+        GuiDefinition gui = buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null));
+        assertNull(save(gui, true));
+        platform.commandAccess.put("warp", CommandAccess.DENIED);
+
+        GuiDefinition moved = server.versions().latest("shop").orElseThrow();
+        moved.elements.get(0).rect.x = 8;
+        assertNull(save(moved, false));
+
+        GuiDefinition copy = server.versions().latest("shop").orElseThrow();
+        Element extra = new Element("copy", ElementType.BUTTON, new Rect(5, 30, 40, 16));
+        extra.action = command(ActionType.RUN_PLAYER, "warp spawn", null);
+        copy.elements.add(extra);
+        assertNull(save(copy, false));
+
+        GuiDefinition edited = server.versions().latest("shop").orElseThrow();
+        edited.elements.get(0).action.command = "warp other";
+        assertEquals("mygui.validation.command_no_permission", issue(save(edited, false)));
+
+        GuiDefinition permission = server.versions().latest("shop").orElseThrow();
+        permission.elements.get(0).action.permission = "shop.vip";
+        assertEquals("mygui.validation.command_no_permission", issue(save(permission, false)));
+
+        assertEquals("mygui.validation.command_no_permission", issue(save(buttonGui("other", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null)), true)));
+    }
+
+    @Test
+    void clickChecksTheClickerAndSurvivesFailures() throws Exception {
+        Action player = command(ActionType.RUN_PLAYER, "warp spawn", null);
+        Action console = command(ActionType.RUN_CONSOLE, "give %player% diamond", Permissions.PUBLIC);
+        console.cooldown = 5;
+        console.feedback = "ok %player%";
+        console.closeAfter = true;
+        GuiDefinition gui = buttonGui("shop", "player", player);
+        Element second = new Element("console", ElementType.BUTTON, new Rect(5, 30, 40, 16));
+        second.action = console;
+        gui.elements.add(second);
+        assertNull(save(gui, true));
+        // A hand edit can add a console button with no permission. That button must never run.
+        GuiDefinition live = server.guis().get("shop").orElseThrow();
+        Element bare = new Element("bare", ElementType.BUTTON, new Rect(5, 50, 40, 16));
+        bare.action = command(ActionType.RUN_CONSOLE, "give %player% stone", null);
+        live.elements.add(bare);
+        server.guis().save(live);
+
+        platform.commandAccess.put("warp", CommandAccess.DENIED);
+        open();
+        click("shop", "player");
+        assertEquals("mygui.error.no_permission", last().str("key"));
+        assertTrue(platform.asPlayer.isEmpty());
+
+        clock.addAndGet(Limits.MIN_CLICK_GAP_MS);
+        platform.commandAccess.put("warp", CommandAccess.OK);
+        click("shop", "player");
+        assertEquals(java.util.List.of("warp spawn"), platform.asPlayer);
+
+        clock.addAndGet(Limits.MIN_CLICK_GAP_MS);
+        platform.perms.remove(Permissions.PUBLIC);
+        click("shop", "console");
+        assertEquals("mygui.error.no_permission", last().str("key"));
+        assertTrue(platform.console.isEmpty());
+
+        clock.addAndGet(Limits.MIN_CLICK_GAP_MS);
+        platform.perms.add(Permissions.PUBLIC);
+        int before = platform.sent.size();
+        click("shop", "console");
+        assertEquals(java.util.List.of("give Tester diamond"), platform.console);
+        assertTrue(sentSince(before).stream().anyMatch(e -> Protocol.TOAST.equals(e.type()) && "ok Tester".equals(e.arr("args").get(0).getAsString())));
+        assertEquals(Protocol.GUI_CLOSE, last().type());
+        GuiDefinition keptOpen = server.guis().get("shop").orElseThrow();
+        keptOpen.find("console").orElseThrow().action.closeAfter = false;
+        server.guis().save(keptOpen);
+
+        open();
+        click("shop", "bare");
+        assertEquals("mygui.error.no_permission", last().str("key"));
+        assertEquals(1, platform.console.size());
+
+        clock.addAndGet(5_000);
+        platform.explode = true;
+        click("shop", "console");
+        assertEquals("mygui.error.command_failed", last().str("key"));
+        platform.explode = false;
+
+        clock.addAndGet(5_000);
+        int runs = platform.console.size();
+        click("shop", "console");
+        click("shop", "console");
+        assertEquals(runs + 1, platform.console.size());
+        clock.addAndGet(Limits.MIN_CLICK_GAP_MS);
+        click("shop", "console");
+        assertEquals("mygui.error.cooldown", last().str("key"));
+        clock.addAndGet(5_000);
+        click("shop", "console");
+        assertEquals(runs + 2, platform.console.size());
+    }
+
+    @Test
+    void templateModeBeatsTheButtonType() throws Exception {
+        GuiDefinition gui = buttonGui("shop", "buy", new Action(ActionType.RUN_PLAYER, "shop_buy"));
+        server.guis().save(gui);
+        server.openGui(MyGuiServerTest.P, "shop", false);
+        click("shop", "buy");
+        assertEquals(java.util.List.of("eco take Tester 100"), platform.console);
+        assertTrue(platform.asPlayer.isEmpty());
+    }
+
+    @Test
+    void accessModesAndRevokedRights() throws Exception {
+        assertNull(save(buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null)), true));
+        platform.perms.remove(Permissions.USE_ALL);
+        assertFalse(server.mayOpen(MyGuiServerTest.P, "shop"));
+        platform.perms.add(Permissions.USE_ALL);
+
+        assertNull(server.setAccess(MyGuiServerTest.P, "shop", "permission", "shop.vip"));
+        assertFalse(server.mayOpen(MyGuiServerTest.P, "shop"));
+        platform.perms.add("shop.vip");
+        assertTrue(server.mayOpen(MyGuiServerTest.P, "shop"));
+
+        assertNull(server.setAccess(MyGuiServerTest.P, "shop", "admin", null));
+        assertFalse(server.mayOpen(MyGuiServerTest.P, "shop"));
+        platform.perms.add(Permissions.ADMIN);
+        assertTrue(server.mayOpen(MyGuiServerTest.P, "shop"));
+        platform.perms.remove(Permissions.ADMIN);
+
+        assertNull(server.setAccess(MyGuiServerTest.P, "shop", "all", null));
+        open();
+        int mark = platform.sent.size();
+        platform.perms.remove(Permissions.USE_ALL);
+        click("shop", "buy");
+        assertTrue(sentSince(mark).stream().anyMatch(e -> "mygui.error.no_permission".equals(e.str("key"))));
+        assertEquals(Protocol.GUI_CLOSE, last().type());
+
+        server.openGui(MyGuiServerTest.P, "shop", false);
+        click("shop", "buy");
+        assertEquals(java.util.List.of("warp spawn"), platform.asPlayer);
+    }
+
+    @Test
+    void rolesFollowThePermissionTable() throws Exception {
+        assertNull(save(buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null)), false));
+        platform.perms.remove(Permissions.CREATOR);
+        platform.perms.add(Permissions.MANAGE);
+        receive(Protocol.EDITOR_LIST, new JsonObject());
+        assertEquals(Protocol.EDITOR_LIST_RESULT, last().type());
+        JsonObject access = new JsonObject();
+        access.addProperty("gui", "shop");
+        access.addProperty("mode", "admin");
+        receive(Protocol.EDITOR_ACCESS, access);
+        assertEquals(Protocol.KIND_ACCESS, last().str("kind"));
+        JsonObject load = new JsonObject();
+        load.addProperty("gui", "shop");
+        receive(Protocol.EDITOR_LOAD, load);
+        assertEquals(Protocol.EDITOR_REJECTED, last().type());
+        assertNotNull(save(buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null)), false));
+
+        platform.perms.clear();
+        platform.perms.add(Permissions.ADMIN);
+        assertNotNull(save(buttonGui("other", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null)), true));
+        assertFalse(server.versions().has("other"));
+    }
+
+    @Test
+    void metaFileIsSeparateFromTheDesign() throws Exception {
+        assertNull(save(buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null)), true));
+        server.meta().save("shop", GuiAccess.parse("permission", "shop.vip"));
+        GuiDefinition renamed = server.versions().latest("shop").orElseThrow();
+        renamed.title = "Renamed";
+        assertNull(save(renamed, true));
+        assertEquals("shop.vip", server.meta().access("shop").permission());
+
+        Files.writeString(dir.resolve("guis").resolve("shop.meta.json"), "{");
+        var problems = server.reload(Map.of());
+        assertTrue(problems.stream().anyMatch(p -> p.contains("shop.meta")));
+        assertEquals(GuiAccess.Mode.ADMIN, server.meta().access("shop").mode());
+        assertTrue(server.guis().has("shop"));
+
+        Files.deleteIfExists(dir.resolve("guis").resolve("shop.meta.json"));
+        server.reload(Map.of());
+        assertEquals(GuiAccess.Mode.ALL, server.meta().access("shop").mode());
+
+        server.meta().save("shop", GuiAccess.parse("admin", null));
+        assertTrue(server.deleteGui(MyGuiServerTest.P, "shop"));
+        assertFalse(Files.exists(dir.resolve("guis").resolve("shop.meta.json")));
+        assertFalse(Files.exists(dir.resolve("versions").resolve("shop")));
+    }
+
+    @Test
+    void versionsStayDraftsUntilRelease() throws Exception {
+        GuiDefinition gui = buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null));
+        gui.title = "One";
+        assertNull(save(gui, true));
+        gui.title = "Two";
+        assertNull(save(gui, false));
+        open();
+        assertEquals("One", last().obj("gui").get("title").getAsString());
+        assertNull(server.release(MyGuiServerTest.P, false, "shop", 2));
+        open();
+        assertEquals("Two", last().obj("gui").get("title").getAsString());
+
+        assertNull(save(buttonGui("draft", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null)), false));
+        platform.perms.add(Permissions.VERSIONS);
+        assertEquals(MyGuiServer.OpenResult.NOT_RELEASED, server.openGui(MyGuiServerTest.P, "draft", true));
+        platform.perms.remove(Permissions.VERSIONS);
+        assertEquals(MyGuiServer.OpenResult.NOT_FOUND, server.openGui(MyGuiServerTest.P, "draft", true));
+
+        assertNull(save(server.versions().latest("shop").orElseThrow(), false));
+        assertEquals(2, server.versions().latestNumber("shop"));
+    }
+
+    @Test
+    void oldVersionIsPreviewOnly() throws Exception {
+        assertNull(save(buttonGui("shop", "buy", command(ActionType.RUN_CONSOLE, "warp secret-token", Permissions.PUBLIC)), true));
+        GuiDefinition next = server.versions().latest("shop").orElseThrow();
+        next.title = "Next";
+        assertNull(save(next, false));
+        JsonObject view = new JsonObject();
+        view.addProperty("gui", "shop");
+        view.addProperty("version", 2);
+        receive(Protocol.GUI_VIEW, view);
+        assertEquals("mygui.error.no_permission", last().str("key"));
+
+        platform.perms.add(Permissions.VERSIONS);
+        receive(Protocol.GUI_VIEW, view);
+        Envelope preview = last();
+        assertTrue(preview.bool("preview"));
+        assertFalse(preview.body().toString().contains("secret-token"));
+        click("shop", "buy");
+        assertEquals(0, platform.console.size());
+    }
+
+    @Test
+    void releaseRechecksCommandsThatAreNotLive() throws Exception {
+        assertNull(save(buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null)), false));
+        platform.commandAccess.put("warp", CommandAccess.DENIED);
+        var denied = server.release(MyGuiServerTest.P, false, "shop", 1);
+        assertEquals("mygui.validation.command_no_permission", denied.issues().get(0).key());
+        assertNull(server.release(null, true, "shop", 1));
+        assertEquals(1, server.versions().releasedNumber("shop"));
+
+        GuiDefinition broken = server.versions().get("shop", 1).orElseThrow();
+        broken.elements.get(0).rect.w = 0;
+        Files.writeString(dir.resolve("versions").resolve("shop").resolve("1.json"), GuiCodec.toPrettyJson(broken));
+        var invalid = server.release(null, true, "shop", 1);
+        assertEquals("mygui.error.validation_failed", invalid.key());
+    }
+
+    @Test
+    void deleteProtectsTheReleasedVersionAndDropsHistoryWithTheGui() throws Exception {
+        assertNull(save(buttonGui("shop", "a", command(ActionType.RUN_PLAYER, "warp one", null)), true));
+        GuiDefinition second = server.versions().latest("shop").orElseThrow();
+        second.title = "v2";
+        assertNull(save(second, false));
+        GuiDefinition third = server.versions().latest("shop").orElseThrow();
+        third.title = "v3";
+        assertNull(save(third, false));
+        assertEquals("mygui.error.version_released", server.deleteVersions(MyGuiServerTest.P, "shop", java.util.List.of(1), false).key());
+        assertNull(server.deleteVersions(MyGuiServerTest.P, "shop", java.util.List.of(), true));
+        assertNotNull(server.versions().get("shop", 1));
+        assertNotNull(server.versions().get("shop", 3));
+        assertTrue(server.versions().get("shop", 2).isEmpty());
+
+        third.title = "v4";
+        assertNull(save(third, false));
+        assertEquals(4, server.versions().latestNumber("shop"));
+        assertTrue(server.deleteGui(MyGuiServerTest.P, "shop"));
+        assertFalse(server.versions().has("shop"));
+    }
+
+    @Test
+    void versionLimitDropsUnlabeledCopiesAndRefusesWhenEveryCopyIsLabeled() throws Exception {
+        GuiDefinition gui = buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null));
+        assertNull(save(gui, true));
+        for (int i = 1; i < Limits.MAX_VERSIONS_PER_GUI; i++) {
+            gui.title = "t" + i;
+            assertNull(save(gui, false, null));
+        }
+        assertEquals(Limits.MAX_VERSIONS_PER_GUI, server.versions().versionCount("shop"));
+        gui.title = "dropped";
+        assertNull(save(gui, false, null));
+        assertEquals(Limits.MAX_VERSIONS_PER_GUI, server.versions().versionCount("shop"));
+        assertNotNull(server.versions().releasedNumber("shop"));
+
+        Envelope rejected = null;
+        for (int i = 0; i < Limits.MAX_VERSIONS_PER_GUI + 5 && rejected == null; i++) {
+            gui.title = "note" + i;
+            rejected = save(gui, false, "keep");
+        }
+        assertNotNull(rejected);
+        assertEquals("mygui.error.too_many_versions", rejected.str("key"));
+        assertNotNull(server.versions().releasedNumber("shop"));
+    }
+
+    @Test
+    void adoptExistingFilesAndIgnoreASecondLoad() throws Exception {
+        server.guis().save(buttonGui("shop", "buy", new Action(ActionType.CLOSE, null)));
+        server.reload(Map.of());
+        assertEquals(1, server.versions().latestNumber("shop"));
+        assertEquals(1, server.versions().releasedNumber("shop"));
+        assertEquals(MyGuiServer.OpenResult.OK, server.openGui(MyGuiServerTest.P, "shop", true));
+
+        GuiDefinition hand = server.guis().get("shop").orElseThrow();
+        hand.title = "Hand";
+        server.guis().save(hand);
+        server.reload(Map.of());
+        assertEquals(2, server.versions().latestNumber("shop"));
+        assertEquals(VersionStore.HAND_MESSAGE, server.versions().meta("shop", 2).message);
+        int latest = server.versions().latestNumber("shop");
+        server.reload(Map.of());
+        assertEquals(latest, server.versions().latestNumber("shop"));
+    }
+
+    @Test
+    void staleBaseVersionConflictsUnlessForced() throws Exception {
+        GuiDefinition gui = buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null));
+        gui.title = "A";
+        assertNull(save(gui, true));
+        gui.title = "B";
+        assertNull(save(gui, false));
+        gui.title = "C";
+        Envelope stale = save(gui, false, null, 1, false);
+        assertEquals("mygui.error.gui_changed", stale.str("key"));
+        assertEquals("B", server.versions().get("shop", 2).orElseThrow().title);
+        assertNull(save(gui, false, null, 1, true));
+        assertEquals("C", server.versions().get("shop", 3).orElseThrow().title);
+        assertEquals("B", server.versions().get("shop", 2).orElseThrow().title);
+    }
+
+    @Test
+    void nullFieldsDoNotCrash() throws Exception {
+        assertTrue(ActionWhitelist.build("spawn", "nope", null, null).isEmpty());
+        assertTrue(ActionWhitelist.build("spawn", null, null, null).isEmpty());
+        GuiDefinition gui = buttonGui("shop", "buy", new Action(ActionType.OPEN_GUI, null));
+        server.guis().save(gui);
+        server.openGui(MyGuiServerTest.P, "shop", false);
+        click("shop", "buy");
+        gui.elements.get(0).action.type = null;
+        server.guis().save(gui);
+        server.openGui(MyGuiServerTest.P, "shop", false);
+        click("shop", "buy");
+        receive(Protocol.EDITOR_LOAD, new JsonObject());
+        assertEquals(Protocol.EDITOR_REJECTED, last().type());
+        upload("{\"schema\":2}");
+        assertEquals(Protocol.EDITOR_REJECTED, last().type());
+    }
+
+    private void hello() {
+        JsonObject body = new JsonObject();
+        body.addProperty("protocol", Protocol.VERSION);
+        receive(Protocol.HELLO, body);
+    }
+
+    private void open() {
+        assertEquals(MyGuiServer.OpenResult.OK, server.openGui(MyGuiServerTest.P, "shop", true));
+    }
+
+    private void click(String gui, String element) {
+        JsonObject body = new JsonObject();
+        body.addProperty("gui", gui);
+        body.addProperty("element", element);
+        receive(Protocol.GUI_CLICK, body);
+    }
+
+    private void receive(String type, JsonObject body) {
+        server.onPayload(MyGuiServerTest.P, EnvelopeCodec.encode(new Envelope(Protocol.VERSION, type, "r", body)));
+    }
+
+    private Envelope last() throws Exception {
+        return EnvelopeCodec.decode(platform.sent.get(platform.sent.size() - 1), Limits.MAX_CLIENTBOUND_PACKET);
+    }
+
+    private java.util.List<Envelope> sentSince(int from) throws Exception {
+        java.util.List<Envelope> out = new java.util.ArrayList<>();
+        for (int i = from; i < platform.sent.size(); i++)
+            out.add(EnvelopeCodec.decode(platform.sent.get(i), Limits.MAX_CLIENTBOUND_PACKET));
+        return out;
+    }
+
+    /** @return null when the server accepted the save, otherwise the rejection */
+    private Envelope save(GuiDefinition gui, boolean release) throws Exception {
+        return save(gui, release, null, server.versions().latestNumber(gui.id), false);
+    }
+
+    private Envelope save(GuiDefinition gui, boolean release, String message) throws Exception {
+        return save(gui, release, message, server.versions().latestNumber(gui.id), false);
+    }
+
+    private Envelope save(GuiDefinition gui, boolean release, String message, int base, boolean force) throws Exception {
+        clock.addAndGet(1_000);
+        byte[] data = GuiCodec.toJson(gui).getBytes(StandardCharsets.UTF_8);
+        String upload = "u" + (++uploads);
+        for (JsonObject chunk : Chunks.split(upload, data)) receive(Protocol.EDITOR_CHUNK, chunk);
+        JsonObject commit = new JsonObject();
+        commit.addProperty("upload", upload);
+        commit.addProperty("kind", Protocol.KIND_GUI);
+        commit.addProperty("sha256", Chunks.sha256(data));
+        commit.addProperty("release", release);
+        commit.addProperty("baseVersion", base);
+        commit.addProperty("force", force);
+        if (message != null) commit.addProperty("message", message);
+        receive(Protocol.EDITOR_COMMIT, commit);
+        Envelope reply = last();
+        return Protocol.EDITOR_REJECTED.equals(reply.type()) ? reply : null;
+    }
+
+    private void upload(String json) {
+        clock.addAndGet(1_000);
+        byte[] data = json.getBytes(StandardCharsets.UTF_8);
+        String upload = "u" + (++uploads);
+        for (JsonObject chunk : Chunks.split(upload, data)) receive(Protocol.EDITOR_CHUNK, chunk);
+        JsonObject commit = new JsonObject();
+        commit.addProperty("upload", upload);
+        commit.addProperty("kind", Protocol.KIND_GUI);
+        commit.addProperty("sha256", Chunks.sha256(data));
+        receive(Protocol.EDITOR_COMMIT, commit);
+    }
+
+    private static String issue(Envelope rejected) {
+        assertNotNull(rejected);
+        return rejected.arr("issues").get(0).getAsJsonObject().get("key").getAsString();
+    }
+
+    private static GuiDefinition buttonGui(String id, String element, Action action) {
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = id;
+        gui.size = new GuiDefinition.Size(80, 80);
+        Element button = new Element(element, ElementType.BUTTON, new Rect(4, 4, 40, 16));
+        button.action = action;
+        gui.elements.add(button);
+        return gui;
+    }
+
+    private static Action command(ActionType type, String command, String permission) {
+        Action action = new Action(type, null);
+        action.command = command;
+        action.permission = permission;
+        return action;
+    }
+}

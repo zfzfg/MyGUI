@@ -2,6 +2,7 @@ package io.zfzfg.mygui.server;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.model.Action;
@@ -29,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -79,12 +81,23 @@ class MyGuiServerTest {
     }
 
     void upload(String kind, byte[] data) {
+        upload(kind, data, null);
+    }
+
+    void upload(String kind, byte[] data, JsonObject extra) {
         for (JsonObject c : Chunks.split("u1", data)) receive(Protocol.EDITOR_CHUNK, c);
         JsonObject commit = new JsonObject();
         commit.addProperty("upload", "u1");
         commit.addProperty("kind", kind);
         commit.addProperty("sha256", Chunks.sha256(data));
+        if (extra != null) extra.entrySet().forEach(e -> commit.add(e.getKey(), e.getValue()));
         receive(Protocol.EDITOR_COMMIT, commit);
+    }
+
+    static JsonObject release() {
+        JsonObject extra = new JsonObject();
+        extra.addProperty("release", true);
+        return extra;
     }
 
     @Test
@@ -117,6 +130,10 @@ class MyGuiServerTest {
 
     @Test
     void clickRunsOnlyWhitelistedCommandOfOpenGui() throws Exception {
+        AtomicLong clock = new AtomicLong(5_000_000);
+        server.setClock(clock::get);
+        server.onQuit(P);
+        server.onJoin(P);
         server.guis().save(shop());
         hello();
         JsonObject click = new JsonObject();
@@ -133,6 +150,7 @@ class MyGuiServerTest {
         receive(Protocol.GUI_CLICK, click);
         assertEquals("mygui.error.no_permission", last().str("key"));
         platform.perms.add("group.vip");
+        clock.addAndGet(Limits.MIN_CLICK_GAP_MS);
         receive(Protocol.GUI_CLICK, click);
         assertEquals(List.of("kit vip"), platform.asPlayer);
     }
@@ -145,7 +163,7 @@ class MyGuiServerTest {
         platform.perms.add(Permissions.CREATOR);
         receive(Protocol.EDITOR_LIST, new JsonObject());
         assertEquals(Protocol.EDITOR_LIST_RESULT, last().type());
-        assertEquals(2, last().arr("actions").size());
+        assertEquals(2, last().arr("actionInfo").size());
         platform.perms.remove(Permissions.CREATOR); // Recht entzogen
         upload(Protocol.KIND_GUI, GuiCodec.toJson(shop()).getBytes(StandardCharsets.UTF_8));
         assertFalse(server.guis().has("shop"));
@@ -155,7 +173,7 @@ class MyGuiServerTest {
     void saveValidGuiAndRejectInvalid() throws Exception {
         platform.perms.add(Permissions.CREATOR);
         hello();
-        upload(Protocol.KIND_GUI, GuiCodec.toJson(shop()).getBytes(StandardCharsets.UTF_8));
+        upload(Protocol.KIND_GUI, GuiCodec.toJson(shop()).getBytes(StandardCharsets.UTF_8), release());
         assertEquals(Protocol.EDITOR_SAVED, last().type());
         assertTrue(server.guis().has("shop"));
 
@@ -238,12 +256,31 @@ class MyGuiServerTest {
         final Set<String> perms = new HashSet<>();
         final List<String> console = new ArrayList<>(), asPlayer = new ArrayList<>(), messages = new ArrayList<>();
 
+        final Map<String, CommandAccess> commandAccess = new java.util.HashMap<>();
+        final List<String> suggestions = new ArrayList<>();
+        boolean explode;
+
         public String serverType() { return "test-platform"; }
         public void send(UUID player, byte[] payload) { sent.add(payload); }
         public boolean hasPermission(UUID player, String permission) { return perms.contains(permission); }
         public String name(UUID player) { return "Tester"; }
-        public void runAsPlayer(UUID player, String command) { asPlayer.add(command); }
-        public void runAsConsole(String command) { console.add(command); }
+        public boolean runAsPlayer(UUID player, String command) {
+            if (explode) throw new IllegalStateException("boom");
+            asPlayer.add(command);
+            return true;
+        }
+        public boolean runAsConsole(String command) {
+            if (explode) throw new IllegalStateException("boom");
+            console.add(command);
+            return true;
+        }
+        public CommandAccess checkCommand(UUID player, String commandLine) {
+            return commandAccess.getOrDefault(CommandText.firstToken(commandLine), CommandAccess.UNKNOWN);
+        }
+        public List<String> runnableCommands(UUID player) {
+            return commandAccess.entrySet().stream().filter(e -> e.getValue() == CommandAccess.OK).map(Map.Entry::getKey).sorted().toList();
+        }
+        public List<String> suggestCommand(UUID player, String partial) { return suggestions; }
         public void message(UUID player, String key, Object... args) { messages.add(key); }
         public Logger logger() { return Logger.getLogger("test"); }
     }

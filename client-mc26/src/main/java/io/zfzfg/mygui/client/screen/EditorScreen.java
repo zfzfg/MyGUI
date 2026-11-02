@@ -15,10 +15,12 @@ import io.zfzfg.mygui.client.ui.ColorPopup;
 import io.zfzfg.mygui.client.ui.ConfirmDialog;
 import io.zfzfg.mygui.client.ui.ListPopup;
 import io.zfzfg.mygui.client.ui.Popup;
+import io.zfzfg.mygui.client.ui.SuggestPopup;
 import io.zfzfg.mygui.client.ui.Toasts;
 import io.zfzfg.mygui.client.ui.Tr;
 import io.zfzfg.mygui.client.ui.Ui;
 import io.zfzfg.mygui.common.Colors;
+import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.Limits;
@@ -74,8 +76,19 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     // Server-Listen (für Auswahl von Ziel-GUI und Aktion)
     private final Map<String, String> serverGuis = new LinkedHashMap<>();
     private final List<String> actionNames = new ArrayList<>();
-    private String loadRequest, saveRequest;
+    private final List<JsonObject> actionInfo = new ArrayList<>();
+    private final List<String> commandNames = new ArrayList<>();
+    private final List<JsonObject> guiRows = new ArrayList<>();
+    private final Set<String> baselineConsole = new HashSet<>();
+    private String loadRequest, saveRequest, suggestRequest;
     private boolean saving;
+    private int docVersion, latestVersion, releasedVersion, baseVersion;
+    private String versionMessage = "";
+    private boolean showActionMore;
+    private boolean pendingRelease;
+    private boolean pendingForce;
+    private boolean consoleConfirmed;
+    private boolean routedToList;
 
     // Layout
     private int canvasX, canvasY, canvasW, canvasH;
@@ -161,9 +174,20 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     }
 
     private void load(String id) {
+        loadVersion(id, 0);
+    }
+
+    /** Opens a GUI from the list. The load reply is handled once this screen is showing again. */
+    public void openFromList(String id) {
+        load(id);
+    }
+
+    /** Loads one version into the editor. Saving stores it as a new version on top. */
+    public void loadVersion(String id, int version) {
         loading = true;
         JsonObject b = new JsonObject();
         b.addProperty("gui", id);
+        if (version > 0) b.addProperty("version", version);
         loadRequest = ClientSession.request(Protocol.EDITOR_LOAD, b);
     }
 
@@ -175,6 +199,9 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         inspectorScroll = layerScroll = 0;
         inspectorDirty = true;
         draft = readDraft(gui.id);
+        docVersion = latestVersion = releasedVersion = baseVersion = 0;
+        versionMessage = "";
+        captureBaseline();
     }
 
     // ── Netzwerk ────────────────────────────────────────────────────────────────
@@ -183,20 +210,38 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     public void onEnvelope(Envelope env) {
         switch (env.type()) {
             case Protocol.EDITOR_LIST_RESULT -> {
+                ClientSession.applyRights(env);
                 serverGuis.clear();
+                guiRows.clear();
                 for (JsonElement e : env.arr("guis")) {
                     if (!e.isJsonObject()) continue;
                     JsonObject o = e.getAsJsonObject();
                     serverGuis.put(o.get("id").getAsString(), o.has("title") ? o.get("title").getAsString() : "");
+                    guiRows.add(o);
                 }
                 actionNames.clear();
-                for (JsonElement e : env.arr("actions")) if (e.isJsonPrimitive()) actionNames.add(e.getAsString());
+                actionInfo.clear();
+                for (JsonElement e : env.arr("actionInfo")) if (e.isJsonObject()) {
+                    actionInfo.add(e.getAsJsonObject());
+                    actionNames.add(e.getAsJsonObject().get("name").getAsString());
+                }
+                commandNames.clear();
+                for (JsonElement e : env.arr("commands")) if (e.isJsonPrimitive()) commandNames.add(e.getAsString());
+                if (!ClientSession.isCreator() && ClientSession.canManage() && doc == null && !routedToList) {
+                    routedToList = true;
+                    minecraft.gui.setScreen(new GuiListScreen(this));
+                }
             }
             case Protocol.EDITOR_LOAD_RESULT -> {
                 if (!env.id().equals(loadRequest)) return;
                 loadRequest = null;
                 try {
                     openDocument(GuiCodec.fromTree(env.obj("gui")));
+                    docVersion = env.integer("version", 0);
+                    latestVersion = env.integer("latest", docVersion);
+                    releasedVersion = env.integer("released", 0);
+                    baseVersion = latestVersion;
+                    captureBaseline();
                 } catch (GuiCodec.CodecException e) {
                     loading = false;
                     Toasts.error(Tr.c(e.key, e.detail == null ? "" : e.detail));
@@ -212,11 +257,28 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                         doc.revalidate();
                         deleteDraft(doc.gui().id);
                     }
-                    Toasts.success(Tr.c(env.bool("created") ? "mygui.editor.save.created" : "mygui.editor.save.done", env.str("gui"), env.str("gui")));
+                    docVersion = env.integer("version", docVersion);
+                    latestVersion = env.integer("latest", docVersion);
+                    releasedVersion = env.integer("releasedVersion", releasedVersion);
+                    baseVersion = latestVersion;
+                    captureBaseline();
+                    versionMessage = "";
+                    if (env.bool("unchanged")) Toasts.info(Tr.c("mygui.editor.save.unchanged"));
+                    else if (env.bool("released")) Toasts.success(Tr.c("mygui.editor.save.released", env.integer("version", docVersion)));
+                    else Toasts.success(Tr.c("mygui.editor.save.draft", env.integer("version", docVersion)));
                     ClientSession.request(Protocol.EDITOR_LIST, new JsonObject());
+                } else if (Protocol.KIND_TEST.equals(kind)) {
+                    Toasts.success(Tr.c("mygui.inspector.test.done"));
                 } else if ("delete".equals(kind)) {
                     Toasts.success(Tr.c("mygui.editor.delete.done", env.str("gui")));
                     ClientSession.request(Protocol.EDITOR_LIST, new JsonObject());
+                }
+            }
+            case Protocol.EDITOR_SUGGEST_RESULT -> {
+                if (suggestRequest != null && suggestRequest.equals(env.id()) && popup instanceof SuggestPopup suggest) {
+                    List<String> options = new ArrayList<>();
+                    for (JsonElement e : env.arr("suggestions")) if (e.isJsonPrimitive()) options.add(e.getAsString());
+                    suggest.setOptions(options);
                 }
             }
             case Protocol.EDITOR_REJECTED -> {
@@ -227,6 +289,20 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                 if (env.id() != null && env.id().equals(saveRequest)) {
                     saving = false;
                     saveRequest = null;
+                    if ("mygui.error.gui_changed".equals(env.str("key"))) {
+                        String who = env.arr("args").size() > 0 ? env.arr("args").get(0).getAsString() : "?";
+                        String version = env.arr("args").size() > 1 ? env.arr("args").get(1).getAsString() : "?";
+                        popup = new ConfirmDialog(Tr.c("mygui.editor.conflict.title"), Tr.c("mygui.editor.conflict.body", who, version),
+                                Tr.c("mygui.editor.conflict.yes"), Tr.c("mygui.editor.conflict.no"), false, () -> {
+                            pendingForce = true;
+                            save(pendingRelease);
+                            popup = null;
+                        }, () -> {
+                            popup = null;
+                            if (doc != null) load(doc.gui().id);
+                        });
+                        return;
+                    }
                     List<ValidationIssue> issues = new ArrayList<>();
                     for (JsonElement e : env.arr("issues")) {
                         JsonObject o = e.getAsJsonObject();
@@ -245,11 +321,27 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     }
 
     private void save() {
+        save(false);
+    }
+
+    private void save(boolean release) {
         if (doc == null || saving) return;
+        pendingRelease = release;
         doc.revalidate();
         int n = doc.issueCount();
         if (n > 0) {
             Toasts.error(Tr.c("mygui.editor.save.has_issues", n));
+            return;
+        }
+        List<String> fresh = newConsoleCommands();
+        if (!fresh.isEmpty() && !consoleConfirmed) {
+            popup = new ConfirmDialog(Tr.c("mygui.editor.save.console_title"), Tr.c("mygui.editor.save.console_body", String.join(", ", fresh)),
+                    Tr.c("mygui.editor.save.console_yes"), Tr.c("mygui.editor.save.console_no"), true, () -> {
+                consoleConfirmed = true;
+                popup = null;
+                save(pendingRelease);
+                consoleConfirmed = false;
+            }, () -> popup = null);
             return;
         }
         byte[] json = GuiCodec.toJson(doc.gui()).getBytes(StandardCharsets.UTF_8);
@@ -257,9 +349,35 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             Toasts.error(Tr.c("mygui.error.upload_too_large", Limits.MAX_GUI_JSON_BYTES / 1024));
             return;
         }
-        saveRequest = ClientSession.upload(Protocol.KIND_GUI, json);
+        JsonObject extra = new JsonObject();
+        extra.addProperty("release", release);
+        extra.addProperty("baseVersion", baseVersion);
+        extra.addProperty("force", pendingForce);
+        pendingForce = false;
+        if (versionMessage != null && !versionMessage.isBlank()) extra.addProperty("message", versionMessage.strip());
+        saveRequest = ClientSession.upload(Protocol.KIND_GUI, json, extra);
         saving = saveRequest != null;
         if (!saving) Toasts.error(Tr.c("mygui.error.upload_failed"));
+    }
+
+    private List<String> newConsoleCommands() {
+        List<String> fresh = new ArrayList<>();
+        for (Element element : doc.gui().elements) {
+            Action action = element.action;
+            if (action == null || action.type != ActionType.RUN_CONSOLE || action.command == null || action.command.isBlank()) continue;
+            if (!baselineConsole.contains(action.command)) fresh.add(action.command);
+        }
+        return fresh;
+    }
+
+    private void captureBaseline() {
+        baselineConsole.clear();
+        if (doc == null) return;
+        for (Element element : doc.gui().elements) {
+            Action action = element.action;
+            if (action != null && action.type == ActionType.RUN_CONSOLE && action.command != null && !action.command.isBlank())
+                baselineConsole.add(action.command);
+        }
     }
 
     // ── Entwürfe (lokal, falls der Editor mit ungespeicherten Änderungen geschlossen wird) ──
@@ -347,6 +465,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         newIdField = null;
         inspectorDirty = false;
         if (doc == null) {
+            if (!ClientSession.isCreator()) return;
             newIdField = new EditBox(font, width / 2 - 70, startCardY() + 30, 140, 16, Tr.c("mygui.start.id"));
             newIdField.setMaxLength(32);
             newIdField.setValue(suggestNewId());
@@ -371,6 +490,14 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     }
 
     private void renderStart(GuiGraphicsExtractor g) {
+        if (!ClientSession.isCreator()) {
+            ui.text(Tr.c("mygui.start.title"), 16, 24, Theme.TEXT);
+            ui.button(16, 48, 140, 16, Tr.c("mygui.start.list"), Ui.Kind.PRIMARY, true, null,
+                    () -> minecraft.gui.setScreen(new GuiListScreen(this)));
+            ui.button(width - 64, 4, 60, 14, Tr.c("mygui.editor.close"), Ui.Kind.GHOST, true, null, this::onClose);
+            ui.text(Tr.c("mygui.editor.no_creator"), 16, height - 16, Theme.WARNING);
+            return;
+        }
         int w = Math.min(420, width - 20), x = (width - w) / 2, y = startCardY();
         ui.text(Tr.c("mygui.start.title"), x, y, Theme.TEXT);
         ui.text(Tr.c("mygui.start.subtitle"), x, y + 11, Theme.TEXT_MUTED);
@@ -427,23 +554,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         } else if (serverGuis.isEmpty()) {
             ui.wrapped(Tr.c("mygui.start.existing.empty"), x, listY, w, Theme.TEXT_DISABLED);
         } else {
-            int maxRows = Math.max(1, (height - listY - 30) / 15);
-            int row = 0;
-            for (var entry : serverGuis.entrySet()) {
-                if (row++ >= maxRows) {
-                    ui.text(Tr.c("mygui.start.more", serverGuis.size() - maxRows), x, listY, Theme.TEXT_DISABLED);
-                    break;
-                }
-                String gid = entry.getKey();
-                boolean hov = ui.hover(x, listY, w, 14);
-                if (hov) g.fill(x, listY, x + w, listY + 14, Theme.SURFACE_RAISED);
-                ui.text(gid, x + 4, listY + 3, Theme.TEXT);
-                ui.text(ui.clip(entry.getValue(), w - 160), x + 90, listY + 3, Theme.TEXT_MUTED);
-                ui.region(x, listY, w - 120, 14, e -> load(gid));
-                ui.button(x + w - 116, listY, 56, 14, Tr.c("mygui.start.open"), Ui.Kind.NORMAL, true, null, () -> load(gid));
-                ui.button(x + w - 58, listY, 56, 14, Tr.c("mygui.start.delete"), Ui.Kind.GHOST, true, null, () -> confirmDelete(gid));
-                listY += 15;
-            }
+            ui.button(x, listY, 120, 16, Tr.c("mygui.start.list"), Ui.Kind.PRIMARY, true, null,
+                    () -> minecraft.gui.setScreen(new GuiListScreen(this)));
         }
         ui.button(width - 64, 4, 60, 14, Tr.c("mygui.editor.close"), Ui.Kind.GHOST, true, null, this::onClose);
         if (!ClientSession.isCreator()) ui.text(Tr.c("mygui.editor.no_creator"), 6, height - 12, Theme.WARNING);
@@ -472,6 +584,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         int x = 4;
         x = tb(x, Tr.c("mygui.editor.new"), Ui.Kind.GHOST, true, Tr.c("mygui.editor.new.tip"), this::newDocument);
         x = tb(x, Tr.c(saving ? "mygui.editor.saving" : "mygui.editor.save"), Ui.Kind.PRIMARY, !saving, Tr.c("mygui.editor.save.tip"), this::save);
+        x = tb(x, Tr.c("mygui.editor.save_release"), Ui.Kind.NORMAL, !saving, Tr.c("mygui.editor.save.tip"), () -> save(true));
         x += 4;
         x = tb(x, Component.literal("↶"), Ui.Kind.NORMAL, doc.canUndo(), Tr.c("mygui.editor.undo"), this::undo);
         x = tb(x, Component.literal("↷"), Ui.Kind.NORMAL, doc.canRedo(), Tr.c("mygui.editor.redo"), this::redo);
@@ -482,12 +595,15 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         x = tb(x, Component.literal(Math.round(zoom * 100) + "%"), Ui.Kind.GHOST, true, Tr.c("mygui.editor.zoom_fit"), this::fitZoom);
         x = tb(x, Component.literal("+"), Ui.Kind.NORMAL, zoom < ZOOMS[ZOOMS.length - 1], Tr.c("mygui.editor.zoom_in"), () -> stepZoom(1));
         x += 4;
-        tb(x, Tr.c("mygui.editor.preview"), Ui.Kind.NORMAL, true, Tr.c("mygui.editor.preview.tip"), this::preview);
+        x = tb(x, Tr.c("mygui.editor.preview"), Ui.Kind.NORMAL, true, Tr.c("mygui.editor.preview.tip"), this::preview);
+        if (ClientSession.canVersions()) x = tb(x, Tr.c("mygui.editor.versions"), Ui.Kind.GHOST, doc != null, null,
+                () -> minecraft.gui.setScreen(new VersionsScreen(this, doc.gui().id)));
+        tb(x, Tr.c("mygui.editor.commands"), Ui.Kind.GHOST, true, null, this::showCommands);
 
         Component close = Tr.c("mygui.editor.close");
         int cw = font.width(close) + 12;
         ui.button(width - cw - 4, 4, cw, 14, close, Ui.Kind.GHOST, true, null, this::onClose);
-        String name = doc.gui().id + (doc.isDirty() ? " •" : "");
+        String name = versionLabel() + (doc.isDirty() ? " •" : "");
         int nw = font.width(name);
         int nx = width - cw - 12 - nw;
         if (nx > x + 60) {
@@ -828,6 +944,17 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         }
         in.gap();
         in.hint(Tr.c("mygui.inspector.gui.hint"));
+        in.text("ver.msg", Tr.c("mygui.prop.version_message"), versionMessage, Limits.MAX_VERSION_MESSAGE, v -> {
+            versionMessage = v;
+            return v.length() <= Limits.MAX_VERSION_MESSAGE && !CommandText.hasControl(v);
+        }, Tr.c("mygui.prop.version_message.tip"));
+    }
+
+    private String versionLabel() {
+        if (latestVersion <= 0) return Tr.s("mygui.editor.version_new");
+        if (releasedVersion <= 0 || releasedVersion != latestVersion)
+            return Tr.s("mygui.editor.version_draft", latestVersion, releasedVersion <= 0 ? "—" : releasedVersion);
+        return Tr.s("mygui.editor.version_live", releasedVersion);
     }
 
     private boolean resizeGui(int w, int h) {
@@ -934,36 +1061,243 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     private void actionInspector(Insp in, Element e) {
         ActionType type = e.action == null ? null : e.action.type;
-        Component current = type == null ? Tr.c("mygui.action.none") : Tr.c("mygui.action." + type.name().toLowerCase(java.util.Locale.ROOT));
+        String kind = type == null ? "none" : type == ActionType.OPEN_GUI ? "open_gui" : type == ActionType.CLOSE ? "close" : "run";
         in.label(Tr.c("mygui.prop.action_type"));
+        in.dropdown(Tr.c("mygui.action." + kind), () -> List.of(
+                new ListPopup.Option(Tr.c("mygui.action.none"), () -> setActionKind(e, null), type == null, false),
+                new ListPopup.Option(Tr.c("mygui.action.close"), () -> setActionKind(e, "close"), type == ActionType.CLOSE, false),
+                new ListPopup.Option(Tr.c("mygui.action.open_gui"), () -> setActionKind(e, "open"), type == ActionType.OPEN_GUI, false),
+                new ListPopup.Option(Tr.c("mygui.action.run"), () -> setActionKind(e, "run"), type != null && type.isRun(), false)));
+        if (type == ActionType.OPEN_GUI) openGuiFields(in, e);
+        else if (type != null && type.isRun()) runFields(in, e);
+    }
+
+    private void setActionKind(Element e, String kind) {
+        mutate(() -> {
+            if (kind == null) {
+                e.action = null;
+                return;
+            }
+            Action action = e.action == null ? new Action() : e.action;
+            switch (kind) {
+                case "close" -> action.type = ActionType.CLOSE;
+                case "open" -> action.type = ActionType.OPEN_GUI;
+                default -> {
+                    if (action.type == null || !action.type.isRun()) action.type = ActionType.RUN_PLAYER;
+                    if (action.type == ActionType.RUN_CONSOLE && (action.permission == null || action.permission.isBlank()))
+                        action.permission = CommandText.PUBLIC_PERMISSION;
+                }
+            }
+            e.action = action;
+        });
+    }
+
+    private void openGuiFields(Insp in, Element e) {
+        in.label(Tr.c("mygui.prop.target_gui"));
+        Component current = e.action.ref == null ? Tr.c("mygui.inspector.choose") : Component.literal(e.action.ref);
         in.dropdown(current, () -> {
             List<ListPopup.Option> opts = new ArrayList<>();
-            opts.add(new ListPopup.Option(Tr.c("mygui.action.none"), () -> mutate(() -> e.action = null), type == null, false));
-            for (ActionType at : ActionType.values()) {
-                opts.add(new ListPopup.Option(Tr.c("mygui.action." + at.name().toLowerCase(java.util.Locale.ROOT)), () -> mutate(() -> {
-                    String keep = e.action != null && e.action.type == at ? e.action.ref : null;
-                    e.action = new Action(at, keep);
-                }), type == at, false));
+            List<String> names = new ArrayList<>(serverGuis.keySet());
+            if (!names.contains(doc.gui().id)) names.add(doc.gui().id);
+            for (String name : names) {
+                String title = serverGuis.getOrDefault(name, "");
+                boolean admin = guiRows.stream().anyMatch(row -> name.equals(row.get("id").getAsString())
+                        && row.has("access") && "admin".equals(row.getAsJsonObject("access").has("mode") ? row.getAsJsonObject("access").get("mode").getAsString() : ""));
+                Component label = Component.literal(title.isEmpty() ? name : name + "  " + title);
+                opts.add(new ListPopup.Option(label, () -> mutate(() -> e.action.ref = name), name.equals(e.action.ref), false));
+                if (admin && name.equals(e.action.ref)) { /* warning drawn below */ }
             }
             return opts;
-        });
-        if (type != null && type.needsRef()) {
-            boolean gui = type == ActionType.OPEN_GUI;
-            in.label(Tr.c(gui ? "mygui.prop.target_gui" : "mygui.prop.command"));
-            Component refLabel = e.action.ref == null ? Tr.c("mygui.inspector.choose") : Component.literal(e.action.ref);
-            in.dropdown(refLabel, () -> {
+        }, Tr.c("mygui.inspector.no_guis"));
+        if (e.action.ref != null && guiRows.stream().anyMatch(row -> e.action.ref.equals(row.get("id").getAsString())
+                && row.has("access") && row.get("access").isJsonObject()
+                && "admin".equals(row.getAsJsonObject("access").has("mode") ? row.getAsJsonObject("access").get("mode").getAsString() : "")))
+            in.note(Tr.c("mygui.validation.admin_gui", e.action.ref), Theme.WARNING);
+    }
+
+    private void runFields(Insp in, Element e) {
+        Action action = e.action;
+        boolean template = action.ref != null && (action.command == null || action.command.isBlank());
+        in.label(Tr.c("mygui.prop.command_source"));
+        in.dropdown(Tr.c(template ? "mygui.prop.command_template" : "mygui.prop.command_own"), () -> List.of(
+                new ListPopup.Option(Tr.c("mygui.prop.command_own"), () -> mutate(() -> useOwnCommand(e)), !template, false),
+                new ListPopup.Option(Tr.c("mygui.prop.command_template"), () -> mutate(() -> useTemplate(e)), template, false)));
+        if (template) {
+            in.label(Tr.c("mygui.prop.command_template"));
+            Component current = action.ref == null ? Tr.c("mygui.inspector.choose") : Component.literal(templateLabel(action.ref));
+            in.dropdown(current, () -> {
                 List<ListPopup.Option> opts = new ArrayList<>();
-                List<String> names = gui ? new ArrayList<>(serverGuis.keySet()) : actionNames;
-                if (gui && !names.contains(doc.gui().id)) names.add(doc.gui().id);
-                for (String n : names) {
-                    String title = gui ? serverGuis.getOrDefault(n, "") : "";
-                    Component label = title.isEmpty() ? Component.literal(n) : Component.literal(n + "  ").append(Component.literal(title).withColor(0xAEBED1));
-                    opts.add(new ListPopup.Option(label, () -> mutate(() -> e.action.ref = n), n.equals(e.action.ref), false));
+                for (JsonObject info : actionInfo) {
+                    String name = info.get("name").getAsString();
+                    opts.add(new ListPopup.Option(Component.literal(templateLabel(name)), () -> mutate(() -> {
+                        e.action.ref = name;
+                        e.action.command = null;
+                        e.action.type = "console".equals(info.has("as") ? info.get("as").getAsString() : "player") ? ActionType.RUN_CONSOLE : ActionType.RUN_PLAYER;
+                    }), name.equals(e.action.ref), false));
                 }
                 return opts;
-            }, Tr.c(gui ? "mygui.inspector.no_guis" : "mygui.inspector.no_actions"));
-            if (!gui) in.hint(Tr.c("mygui.inspector.command.hint"));
+            }, Tr.c("mygui.inspector.no_actions"));
+            in.note(Tr.c("mygui.action." + action.type.name().toLowerCase(java.util.Locale.ROOT)), Theme.TEXT_MUTED);
+        } else {
+            in.text("el.command", Tr.c("mygui.prop.command"), action.command, Limits.MAX_COMMAND_LENGTH, value -> {
+                String command = CommandText.normalize(value);
+                action.command = command == null || command.isBlank() ? null : command;
+                return command == null || command.isBlank() || CommandText.validate(command) == null;
+            }, Tr.c("mygui.inspector.command.hint"));
+            if (!in.build && in.visible(14)) {
+                ui.button(in.x, in.y, in.w, 14, Tr.c("mygui.inspector.choose"), Ui.Kind.GHOST, !commandNames.isEmpty(), null,
+                        () -> openSuggest(action.command == null ? "" : action.command));
+            }
+            in.y += 18;
+            boolean console = action.type == ActionType.RUN_CONSOLE;
+            boolean allowed = ClientSession.canConsole();
+            in.label(Tr.c("mygui.prop.run_as"));
+            in.dropdown(Tr.c(console ? "mygui.action.run_console" : "mygui.action.run_player"), () -> List.of(
+                    new ListPopup.Option(Tr.c("mygui.action.run_player"), () -> mutate(() -> setConsole(e, false)), !console, false),
+                    new ListPopup.Option(Tr.c("mygui.action.run_console"), allowed ? () -> mutate(() -> setConsole(e, true)) : () -> {},
+                            console, false, allowed, allowed ? null : Tr.c("mygui.inspector.command.console_locked"))));
+            in.note(Tr.c(console ? "mygui.inspector.command.console" : "mygui.inspector.command.player"), console ? Theme.WARNING : Theme.TEXT_MUTED);
         }
+        boolean everyone = isEveryone(action);
+        in.label(Tr.c("mygui.prop.click_who"));
+        in.dropdown(Tr.c(everyone ? "mygui.prop.click_everyone" : "mygui.prop.click_permission"), () -> List.of(
+                new ListPopup.Option(Tr.c("mygui.prop.click_everyone"), () -> mutate(() -> setEveryone(e, true)), everyone, false),
+                new ListPopup.Option(Tr.c("mygui.prop.click_permission"), () -> mutate(() -> setEveryone(e, false)), !everyone, false)));
+        if (!everyone) {
+            in.text("el.perm", Tr.c("mygui.prop.permission"), action.permission, Limits.MAX_PERMISSION_LENGTH, value -> {
+                String node = CommandText.permission(value);
+                action.permission = node;
+                return node == null || CommandText.isPermission(node);
+            }, null);
+        }
+        in.check(Tr.c("mygui.prop.close_after"), Boolean.TRUE.equals(action.closeAfter), () -> mutate(() -> action.closeAfter = !Boolean.TRUE.equals(action.closeAfter)));
+        if (!in.build && in.visible(14)) {
+            ui.button(in.x, in.y, in.w, 14, Tr.c(showActionMore ? "mygui.action.more.hide" : "mygui.action.more.show"), Ui.Kind.GHOST, true, null, () -> {
+                showActionMore = !showActionMore;
+                inspectorDirty = true;
+            });
+        }
+        in.y += 18;
+        if (showActionMore) {
+            in.text("el.confirm", Tr.c("mygui.prop.confirm"), action.confirm, Limits.MAX_TEXT_LENGTH, value -> {
+                action.confirm = value.isBlank() ? null : value;
+                return true;
+            }, null);
+            in.number("el.cooldown", Tr.c("mygui.prop.cooldown"), action.cooldown == null ? 0 : action.cooldown, value -> {
+                if (value < 0 || value > Limits.MAX_COOLDOWN_SECONDS) return false;
+                action.cooldown = value == 0 ? null : value;
+                return true;
+            });
+            in.note(Tr.c("mygui.inspector.command.cooldown"), Theme.TEXT_MUTED);
+            in.text("el.feedback", Tr.c("mygui.prop.feedback"), action.feedback, Limits.MAX_TEXT_LENGTH, value -> {
+                action.feedback = value.isBlank() ? null : value;
+                return true;
+            }, null);
+            in.note(Tr.c("mygui.inspector.command.feedback"), Theme.TEXT_MUTED);
+            String denied = action.whenDenied == null ? "normal" : action.whenDenied;
+            in.label(Tr.c("mygui.prop.when_denied"));
+            in.dropdown(Tr.c("mygui.prop.when_denied." + denied), () -> List.of(
+                    new ListPopup.Option(Tr.c("mygui.prop.when_denied.normal"), () -> mutate(() -> action.whenDenied = null), action.whenDenied == null, false),
+                    new ListPopup.Option(Tr.c("mygui.prop.when_denied.disabled"), () -> mutate(() -> action.whenDenied = "disabled"), "disabled".equals(action.whenDenied), false),
+                    new ListPopup.Option(Tr.c("mygui.prop.when_denied.hidden"), () -> mutate(() -> action.whenDenied = "hidden"), "hidden".equals(action.whenDenied), false)));
+            if (!template && action.command != null) {
+                if (!in.build && in.visible(14))
+                    ui.button(in.x, in.y, in.w, 14, Tr.c("mygui.inspector.test"), Ui.Kind.NORMAL, true, Tr.c("mygui.inspector.test.tip"), () -> testCommand(e));
+                in.y += 18;
+            }
+        }
+        in.note(Tr.c("mygui.inspector.command.secrets"), Theme.TEXT_MUTED);
+    }
+
+    private void useOwnCommand(Element e) {
+        Action action = e.action;
+        if (action.ref != null) action.ref = null;
+        if (action.command == null) action.command = "";
+    }
+
+    private void useTemplate(Element e) {
+        Action action = e.action;
+        action.command = null;
+        if (action.ref == null && !actionNames.isEmpty()) action.ref = actionNames.get(0);
+    }
+
+    private void setConsole(Element e, boolean console) {
+        e.action.type = console ? ActionType.RUN_CONSOLE : ActionType.RUN_PLAYER;
+        if (console && (e.action.permission == null || e.action.permission.isBlank())) e.action.permission = CommandText.PUBLIC_PERMISSION;
+        if (!console && CommandText.PUBLIC_PERMISSION.equals(e.action.permission)) e.action.permission = null;
+    }
+
+    private void setEveryone(Element e, boolean everyone) {
+        if (everyone) e.action.permission = e.action.type == ActionType.RUN_CONSOLE ? CommandText.PUBLIC_PERMISSION : null;
+        else if (e.action.permission == null || CommandText.PUBLIC_PERMISSION.equals(e.action.permission)) e.action.permission = "";
+    }
+
+    private boolean isEveryone(Action action) {
+        if (action.type == ActionType.RUN_CONSOLE) return CommandText.PUBLIC_PERMISSION.equals(action.permission);
+        return action.permission == null;
+    }
+
+    private String templateLabel(String name) {
+        for (JsonObject info : actionInfo) {
+            if (!name.equals(info.get("name").getAsString())) continue;
+            String description = info.has("description") ? info.get("description").getAsString() : "";
+            return description.isBlank() ? name : name + " — " + description;
+        }
+        return name;
+    }
+
+    private void openSuggest(String current) {
+        SuggestPopup suggest = new SuggestPopup(width - Theme.RIGHT_W, 80, Theme.RIGHT_W - 8, () -> popup = null, this::applySuggestion);
+        popup = suggest;
+        String text = current == null ? "" : current;
+        if (text.contains(" ")) {
+            JsonObject body = new JsonObject();
+            body.addProperty("partial", text);
+            suggestRequest = ClientSession.request(Protocol.EDITOR_SUGGEST, body);
+        } else {
+            String prefix = text.strip().toLowerCase(java.util.Locale.ROOT);
+            List<String> local = new ArrayList<>();
+            for (String name : commandNames) if (name.startsWith(prefix)) local.add(name);
+            suggest.setOptions(local);
+        }
+    }
+
+    private void applySuggestion(String suggestion) {
+        Element element = doc == null ? null : doc.primary();
+        if (element == null || element.action == null) return;
+        mutate(() -> {
+            String current = element.action.command == null ? "" : element.action.command;
+            if (!current.contains(" ")) element.action.command = suggestion;
+            else if (suggestion.contains(" ")) element.action.command = CommandText.normalize(suggestion);
+            else element.action.command = current.substring(0, current.lastIndexOf(' ') + 1) + suggestion;
+        });
+    }
+
+    private void testCommand(Element e) {
+        popup = new ConfirmDialog(Tr.c("mygui.inspector.test.title"), Tr.c("mygui.inspector.test.body"),
+                Tr.c("mygui.inspector.test.yes"), Tr.c("mygui.inspector.test.no"), true, () -> {
+            JsonObject body = new JsonObject();
+            body.addProperty("command", e.action.command);
+            body.addProperty("mode", e.action.type == ActionType.RUN_CONSOLE ? "console" : "player");
+            ClientSession.request(Protocol.EDITOR_TEST, body);
+            popup = null;
+        }, () -> popup = null);
+    }
+
+    private void showCommands() {
+        if (doc == null) return;
+        List<ListPopup.Option> opts = new ArrayList<>();
+        for (Element element : doc.gui().elements) {
+            if (element.action == null || element.action.type == null || !element.action.type.isRun()) continue;
+            String text = element.action.command != null ? element.action.command : element.action.ref;
+            if (text == null) continue;
+            String id = element.id;
+            opts.add(new ListPopup.Option(Component.literal(id + "  " + text), () -> {
+                doc.select(id, false);
+                inspectorDirty = true;
+            }));
+        }
+        popup = new ListPopup(40, 28, 200, width, height, opts, Tr.c("mygui.editor.commands.empty"), () -> popup = null, ui);
     }
 
     private void align(int mode) {
@@ -1079,8 +1413,12 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         }
 
         void hint(Component c) {
+            note(c, Theme.TEXT_DISABLED);
+        }
+
+        void note(Component c, int color) {
             int h = ui.wrappedHeight(c, w);
-            if (!build && visible(h)) ui.wrapped(c, x, y, w, Theme.TEXT_DISABLED);
+            if (!build && visible(h)) ui.wrapped(c, x, y, w, color);
             y += h + 2;
         }
 
@@ -1232,6 +1570,10 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     /** Eingabe in einem Feld: ein Undo-Schritt pro Feld-Bearbeitung, ungültige Werte rot. */
     private void edit(String key, EditBox box, java.util.function.Supplier<Boolean> apply) {
         if (syncing || doc == null) return;
+        if ("ver.msg".equals(key)) {
+            box.setTextColor(apply.get() ? 0xFFE0E0E0 : Theme.ERROR);
+            return;
+        }
         if (!key.equals(editingField)) {
             doc.checkpoint();
             editingField = key;
@@ -1494,6 +1836,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     @Override
     public boolean keyPressed(KeyEvent event) {
         if (popup != null) {
+            if (popup.keyPressed(event)) return true;
             if (event.isEscape()) popup = null;
             return true;
         }
@@ -1512,6 +1855,10 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         }
         // Tippen in einem Feld hat Vorrang; Esc verlässt das Feld
         if (getFocused() instanceof EditBox box && box.isFocused()) {
+            if (box == fields.get("el.command") && event.key() == InputConstants.KEY_TAB) {
+                openSuggest(box.getValue());
+                return true;
+            }
             if (event.isEscape() || event.isConfirmation()) {
                 setFocused(null);
                 box.setFocused(false);

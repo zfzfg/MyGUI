@@ -49,7 +49,7 @@ public final class ColorPopup implements Popup {
     @Override
     public void render(Ui ui) {
         var g = ui.g;
-        g.fill(x, y, x + w, y + h, 0xF8111B26);
+        g.fill(x, y, x + w, y + h, Theme.POPUP_BG);
         g.outline(x, y, w, h, Theme.LINE_STRONG);
         ui.region(x, y, w, h, e -> {}); // Klicks im Popup nicht durchreichen
         int cy = y + 5;

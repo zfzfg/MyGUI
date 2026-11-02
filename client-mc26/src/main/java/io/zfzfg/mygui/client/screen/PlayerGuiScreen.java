@@ -7,6 +7,8 @@ import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.client.net.ClientSession;
 import io.zfzfg.mygui.client.render.GuiPainter;
 import io.zfzfg.mygui.client.ui.ColorPopup;
+import io.zfzfg.mygui.client.ui.ConfirmDialog;
+import io.zfzfg.mygui.client.ui.Popup;
 import io.zfzfg.mygui.client.ui.Toasts;
 import io.zfzfg.mygui.client.ui.Tr;
 import io.zfzfg.mygui.client.ui.Ui;
@@ -38,21 +40,31 @@ public final class PlayerGuiScreen extends Screen {
     private final Ui ui = new Ui();
     private int ox, oy, scale = 1;
     private boolean closedByServer;
-    private ColorPopup popup;
+    private Popup popup;
     private String draggingSlider;
-    /** Wenn gesetzt: Vorschau aus dem Editor, Klicks werden nur angezeigt. */
+    /** Editor preview: clicks are described, not sent. */
     private final Screen previewParent;
+    /** Old server version: banner, and no clicks at all. */
+    private final boolean versionPreview;
+    private final int previewVersion;
 
     public PlayerGuiScreen(GuiDefinition gui, JsonObject overrides, boolean mayCustomize) {
-        this(gui, overrides, mayCustomize, null);
+        this(gui, overrides, mayCustomize, null, false, 0);
     }
 
     public PlayerGuiScreen(GuiDefinition gui, JsonObject overrides, boolean mayCustomize, Screen previewParent) {
+        this(gui, overrides, mayCustomize, previewParent, false, 0);
+    }
+
+    public PlayerGuiScreen(GuiDefinition gui, JsonObject overrides, boolean mayCustomize, Screen previewParent,
+                           boolean versionPreview, int previewVersion) {
         super(Component.literal(gui.title == null || gui.title.isEmpty() ? gui.id : gui.title));
         this.gui = gui;
         this.overrides = overrides;
         this.mayCustomize = mayCustomize;
         this.previewParent = previewParent;
+        this.versionPreview = versionPreview;
+        this.previewVersion = previewVersion;
     }
 
     @Override
@@ -82,7 +94,9 @@ public final class PlayerGuiScreen extends Screen {
         GuiPainter.paint(g, gui, overrides, state);
         pose.popMatrix();
 
-        if (previewParent != null) {
+        if (versionPreview) {
+            ui.text(Tr.c("mygui.preview.version", previewVersion), 6, 6, Theme.WARNING);
+        } else if (previewParent != null) {
             ui.text(Tr.c("mygui.preview.banner"), 6, 6, Theme.WARNING);
         } else if (mayCustomize && hov != null && hov.playerEditable != null && !hov.playerEditable.isEmpty()) {
             ui.tooltip(Tr.c("mygui.player.customize_hint"));
@@ -119,6 +133,7 @@ public final class PlayerGuiScreen extends Screen {
             return true;
         }
         if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
+        if (versionPreview || Boolean.TRUE.equals(e.disabled)) return true;
         switch (e.type) {
             case TEXT_INPUT -> state.focusedInput = e.id;
             case SLIDER -> {
@@ -161,12 +176,23 @@ public final class PlayerGuiScreen extends Screen {
     }
 
     private void click(Element e) {
-        if (e.action == null) return;
+        if (e.action == null || versionPreview || Boolean.TRUE.equals(e.disabled)) return;
         minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
         if (previewParent != null) {
-            Toasts.info(Tr.c("mygui.preview.action", Tr.c("mygui.action." + e.action.type.name().toLowerCase(java.util.Locale.ROOT)), e.action.ref == null ? "" : e.action.ref));
+            String detail = e.action.command != null ? e.action.command : (e.action.ref == null ? "" : e.action.ref);
+            Toasts.info(Tr.c("mygui.preview.action", Tr.c("mygui.action." + e.action.type.name().toLowerCase(java.util.Locale.ROOT)), detail));
             return;
         }
+        if (e.action.confirm != null && !e.action.confirm.isBlank()) {
+            Component yes = e.text == null || e.text.isBlank() ? Tr.c("mygui.action.confirm.title") : Component.literal(e.text);
+            popup = new ConfirmDialog(Tr.c("mygui.action.confirm.title"), Component.literal(e.action.confirm), yes,
+                    Tr.c("mygui.action.confirm.no"), false, () -> sendClick(e), () -> popup = null);
+            return;
+        }
+        sendClick(e);
+    }
+
+    private void sendClick(Element e) {
         JsonObject b = new JsonObject();
         b.addProperty("gui", gui.id);
         b.addProperty("element", e.id);
@@ -214,8 +240,9 @@ public final class PlayerGuiScreen extends Screen {
                 return true;
             }
         }
-        if (popup != null && event.isEscape()) {
-            popup = null;
+        if (popup != null) {
+            if (popup.keyPressed(event)) return true;
+            if (event.isEscape()) popup = null;
             return true;
         }
         return super.keyPressed(event);

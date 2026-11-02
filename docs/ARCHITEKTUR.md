@@ -39,9 +39,9 @@ Die Editor-Oberfläche und alle Systemmeldungen sind zweisprachig (Deutsch/Engli
 ### Datenfluss
 
 1. **Join:** Der Client sendet `hello`. Der Server antwortet mit `welcome` (Protokoll, Serverart, Creator-Recht, Limits). Kommt nach 5 Sekunden kein `hello`, gilt der Spieler als „ohne Mod“ und erhält beim Öffnen einer GUI eine Chat-Meldung in seiner Sprache.
-2. **GUI öffnen:** Der Server sendet `gui.open` mit Definition und Spielerwerten. Der Client fragt fehlende Texturen per `texture.request` an. Der Server antwortet mit `texture.chunk`-Paketen. Der Client speichert sie nach SHA-256 im Cache.
-3. **Klick:** Der Client sendet `gui.click{gui, element}`. Der Server sucht die Aktion in seiner eigenen Kopie der Definition, prüft Whitelist und Rechte und führt sie aus.
-4. **Editor:** Nur wenn `welcome.creator = true`. Der Client lädt per `editor.list`/`editor.load`, speichert per `editor.save` (in Chunks). Der Server prüft jede Anfrage erneut gegen `mygui.creator`.
+2. **GUI öffnen:** Der Server sendet `gui.open` mit der Spielersicht (`PlayerView`) und den Spielerwerten. Befehlstext, Vorlagenname und Permission-Node stehen darin nicht. Der Client fragt fehlende Texturen per `texture.request` an. Der Server antwortet mit `texture.chunk`-Paketen. Der Client speichert sie nach SHA-256 im Cache. Geöffnet wird immer die freigegebene Version.
+3. **Klick:** Der Client sendet `gui.click{gui, element}`. Der Server sucht die Aktion in seiner freigegebenen Kopie, prüft Öffnen-Regel, Abstand, Rechte und führt den gespeicherten Befehl aus.
+4. **Editor:** `welcome` meldet `creator`, `manage`, `console` und `versions`. Der Client lädt per `editor.list`/`editor.load`, speichert per `editor.commit` (in Chunks). Speichern legt eine neue Version an und ändert für Spieler nichts. Erst Freigeben schreibt `guis/<id>.json`. Der Server prüft jede Anfrage erneut gegen das passende Recht.
 
 ### Protokoll
 
@@ -53,7 +53,7 @@ Ein Kanal: `mygui:main`. Jedes Paket ist ein Umschlag:
 | 1… | UTF-8-JSON (ggf. gzip-komprimiert) |
 
 ```json
-{ "p": 1, "t": "gui.open", "id": "a1b2", "body": { … } }
+{ "p": 2, "t": "gui.open", "id": "a1b2", "body": { … } }
 ```
 
 `p` = Protokollversion, `t` = Nachrichtentyp, `id` = Anfrage-ID für Antworten.
@@ -61,7 +61,7 @@ Ein Kanal: `mygui:main`. Jedes Paket ist ein Umschlag:
 **Beispiel `gui.open`:**
 ```json
 {
-  "p": 1, "t": "gui.open", "id": "s-17",
+  "p": 2, "t": "gui.open", "id": "s-17",
   "body": {
     "gui": { "schema": 1, "id": "shop", "title": "Shop", "size": {"w": 220, "h": 140}, "elements": [ … ] },
     "player": { "btn_buy": { "style.color": "#FF3A7BD5" } }
@@ -72,27 +72,31 @@ Ein Kanal: `mygui:main`. Jedes Paket ist ein Umschlag:
 **Grenzen:** Pakete vom Client zum Server dürfen höchstens 32 KiB groß sein. Größere Daten (GUI-Speicherung, Textur-Upload) gehen in Chunks:
 
 ```json
-{ "p": 1, "t": "editor.chunk", "id": "c-3",
+{ "p": 2, "t": "editor.chunk", "id": "c-3",
   "body": { "upload": "u9", "seq": 0, "total": 3, "data": "<base64, ≤ 24 KiB>" } }
 ```
 
-Das letzte Paket `editor.commit{upload, kind, sha256}` schließt den Upload ab. Der Server setzt die Teile zusammen, prüft den Hash und verarbeitet erst danach.
+Das letzte Paket `editor.commit{upload, kind, sha256, message, release, baseVersion, force}` schließt den Upload ab. Der Server setzt die Teile zusammen, prüft den Hash und verarbeitet erst danach.
 
-**Nachrichtentypen (v1):**
+**Nachrichtentypen (Protokoll 2):**
 
 | Richtung | Typ | Zweck |
 |---|---|---|
 | C→S | `hello` | Protokoll, Mod-Version, MC-Version, Sprache |
-| S→C | `welcome` | Protokoll, `serverType` (`paper`/`fabric`), `creator`, Limits |
-| S→C | `error` | Übersetzungsschlüssel + Argumente |
-| S→C | `gui.open` / `gui.close` | GUI anzeigen / schließen |
+| S→C | `welcome` | Protokoll, `serverType`, `creator`, `manage`, `console`, `versions`, Limits |
+| S→C | `error` / `toast` | Übersetzungsschlüssel + Argumente |
+| S→C | `gui.open` / `gui.close` | Spielersicht anzeigen / schließen. `preview` markiert eine alte Version |
 | C→S | `gui.click` | Element angeklickt |
+| C→S | `gui.view` | Alte Version nur ansehen, führt nichts aus |
 | C→S | `gui.custom` | Spieleranpassung setzen |
 | C→S | `texture.request` | fehlende Hashes |
 | S→C | `texture.chunk` | Texturdaten |
-| C→S | `editor.list` / `editor.load` / `editor.delete` | Editor-Verwaltung |
-| S→C | `editor.list.result` / `editor.load.result` / `editor.saved` | Antworten |
+| C→S | `editor.list` / `editor.load` / `editor.delete` | Editor-Verwaltung. `load` kann eine Version nennen |
+| S→C | `editor.list.result` / `editor.load.result` / `editor.saved` | Antworten, inklusive Rechte-Flags und Versionsstand |
 | C→S | `editor.chunk` / `editor.commit` | Upload von GUI-JSON oder PNG |
+| C→S | `editor.access` | Öffnen-Regel ändern (`mygui.manage`) |
+| C→S | `editor.versions` / `editor.release` / `editor.version.delete` | Verlauf, Freigeben, Löschen |
+| C→S | `editor.suggest` / `editor.test` | Befehlsvorschläge und ein echter Testlauf |
 
 ### Texturverteilung ohne Resource Pack
 
@@ -136,7 +140,7 @@ MyGUI/
 
 ## 3. Datenmodell
 
-### GUI-Definition (Schema 1)
+### GUI-Definition (Schema 2)
 
 ```json
 {
@@ -169,19 +173,25 @@ MyGUI/
 - **Elementtypen:** `panel`, `label`, `button`, `image`, `toggle`, `slider`, `text_input`.
 - **Farben** werden als `#AARRGGBB` gespeichert.
 - **Koordinaten** sind GUI-Pixel relativ zur linken oberen Ecke der GUI. Die GUI wird auf dem Bildschirm zentriert.
-- **Aktionen:** `open_gui` (ref = GUI-ID), `close`, `run_player`/`run_console` (ref = Eintrag in `actions.yml`).
-- **Versionierung:** `schema` wird beim Laden geprüft. Ältere Schemata laufen durch `SchemaMigrator`, neuere werden abgelehnt.
+- **Aktionen:** `open_gui` (ref = GUI-ID), `close`, `run_player`/`run_console`. Bei `run_*` steht entweder `command` (Freitext) oder `ref` (Vorlage). Dazu optional `permission`, `closeAfter`, `cooldown`, `confirm`, `feedback`, `whenDenied`.
+- **Versionierung:** `schema` wird beim Laden geprüft. Ältere Schemata laufen durch `SchemaMigrator`, neuere werden abgelehnt. Schema 1 bleibt gültig: der Schritt auf 2 setzt nur die Nummer.
+- **Spieler sehen keine Befehle.** `gui.open` geht durch `PlayerView` und enthält bei `run_*` nur `type` und `confirm`.
 
-### Befehls-Whitelist (`plugins/MyGUI/actions.yml`)
+### Befehls-Vorlagen (`plugins/MyGUI/actions.yml`)
 
 ```yaml
 shop_buy:
   command: "eco take %player% 100"
   as: console          # console | player
-  permission: mygui.action.shop_buy   # optional
+  permission: mygui.public            # bei Konsole empfohlen; ohne Permission gibt es eine Warnung
+  description: "100 Coins abziehen"   # nur Anzeige, nie der Befehlstext
 ```
 
-Der Client kennt nur den Namen `shop_buy`. Was ausgeführt wird, steht ausschließlich auf dem Server.
+Vorlagen sind optional. Ein Creator mit `mygui.creator` kann den Befehl auch direkt am Button eintragen. Bei einer Vorlage entscheidet `as` in dieser Datei, nicht der Button. Konsolen-Freitext braucht zusätzlich `mygui.command.console` und immer eine Permission (`mygui.public` heißt: jeder mit GUI-Zugriff).
+
+### Versionen und Zugriff
+
+`guis/<id>.json` ist die freigegebene Fassung. `guis/<id>.meta.json` enthält nur, wer öffnen darf (`all`, `permission`, `admin`). Der Verlauf liegt in `versions/<id>/`. Speichern erzeugt eine neue Version und ändert die freigegebene Datei nicht. `/mygui open` und `open_gui` öffnen immer die freigegebene Version. Alte Versionen sind reine Ansicht (`gui.view`, Recht `mygui.versions`).
 
 ### Spieleranpassungen (`plugins/MyGUI/players/<uuid>.json`)
 
@@ -197,8 +207,8 @@ Die Werte werden **serverseitig** gespeichert, damit Admins sie einsehen und zur
 
 | Schutz | Umsetzung |
 |---|---|
-| Rechte | Jede Editor-Anfrage prüft `mygui.creator` erneut auf dem Server. Öffnen braucht `mygui.use.<gui>` (Standard: erlaubt), jede Aktion optional ihre eigene Permission. Das `creator`-Flag im Client steuert nur, was angezeigt wird. |
-| Befehle | Der Client sendet nur `gui` + `element`. Der Server nimmt die Aktion aus **seiner** Kopie der Definition und den Befehl aus `actions.yml`. `%player%` wird durch den geprüften Namen ersetzt. Andere Platzhalter gibt es nicht. |
+| Rechte | Jede Editor-Anfrage prüft das passende Recht erneut: `mygui.creator` für Entwurf und Befehle, `mygui.command.console` für Konsolen-Freitext, `mygui.manage` für die Öffnen-Regel und das Löschen, `mygui.versions` für den Verlauf. `mygui.admin` darf jede GUI öffnen. Die Flags im Client steuern nur die Anzeige. |
+| Befehle | Der Client sendet beim Klick nur `gui` + `element`. Der Server nimmt die Aktion aus der **freigegebenen** Kopie. Freitext wird beim Speichern geprüft (nur neue oder geänderte Tupel) und beim Klick noch einmal für den Klicker. `%player%` ist der einzige Platzhalter. Konsolen-Freitext ohne Permission läuft nie. |
 | Offene GUI | Ein Klick zählt nur, wenn der Server diese GUI dem Spieler gerade geöffnet hat. |
 | Validierung | `GuiValidator` prüft beim Speichern: IDs `[a-z0-9_-]{1,32}`, ≤ 256 Elemente, Texte ≤ 256 Zeichen, Rechtecke innerhalb der GUI, Größe ≤ 512 × 320, bekannte Typen, Farben im Format, Aktionsziel existiert. |
 | Pakete | Größe ≤ 32 KiB vom Client, entpackt ≤ 1 MiB (gegen Zip-Bomben), JSON-Tiefe begrenzt, unbekannte Typen werden ignoriert. |
@@ -229,6 +239,7 @@ Die Werte werden **serverseitig** gespeichert, damit Admins sie einsehen und zur
 | Performance | GUI-Definitionen werden einmal geparst, Texturen einmal hochgeladen. Kein Neuaufbau pro Frame. |
 | Dateigrößen | Texturen ≤ 256 px und ≤ 256 KiB, gzip ab 8 KiB, Cache nach Hash, Aufräumregel. |
 | Spieler ohne Mod | Klare Chat-Meldung. Eine Inventar-basierte Fallback-Ansicht ist als spätere Option offen. |
+| Button-Befehle und Plugin-Hooks | `Player.performCommand` löst nach Bukkit-Vertrag kein `PlayerCommandPreprocessEvent` aus. Plugins, die sich dort einklinken (Sperren, Kosten), sehen den Klick nicht. Das ist am laufenden Paper-Build nicht noch einmal geprüft. |
 
 ---
 

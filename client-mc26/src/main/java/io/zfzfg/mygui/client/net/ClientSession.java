@@ -4,7 +4,9 @@ import com.google.gson.JsonObject;
 import io.zfzfg.mygui.client.MyGuiClient;
 import io.zfzfg.mygui.client.render.TextureLoader;
 import io.zfzfg.mygui.client.screen.EditorScreen;
+import io.zfzfg.mygui.client.screen.GuiListScreen;
 import io.zfzfg.mygui.client.screen.PlayerGuiScreen;
+import io.zfzfg.mygui.client.screen.VersionsScreen;
 import io.zfzfg.mygui.client.ui.Toasts;
 import io.zfzfg.mygui.client.ui.Tr;
 import io.zfzfg.mygui.common.GuiCodec;
@@ -38,6 +40,9 @@ public final class ClientSession {
     private static boolean welcomed;
     private static boolean compatible;
     private static boolean creator;
+    private static boolean manage;
+    private static boolean console;
+    private static boolean versions;
     private static String serverType = "";
 
     private ClientSession() {}
@@ -51,12 +56,33 @@ public final class ClientSession {
         return isConnected() && creator;
     }
 
+    public static boolean canManage() {
+        return isConnected() && manage;
+    }
+
+    /** May store a console command. Only affects what the inspector offers. */
+    public static boolean canConsole() {
+        return isConnected() && console;
+    }
+
+    public static boolean canVersions() {
+        return isConnected() && versions;
+    }
+
+    /** List replies carry the same flags, so a permission change arrives without reconnecting. */
+    public static void applyRights(Envelope env) {
+        if (env.body().has("creator")) creator = env.bool("creator");
+        if (env.body().has("manage")) manage = env.bool("manage");
+        if (env.body().has("console")) console = env.bool("console");
+        if (env.body().has("versions")) versions = env.bool("versions");
+    }
+
     public static String serverType() {
         return serverType;
     }
 
     public static void reset() {
-        helloSent = welcomed = compatible = creator = false;
+        helloSent = welcomed = compatible = creator = manage = console = versions = false;
         serverType = "";
     }
 
@@ -92,6 +118,11 @@ public final class ClientSession {
 
     /** Lädt große Daten in Chunks hoch und schließt mit editor.commit ab. Gibt die Commit-ID zurück. */
     public static String upload(String kind, byte[] data) {
+        return upload(kind, data, null);
+    }
+
+    /** {@code extra} is merged into {@code editor.commit} (release, base version, message). */
+    public static String upload(String kind, byte[] data, JsonObject extra) {
         String upload = "u" + IDS.incrementAndGet();
         List<JsonObject> parts = Chunks.split(upload, data);
         if (parts.size() > Limits.MAX_CHUNKS) return null;
@@ -100,6 +131,7 @@ public final class ClientSession {
         commit.addProperty("upload", upload);
         commit.addProperty("kind", kind);
         commit.addProperty("sha256", Chunks.sha256(data));
+        if (extra != null) extra.entrySet().forEach(e -> commit.add(e.getKey(), e.getValue()));
         return request(Protocol.EDITOR_COMMIT, commit);
     }
 
@@ -125,7 +157,10 @@ public final class ClientSession {
                     GuiDefinition gui = GuiCodec.fromTree(tree);
                     JsonObject player = env.obj("player");
                     if (screen instanceof PlayerGuiScreen old) old.markReplaced(); // Server hat schon umgeschaltet
-                    mc.gui.setScreen(new PlayerGuiScreen(gui, player == null ? new JsonObject() : player, env.bool("customize")));
+                    boolean versionPreview = env.bool("preview");
+                    Screen parent = versionPreview ? screen : null;
+                    mc.gui.setScreen(new PlayerGuiScreen(gui, player == null ? new JsonObject() : player, env.bool("customize"),
+                            parent, versionPreview, env.integer("version", 0)));
                 } catch (GuiCodec.CodecException e) {
                     notify(Tr.c(e.key, e.detail == null ? "" : e.detail), true);
                 }
@@ -149,7 +184,7 @@ public final class ClientSession {
     private static void onWelcome(Envelope env) {
         welcomed = true;
         compatible = env.bool("compatible");
-        creator = env.bool("creator");
+        applyRights(env);
         serverType = env.str("serverType") == null ? "" : env.str("serverType");
         if (!compatible) {
             int server = env.integer("protocol", -1);
@@ -165,7 +200,8 @@ public final class ClientSession {
     public static void notify(Component msg, boolean error) {
         Minecraft mc = Minecraft.getInstance();
         Screen s = mc.gui.screen();
-        if (s instanceof PlayerGuiScreen || s instanceof EditorScreen || s instanceof io.zfzfg.mygui.client.screen.ImageConverterScreen) {
+        if (s instanceof PlayerGuiScreen || s instanceof EditorScreen || s instanceof io.zfzfg.mygui.client.screen.ImageConverterScreen
+                || s instanceof GuiListScreen || s instanceof VersionsScreen) {
             Toasts.show(msg, error ? Toasts.Level.ERROR : Toasts.Level.INFO);
         } else if (mc.player != null) {
             mc.player.sendSystemMessage(Component.literal("[MyGUI] ").append(msg));

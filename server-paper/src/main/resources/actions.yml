@@ -1,19 +1,25 @@
-# MyGUI – Befehls-Whitelist
+# MyGUI command templates
 #
-# GUIs können NUR Befehle aus dieser Datei auslösen. Im Editor wählt der Creator
-# den Namen eines Eintrags; der Befehl selbst bleibt auf dem Server.
+# A button can run a command typed in the editor, or one of the entries below.
+# The editor shows the name, the description and whether it runs as player or console.
+# It never shows the command text of a template.
 #
-#   name:                    # a-z, 0-9, _ und -, höchstens 32 Zeichen
-#     command: "..."         # ohne Slash; einziger Platzhalter: %player%
-#     as: console            # console oder player
-#     permission: ...        # optional: zusätzlich nötige Permission
+#   name:                      # a-z, 0-9, _ and -, at most 32 characters
+#     command: "..."           # no leading slash; the only placeholder is %player%
+#     as: player               # player or console. Anything else is skipped on reload.
+#     permission: ...          # optional. Console entries without one log a warning.
+#     description: "..."       # optional, shown in the editor
 #
-# Nach Änderungen: /mygui reload
+# permission: mygui.public means every player (that node defaults to true) and clears the warning.
+# After edits: /mygui reload
 
 spawn:
   command: "spawn"
   as: player
+  description: "Teleport to spawn"
 
 hello:
   command: "tellraw %player% {\"text\":\"Hallo von MyGUI!\",\"color\":\"green\"}"
   as: console
+  permission: mygui.public
+  description: "Greet the player"

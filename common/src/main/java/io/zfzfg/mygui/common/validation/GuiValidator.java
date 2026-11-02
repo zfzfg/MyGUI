@@ -1,9 +1,11 @@
 package io.zfzfg.mygui.common.validation;
 
 import io.zfzfg.mygui.common.Colors;
+import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.model.Action;
+import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.model.Style;
@@ -98,19 +100,42 @@ public final class GuiValidator {
             out.add(new ValidationIssue(id, "mygui.validation.action_type"));
             return;
         }
-        if (!a.type.needsRef()) return;
-        if (!Ids.isValid(a.ref)) {
-            out.add(new ValidationIssue(id, "mygui.validation.action_ref"));
+        if (a.confirm != null && a.confirm.length() > Limits.MAX_TEXT_LENGTH)
+            out.add(new ValidationIssue(id, "mygui.validation.text_length", Limits.MAX_TEXT_LENGTH));
+        if (a.feedback != null && a.feedback.length() > Limits.MAX_TEXT_LENGTH)
+            out.add(new ValidationIssue(id, "mygui.validation.text_length", Limits.MAX_TEXT_LENGTH));
+        if (a.cooldown != null && (a.cooldown < 0 || a.cooldown > Limits.MAX_COOLDOWN_SECONDS))
+            out.add(new ValidationIssue(id, "mygui.validation.cooldown", Limits.MAX_COOLDOWN_SECONDS));
+        if (!CommandText.whenDeniedOk(a.whenDenied)) out.add(new ValidationIssue(id, "mygui.validation.when_denied"));
+        switch (a.type) {
+            case CLOSE -> {}
+            case OPEN_GUI -> {
+                if (!Ids.isValid(a.ref)) out.add(new ValidationIssue(id, "mygui.validation.action_ref"));
+                else if (guiExists != null && !guiExists.test(a.ref)) out.add(new ValidationIssue(id, "mygui.validation.gui_missing", a.ref));
+            }
+            case RUN_PLAYER, RUN_CONSOLE -> run(out, id, a, actionExists);
+        }
+    }
+
+    private static void run(List<ValidationIssue> out, String id, Action a, Predicate<String> actionExists) {
+        boolean hasRef = a.ref != null && !a.ref.isBlank();
+        boolean hasCommand = a.command != null && !a.command.isBlank();
+        if (hasRef == hasCommand) {
+            out.add(new ValidationIssue(id, hasRef ? "mygui.validation.command_one" : "mygui.validation.action_ref"));
             return;
         }
-        switch (a.type) {
-            case OPEN_GUI -> {
-                if (guiExists != null && !guiExists.test(a.ref)) out.add(new ValidationIssue(id, "mygui.validation.gui_missing", a.ref));
-            }
-            case RUN_PLAYER, RUN_CONSOLE -> {
-                if (actionExists != null && !actionExists.test(a.ref)) out.add(new ValidationIssue(id, "mygui.validation.action_missing", a.ref));
-            }
-            default -> {}
+        if (hasRef) {
+            if (!Ids.isValid(a.ref)) out.add(new ValidationIssue(id, "mygui.validation.action_ref"));
+            else if (actionExists != null && !actionExists.test(a.ref)) out.add(new ValidationIssue(id, "mygui.validation.action_missing", a.ref));
+        } else {
+            String key = CommandText.validate(CommandText.normalize(a.command));
+            if (key != null) out.add(new ValidationIssue(id, key, Limits.MAX_COMMAND_LENGTH));
+            if (a.type == ActionType.RUN_CONSOLE && (a.permission == null || a.permission.isBlank()))
+                out.add(new ValidationIssue(id, "mygui.validation.permission_required"));
+        }
+        if (a.permission != null && !a.permission.isBlank()) {
+            String node = CommandText.permission(a.permission);
+            if (!CommandText.isPermission(node)) out.add(new ValidationIssue(id, "mygui.validation.permission"));
         }
     }
 

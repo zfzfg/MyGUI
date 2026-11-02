@@ -2,7 +2,7 @@ package io.zfzfg.mygui.common.protocol;
 
 /** Kanal, Version und Nachrichtentypen. Siehe docs/ARCHITEKTUR.md, Abschnitt Protokoll. */
 public final class Protocol {
-    public static final int VERSION = 1;
+    public static final int VERSION = 2;
     public static final String NAMESPACE = "mygui";
     public static final String CHANNEL = NAMESPACE + ":main";
 
@@ -19,6 +19,8 @@ public final class Protocol {
     public static final String GUI_CLOSED = "gui.closed";
     public static final String GUI_CUSTOM = "gui.custom";
     public static final String GUI_CUSTOM_RESULT = "gui.custom.result";
+    /** Opens an old version as a preview. Clicks are ignored because the session's open GUI is not set. */
+    public static final String GUI_VIEW = "gui.view";
 
     // Texturen
     public static final String TEXTURE_REQUEST = "texture.request";
@@ -35,10 +37,22 @@ public final class Protocol {
     public static final String EDITOR_COMMIT = "editor.commit";
     public static final String EDITOR_SAVED = "editor.saved";
     public static final String EDITOR_REJECTED = "editor.rejected";
+    public static final String EDITOR_ACCESS = "editor.access";
+    public static final String EDITOR_VERSIONS = "editor.versions";
+    public static final String EDITOR_VERSIONS_RESULT = "editor.versions.result";
+    public static final String EDITOR_RELEASE = "editor.release";
+    public static final String EDITOR_VERSION_DELETE = "editor.version.delete";
+    public static final String EDITOR_SUGGEST = "editor.suggest";
+    public static final String EDITOR_SUGGEST_RESULT = "editor.suggest.result";
+    public static final String EDITOR_TEST = "editor.test";
 
-    /** Upload-Arten für {@link #EDITOR_COMMIT} */
+    /** Upload kinds for {@link #EDITOR_COMMIT}, plus {@link #EDITOR_SAVED} kinds that are not uploads. */
     public static final String KIND_GUI = "gui";
     public static final String KIND_TEXTURE = "texture";
+    public static final String KIND_ACCESS = "access";
+    public static final String KIND_RELEASE = "release";
+    public static final String KIND_VERSION_DELETE = "version_delete";
+    public static final String KIND_TEST = "test";
 
     public static final String SERVER_PAPER = "paper";
     public static final String SERVER_FABRIC = "fabric";

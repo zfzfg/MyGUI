@@ -57,7 +57,8 @@ public final class GuiPainter {
 
     public static void paintElement(GuiGraphicsExtractor g, Font font, Element e, JsonObject ov, State state) {
         Rect r = e.rect;
-        boolean hovered = state != null && e.id != null && e.id.equals(state.hovered);
+        boolean disabled = Boolean.TRUE.equals(e.disabled);
+        boolean hovered = !disabled && state != null && e.id != null && e.id.equals(state.hovered);
         boolean pressed = hovered && e.id.equals(state.pressed);
         int color = hovered ? StyleResolver.hoverColor(e, ov) : StyleResolver.color(e, ov);
         int border = StyleResolver.border(e, ov);
@@ -120,6 +121,7 @@ public final class GuiPainter {
                 }
             }
         }
+        if (Boolean.TRUE.equals(e.disabled)) g.fill(r.x, r.y, r.right(), r.bottom(), 0x880B1017);
     }
 
     private static Identifier icon(Element e) {

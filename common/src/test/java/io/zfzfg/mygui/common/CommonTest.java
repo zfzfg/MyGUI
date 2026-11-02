@@ -154,6 +154,60 @@ class CommonTest {
     }
 
     @Test
+    void schema1KeepsTemplateRef() throws Exception {
+        String json = "{\"schema\":1,\"id\":\"shop\",\"title\":\"Shop\",\"size\":{\"w\":40,\"h\":40},"
+                + "\"elements\":[{\"id\":\"b\",\"type\":\"button\",\"rect\":{\"x\":1,\"y\":1,\"w\":10,\"h\":10},"
+                + "\"action\":{\"type\":\"run_console\",\"ref\":\"shop_buy\"}}]}";
+        GuiDefinition gui = GuiCodec.fromJson(json);
+        assertEquals(GuiDefinition.SCHEMA, gui.schema);
+        assertEquals("shop_buy", gui.elements.get(0).action.ref);
+        assertNull(gui.elements.get(0).action.command);
+    }
+
+    @Test
+    void commandTextAllowsPercentAndRejectsPlaceholders() {
+        assertNull(CommandText.validate(CommandText.normalize("/warp spawn")));
+        assertEquals("warp", CommandText.firstToken("/warp spawn"));
+        assertNull(CommandText.validate("say 100% done"));
+        assertEquals("mygui.validation.command_placeholder", CommandText.validate("warp %name%"));
+        assertEquals("mygui.validation.command", CommandText.validate("warp\nok"));
+        assertTrue(CommandText.isPermission("shop.vip"));
+        assertFalse(CommandText.isPermission("shop.*"));
+        assertFalse(CommandText.isPermission("Shop"));
+    }
+
+    @Test
+    void validatorAcceptsFreeTextAndRequiresConsolePermission() {
+        GuiDefinition gui = sample();
+        Element run = gui.elements.get(0);
+        run.action = new Action(ActionType.RUN_PLAYER, null);
+        run.action.command = "warp spawn";
+        assertEquals(List.of(), GuiValidator.validate(gui, null, null));
+        run.action.type = ActionType.RUN_CONSOLE;
+        assertEquals("mygui.validation.permission_required", GuiValidator.validate(gui, null, null).get(0).key());
+        run.action.permission = "mygui.public";
+        assertEquals(List.of(), GuiValidator.validate(gui, null, null));
+        run.action.command = "warp %coins%";
+        assertEquals("mygui.validation.command_placeholder", GuiValidator.validate(gui, null, null).get(0).key());
+    }
+
+    @Test
+    void guiDiffCountsElementsAndCommands() {
+        GuiDefinition before = sample();
+        GuiDefinition after = GuiCodec.copy(before);
+        after.elements.get(0).rect.x = 12;
+        assertEquals(new GuiDiff.Changes(0, 0, 1, 0), GuiDiff.between(before, after));
+        after.elements.get(0).action.command = "warp spawn";
+        after.elements.get(0).action.ref = null;
+        assertEquals(1, GuiDiff.between(before, after).commands());
+        Element extra = new Element("extra", ElementType.LABEL, new Rect(0, 0, 8, 8));
+        after.elements.add(extra);
+        GuiDiff.Changes added = GuiDiff.between(before, after);
+        assertEquals(1, added.added());
+        assertEquals(1, GuiDiff.between(after, before).removed());
+    }
+
+    @Test
     void chunkAssemblerEnforcesLimits() throws Exception {
         AtomicLong now = new AtomicLong();
         ChunkAssembler asm = new ChunkAssembler(1, 20_000, now::get);

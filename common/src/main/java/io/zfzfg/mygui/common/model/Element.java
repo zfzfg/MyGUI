@@ -17,8 +17,10 @@ public class Element {
     public Double min, max, value;
     /** toggle: Startzustand */
     public Boolean checked;
-    /** text_input: Hinweistext im leeren Feld */
+    /** text_input: hint shown in an empty field */
     public String placeholder;
+    /** Set by the server on the player view when {@link Action#whenDenied} is {@code disabled}. Not authored. */
+    public Boolean disabled;
 
     public Element() {}
 

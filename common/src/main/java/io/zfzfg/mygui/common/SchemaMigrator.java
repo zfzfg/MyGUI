@@ -8,9 +8,10 @@ final class SchemaMigrator {
     private SchemaMigrator() {}
 
     static JsonObject migrate(JsonObject obj, int from) {
-        // Schema 0 = Entwürfe ohne Feld "schema"; Struktur ist identisch zu 1
+        // Schema 0 = drafts without a schema field; the structure matches schema 1.
         if (from < 1) obj.addProperty("schema", 1);
-        // Neue Schemata: hier "if (from < 2) { ... }" ergänzen
+        // Schema 2 adds optional action fields. Old buttons keep their template ref.
+        if (from < 2) obj.addProperty("schema", 2);
         return obj;
     }
 }

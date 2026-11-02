@@ -6,7 +6,7 @@ import java.util.Optional;
 
 /** Eine vollständige GUI. Reihenfolge in {@link #elements}: erstes Element liegt ganz hinten. */
 public class GuiDefinition {
-    public static final int SCHEMA = 1;
+    public static final int SCHEMA = 2;
 
     public int schema = SCHEMA;
     public String id;

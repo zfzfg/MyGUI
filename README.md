@@ -19,16 +19,24 @@ Der Build führt alle Tests aus und prüft mit `checkLang`, ob beide Sprachen di
 
 ## Benutzen
 
-1. Server starten. Beim ersten Start wird `plugins/MyGUI/actions.yml` angelegt. Darin stehen die einzigen Befehle, die GUIs auslösen dürfen.
-2. Als Spieler mit `mygui.creator` (Standard: OP) `/mygui edit` eingeben. Danach eine Vorlage wählen, die GUI gestalten und speichern.
-3. `/mygui open <gui>` öffnet die GUI für dich, `/mygui open <gui> <spieler>` für einen anderen Spieler.
+1. Server starten. Beim ersten Start wird `plugins/MyGUI/actions.yml` angelegt. Die Einträge sind optionale Vorlagen. Befehle können auch direkt am Button stehen.
+2. Als Spieler mit `mygui.creator` (Standard: OP) `/mygui edit` eingeben. Danach eine Vorlage wählen, die GUI gestalten und speichern. Spieler sehen die GUI erst nach **Speichern und freigeben**.
+3. `/mygui open <gui>` öffnet die freigegebene GUI für dich, `/mygui open <gui> <spieler>` für einen anderen Spieler.
 
 | Befehl | Recht |
 |---|---|
-| `/mygui open <gui>` | `mygui.use.<gui>` (Standard: alle) |
+| `/mygui open <gui>` | Öffnen-Regel der GUI (Standard: `mygui.use.<gui>` oder `mygui.use.*`) |
 | `/mygui open <gui> <spieler>`, `close <spieler>`, `reset`, `reload` | `mygui.admin` |
-| `/mygui edit [gui]`, `list` | `mygui.creator` |
+| `/mygui edit [gui]` | `mygui.creator` oder `mygui.manage` (ohne Creator nur die Liste) |
+| `/mygui list`, `/mygui info <gui> [spieler]` | `mygui.creator` oder `mygui.manage` |
+| `/mygui access <gui> <all\|admin\|permission <recht>>` | `mygui.manage` |
+| `/mygui versions <gui>`, `/mygui view <gui> [version]` | `mygui.versions` |
+| `/mygui release <gui> <version>` | `mygui.creator` (Konsole immer) |
+| `/mygui versions <gui> delete <version\|old>` | `mygui.creator` oder `mygui.manage` |
+| Konsolen-Befehl an einem Button speichern | zusätzlich `mygui.command.console` |
 | Farben selbst anpassen (Rechtsklick in der GUI) | `mygui.customize` |
+
+`mygui.*` bündelt Creator, Konsole, Verwalten und Admin. Normale Spieler brauchen keinen Eintrag: `mygui.use.*`, `mygui.customize` und `mygui.public` gelten standardmäßig.
 
 ### Editor-Kürzel
 

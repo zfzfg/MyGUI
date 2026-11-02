@@ -63,15 +63,19 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
     List<String> reload() throws IOException {
         YamlConfiguration yml = YamlConfiguration.loadConfiguration(new File(getDataFolder(), "actions.yml"));
         Map<String, ActionWhitelist.Entry> entries = new LinkedHashMap<>();
+        List<String> problems = new java.util.ArrayList<>();
         for (String key : yml.getKeys(false)) {
             ConfigurationSection s = yml.getConfigurationSection(key);
             if (s == null) {
-                entries.put(key, null);
+                problems.add("actions: " + key);
                 continue;
             }
-            entries.put(key, new ActionWhitelist.Entry(s.getString("command"), !"player".equalsIgnoreCase(s.getString("as", "console")), s.getString("permission")));
+            var built = ActionWhitelist.build(s.getString("command"), s.getString("as"), s.getString("permission"), s.getString("description"));
+            if (built.isEmpty()) problems.add("actions: " + key);
+            else entries.put(key, built.get());
         }
-        return core.reload(entries);
+        problems.addAll(core.reload(entries));
+        return problems;
     }
 
     @EventHandler

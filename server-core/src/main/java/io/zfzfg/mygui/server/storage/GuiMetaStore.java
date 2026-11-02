@@ -1,0 +1,88 @@
+package io.zfzfg.mygui.server.storage;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import io.zfzfg.mygui.common.GuiCodec;
+import io.zfzfg.mygui.common.Ids;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.logging.Logger;
+import java.util.stream.Stream;
+
+/** {@code guis/<id>.meta.json}. Holds only who may open the GUI, never the design or the history. */
+public final class GuiMetaStore {
+    private final Path dir;
+    private final Logger log;
+    private final Map<String, GuiAccess> cache = new HashMap<>();
+
+    public GuiMetaStore(Path dir, Logger log) {
+        this.dir = dir;
+        this.log = log;
+    }
+
+    /** Reads every meta file. A broken file becomes {@link GuiAccess#ADMIN} and is reported, not overwritten. */
+    public synchronized List<String> loadAll() throws IOException {
+        cache.clear();
+        Files.createDirectories(dir);
+        List<String> problems = new ArrayList<>();
+        try (Stream<Path> files = Files.list(dir)) {
+            for (Path file : files.filter(p -> p.getFileName().toString().endsWith(".meta.json")).toList()) {
+                String name = file.getFileName().toString();
+                String id = name.substring(0, name.length() - ".meta.json".length());
+                if (!Ids.isValid(id)) {
+                    problems.add(name);
+                    continue;
+                }
+                try {
+                    cache.put(id, parse(Files.readString(file, StandardCharsets.UTF_8)));
+                } catch (RuntimeException | IOException e) {
+                    cache.put(id, GuiAccess.ADMIN);
+                    problems.add(name);
+                    log.warning("Access file " + name + " is broken; the GUI stays closed until it is fixed: " + e.getMessage());
+                }
+            }
+        }
+        return problems;
+    }
+
+    /** No file means {@link GuiAccess#ALL}, so GUIs saved before access rules keep working. */
+    public synchronized GuiAccess access(String id) {
+        if (id == null || !Ids.isValid(id)) return GuiAccess.ADMIN;
+        return cache.getOrDefault(id, GuiAccess.ALL);
+    }
+
+    public synchronized void save(String id, GuiAccess access) throws IOException {
+        if (!Ids.isValid(id) || access == null) throw new IllegalArgumentException("invalid access");
+        JsonObject open = new JsonObject();
+        open.addProperty("mode", access.mode().wire());
+        if (access.permission() != null) open.addProperty("permission", access.permission());
+        JsonObject root = new JsonObject();
+        root.addProperty("schema", 1);
+        root.add("open", open);
+        AtomicFiles.write(dir.resolve(id + ".meta.json"), GuiCodec.GSON.toJson(root));
+        cache.put(id, access);
+    }
+
+    public synchronized void delete(String id) throws IOException {
+        if (!Ids.isValid(id)) return;
+        cache.remove(id);
+        Files.deleteIfExists(dir.resolve(id + ".meta.json"));
+    }
+
+    private static GuiAccess parse(String json) {
+        JsonObject root = JsonParser.parseString(json).getAsJsonObject();
+        JsonObject open = root.getAsJsonObject("open");
+        if (open == null || !open.has("mode")) throw new IllegalStateException("open");
+        String permission = open.has("permission") && !open.get("permission").isJsonNull() ? open.get("permission").getAsString() : null;
+        GuiAccess access = GuiAccess.parse(open.get("mode").getAsString(), permission);
+        if (access == null) throw new IllegalStateException("mode");
+        return access;
+    }
+}

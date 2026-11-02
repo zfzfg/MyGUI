@@ -2,6 +2,7 @@ package io.zfzfg.mygui.paper;
 
 import io.zfzfg.mygui.server.MyGuiServer;
 import io.zfzfg.mygui.server.Permissions;
+import io.zfzfg.mygui.server.storage.VersionStore;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
@@ -13,11 +14,12 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
+import java.util.UUID;
 
-/** /mygui open|edit|list|close|reset|reload */
+/** /mygui open|edit|list|close|reset|reload|info|access|versions|view|release */
 final class MyGuiCommand implements CommandExecutor, TabCompleter {
-    private static final List<String> SUBS = List.of("open", "edit", "list", "close", "reset", "reload");
+    private static final List<String> SUBS = List.of(
+            "open", "edit", "list", "close", "reset", "reload", "info", "access", "versions", "view", "release");
     private final MyGuiPlugin plugin;
 
     MyGuiCommand(MyGuiPlugin plugin) {
@@ -30,111 +32,366 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
         MyGuiServer core = plugin.core();
         String sub = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
         switch (sub) {
-            case "open" -> {
-                if (args.length < 2) return usage(sender);
-                String gui = args[1].toLowerCase(Locale.ROOT);
-                Player target;
-                boolean forOther = args.length >= 3;
-                if (forOther) {
-                    if (!sender.hasPermission(Permissions.ADMIN)) return deny(sender);
-                    target = Bukkit.getPlayerExact(args[2]);
-                    if (target == null) {
-                        msg.send(sender, "player_not_found", args[2]);
-                        return true;
-                    }
-                } else if (sender instanceof Player p) {
-                    target = p;
-                } else {
-                    msg.send(sender, "players_only");
-                    return true;
-                }
-                switch (core.openGui(target.getUniqueId(), gui, !forOther)) {
-                    case OK -> { if (forOther) msg.send(sender, "opened_for", gui, target.getName()); }
-                    case NOT_FOUND -> msg.send(sender, "gui_not_found", gui);
-                    case NO_PERMISSION -> deny(sender);
-                    case NO_MOD -> { if (forOther) msg.send(sender, "target_no_mod", target.getName()); }
-                }
-            }
-            case "edit" -> {
-                if (!(sender instanceof Player p)) {
-                    msg.send(sender, "players_only");
-                    return true;
-                }
-                if (!core.isCreator(p.getUniqueId())) return deny(sender);
-                String gui = args.length >= 2 ? args[1].toLowerCase(Locale.ROOT) : null;
-                if (core.openEditor(p.getUniqueId(), gui)) msg.send(sender, "editor_opening");
-            }
-            case "list" -> {
-                if (!sender.hasPermission(Permissions.ADMIN) && !sender.hasPermission(Permissions.CREATOR)) return deny(sender);
-                Map<String, String> titles = core.guis().titles();
-                if (titles.isEmpty()) {
-                    msg.send(sender, "list_empty");
-                    return true;
-                }
-                msg.send(sender, "list_header", titles.size());
-                titles.forEach((id, title) -> msg.send(sender, "list_entry", id, title));
-            }
-            case "close" -> {
-                if (args.length >= 2) {
-                    if (!sender.hasPermission(Permissions.ADMIN)) return deny(sender);
-                    Player target = Bukkit.getPlayerExact(args[1]);
-                    if (target == null) {
-                        msg.send(sender, "player_not_found", args[1]);
-                        return true;
-                    }
-                    core.closeGui(target.getUniqueId());
-                } else if (sender instanceof Player p) {
-                    core.closeGui(p.getUniqueId());
-                }
-            }
-            case "reset" -> {
-                if (!sender.hasPermission(Permissions.ADMIN)) return deny(sender);
-                if (args.length < 2) return usage(sender);
-                var target = Bukkit.getOfflinePlayerIfCached(args[1]);
-                if (target == null) {
-                    msg.send(sender, "player_not_found", args[1]);
-                    return true;
-                }
-                try {
-                    core.playerData().reset(target.getUniqueId(), args.length >= 3 ? args[2].toLowerCase(Locale.ROOT) : null);
-                    msg.send(sender, "reset_done", args[1]);
-                } catch (IOException e) {
-                    msg.send(sender, "storage_error", e.getMessage());
-                }
-            }
-            case "reload" -> {
-                if (!sender.hasPermission(Permissions.ADMIN)) return deny(sender);
-                try {
-                    List<String> problems = plugin.reload();
-                    msg.send(sender, "reloaded", core.guis().size(), core.actions().names().size());
-                    if (!problems.isEmpty()) msg.send(sender, "reload_problems", String.join(", ", problems));
-                } catch (IOException e) {
-                    msg.send(sender, "storage_error", e.getMessage());
-                }
-            }
-            default -> {
-                return usage(sender);
-            }
+            case "open" -> open(sender, args);
+            case "edit" -> edit(sender, args);
+            case "list" -> list(sender);
+            case "close" -> close(sender, args);
+            case "reset" -> reset(sender, args);
+            case "reload" -> reload(sender);
+            case "info" -> info(sender, args);
+            case "access" -> access(sender, args);
+            case "versions" -> versions(sender, args);
+            case "view" -> view(sender, args);
+            case "release" -> release(sender, args);
+            default -> msg.send(sender, "usage");
         }
         return true;
     }
 
-    private boolean usage(CommandSender sender) {
-        plugin.messages().send(sender, "usage");
-        return true;
+    private void open(CommandSender sender, String[] args) {
+        Messages msg = plugin.messages();
+        MyGuiServer core = plugin.core();
+        if (args.length < 2) {
+            msg.send(sender, "usage");
+            return;
+        }
+        String gui = args[1].toLowerCase(Locale.ROOT);
+        boolean forOther = args.length >= 3;
+        Player target;
+        if (forOther) {
+            if (!sender.hasPermission(Permissions.ADMIN)) {
+                deny(sender);
+                return;
+            }
+            target = Bukkit.getPlayerExact(args[2]);
+            if (target == null) {
+                msg.send(sender, "player_not_found", args[2]);
+                return;
+            }
+        } else if (sender instanceof Player player) {
+            target = player;
+        } else {
+            msg.send(sender, "players_only");
+            return;
+        }
+        switch (core.openGui(target.getUniqueId(), gui, !forOther)) {
+            case OK -> { if (forOther) msg.send(sender, "opened_for", gui, target.getName()); }
+            case NOT_FOUND -> msg.send(sender, "gui_not_found", gui);
+            case NOT_RELEASED -> msg.send(sender, "gui_not_released", gui);
+            case NO_PERMISSION -> deny(sender);
+            case NO_MOD -> { if (forOther) msg.send(sender, "target_no_mod", target.getName()); }
+        }
     }
 
-    private boolean deny(CommandSender sender) {
+    private void edit(CommandSender sender, String[] args) {
+        Messages msg = plugin.messages();
+        if (!(sender instanceof Player player)) {
+            msg.send(sender, "players_only");
+            return;
+        }
+        MyGuiServer core = plugin.core();
+        if (!core.isCreator(player.getUniqueId()) && !sender.hasPermission(Permissions.MANAGE)) {
+            deny(sender);
+            return;
+        }
+        String gui = args.length >= 2 ? args[1].toLowerCase(Locale.ROOT) : null;
+        if (core.openEditor(player.getUniqueId(), gui)) msg.send(sender, "editor_opening");
+    }
+
+    private void list(CommandSender sender) {
+        if (!canSeeList(sender)) {
+            deny(sender);
+            return;
+        }
+        Messages msg = plugin.messages();
+        var titles = plugin.core().guiIds();
+        if (titles.isEmpty()) {
+            msg.send(sender, "list_empty");
+            return;
+        }
+        msg.send(sender, "list_header", titles.size());
+        for (String id : titles) {
+            MyGuiServer.GuiInfo info = plugin.core().describe(id, null);
+            msg.send(sender, "list_entry", id, info == null ? "" : info.title());
+        }
+    }
+
+    private void close(CommandSender sender, String[] args) {
+        MyGuiServer core = plugin.core();
+        if (args.length >= 2) {
+            if (!sender.hasPermission(Permissions.ADMIN)) {
+                deny(sender);
+                return;
+            }
+            Player target = Bukkit.getPlayerExact(args[1]);
+            if (target == null) {
+                plugin.messages().send(sender, "player_not_found", args[1]);
+                return;
+            }
+            core.closeGui(target.getUniqueId());
+        } else if (sender instanceof Player player) {
+            core.closeGui(player.getUniqueId());
+        }
+    }
+
+    private void reset(CommandSender sender, String[] args) {
+        if (!sender.hasPermission(Permissions.ADMIN)) {
+            deny(sender);
+            return;
+        }
+        if (args.length < 2) {
+            plugin.messages().send(sender, "usage");
+            return;
+        }
+        var target = Bukkit.getOfflinePlayerIfCached(args[1]);
+        if (target == null) {
+            plugin.messages().send(sender, "player_not_found", args[1]);
+            return;
+        }
+        try {
+            plugin.core().playerData().reset(target.getUniqueId(), args.length >= 3 ? args[2].toLowerCase(Locale.ROOT) : null);
+            plugin.messages().send(sender, "reset_done", args[1]);
+        } catch (IOException e) {
+            plugin.messages().send(sender, "storage_error", e.getMessage());
+        }
+    }
+
+    private void reload(CommandSender sender) {
+        if (!sender.hasPermission(Permissions.ADMIN)) {
+            deny(sender);
+            return;
+        }
+        try {
+            List<String> problems = plugin.reload();
+            plugin.messages().send(sender, "reloaded", plugin.core().guiIds().size(), plugin.core().actions().names().size());
+            if (!problems.isEmpty()) plugin.messages().send(sender, "reload_problems", String.join(", ", problems));
+        } catch (IOException e) {
+            plugin.messages().send(sender, "storage_error", e.getMessage());
+        }
+    }
+
+    private void info(CommandSender sender, String[] args) {
+        if (!canSeeList(sender)) {
+            deny(sender);
+            return;
+        }
+        Messages msg = plugin.messages();
+        if (args.length < 2) {
+            msg.send(sender, "usage");
+            return;
+        }
+        String gui = args[1].toLowerCase(Locale.ROOT);
+        UUID subject = null;
+        String subjectName = null;
+        if (args.length >= 3) {
+            Player player = Bukkit.getPlayerExact(args[2]);
+            if (player == null) {
+                msg.send(sender, "player_not_found", args[2]);
+                return;
+            }
+            subject = player.getUniqueId();
+            subjectName = player.getName();
+        }
+        MyGuiServer.GuiInfo info = plugin.core().describe(gui, subject);
+        if (info == null) {
+            msg.send(sender, "gui_not_found", gui);
+            return;
+        }
+        msg.send(sender, "info_header", info.id(), info.title());
+        switch (info.mode()) {
+            case "admin" -> msg.send(sender, "info_access_admin");
+            case "permission" -> msg.send(sender, "info_access_permission", info.permission());
+            default -> msg.send(sender, "info_access_all");
+        }
+        msg.send(sender, "info_versions", info.released() == null ? "-" : info.released(), info.latest(), info.versionCount());
+        if (subjectName != null) msg.send(sender, info.subjectOpen() ? "info_player_yes" : "info_player_no", subjectName);
+        if (info.buttons().isEmpty()) msg.send(sender, "info_no_buttons");
+        for (MyGuiServer.ButtonInfo button : info.buttons()) {
+            String node = button.permission() == null || button.permission().isBlank() ? "-" : button.permission();
+            if (subject == null) msg.send(sender, "info_button", button.element(), button.text(), button.mode(), node);
+            else msg.send(sender, button.blocked() ? "info_button_blocked" : "info_button_ok", button.element(), button.text(), button.mode(), node);
+        }
+    }
+
+    private void access(CommandSender sender, String[] args) {
+        if (!sender.hasPermission(Permissions.MANAGE)) {
+            deny(sender);
+            return;
+        }
+        Messages msg = plugin.messages();
+        if (args.length < 3) {
+            msg.send(sender, "access_usage");
+            return;
+        }
+        String gui = args[1].toLowerCase(Locale.ROOT);
+        String mode = args[2].toLowerCase(Locale.ROOT);
+        String node = args.length >= 4 ? args[3] : null;
+        try {
+            var result = plugin.core().setAccess(actor(sender), gui, mode, node);
+            if (result != null) msg.send(sender, messageKey(result.key()), result.args());
+            else msg.send(sender, "access_saved", gui, "permission".equals(mode) ? mode + " " + node : mode);
+        } catch (IOException e) {
+            msg.send(sender, "storage_error", e.getMessage());
+        }
+    }
+
+    private void versions(CommandSender sender, String[] args) {
+        Messages msg = plugin.messages();
+        if (args.length < 2) {
+            msg.send(sender, "usage");
+            return;
+        }
+        String gui = args[1].toLowerCase(Locale.ROOT);
+        boolean deleting = args.length >= 3 && "delete".equalsIgnoreCase(args[2]);
+        if (deleting) {
+            if (!canDelete(sender)) {
+                deny(sender);
+                return;
+            }
+            if (args.length < 4) {
+                msg.send(sender, "usage");
+                return;
+            }
+            boolean old = "old".equalsIgnoreCase(args[3]);
+            List<Integer> which = new ArrayList<>();
+            if (!old) {
+                try {
+                    which.add(Integer.parseInt(args[3]));
+                } catch (NumberFormatException e) {
+                    msg.send(sender, "usage");
+                    return;
+                }
+            }
+            try {
+                var result = plugin.core().deleteVersions(actor(sender), gui, which, old);
+                if (result != null) msg.send(sender, messageKey(result.key()), result.args());
+                else if (old) msg.send(sender, "versions_deleted", gui);
+                else msg.send(sender, "version_deleted", which.get(0), gui);
+            } catch (IOException e) {
+                msg.send(sender, "storage_error", e.getMessage());
+            }
+            return;
+        }
+        if (!sender.hasPermission(Permissions.VERSIONS)) {
+            deny(sender);
+            return;
+        }
+        if (!plugin.core().versions().has(gui)) {
+            msg.send(sender, "gui_not_found", gui);
+            return;
+        }
+        msg.send(sender, "versions_header", gui);
+        for (VersionStore.VersionMeta row : plugin.core().versions().history(gui)) {
+            boolean released = row.v == (plugin.core().versions().releasedNumber(gui) == null ? -1 : plugin.core().versions().releasedNumber(gui));
+            msg.send(sender, released ? "versions_entry_released" : "versions_entry", row.v,
+                    row.message == null || row.message.isBlank() ? "-" : row.message,
+                    row.byName == null ? "-" : row.byName,
+                    row.at == null ? "" : row.at);
+        }
+    }
+
+    private void view(CommandSender sender, String[] args) {
+        if (!(sender instanceof Player player)) {
+            plugin.messages().send(sender, "players_only");
+            return;
+        }
+        if (!sender.hasPermission(Permissions.VERSIONS)) {
+            deny(sender);
+            return;
+        }
+        if (args.length < 2) {
+            plugin.messages().send(sender, "usage");
+            return;
+        }
+        String gui = args[1].toLowerCase(Locale.ROOT);
+        int version = 0;
+        if (args.length >= 3) {
+            try {
+                version = Integer.parseInt(args[2]);
+            } catch (NumberFormatException e) {
+                plugin.messages().send(sender, "usage");
+                return;
+            }
+        }
+        var result = plugin.core().view(player.getUniqueId(), gui, version);
+        if (result != null) plugin.messages().send(sender, messageKey(result.key()), result.args());
+        else plugin.messages().send(sender, "view_opening", version == 0 ? plugin.core().versions().latestNumber(gui) : version, gui);
+    }
+
+    private void release(CommandSender sender, String[] args) {
+        boolean console = !(sender instanceof Player);
+        if (!console && !plugin.core().isCreator(((Player) sender).getUniqueId())) {
+            deny(sender);
+            return;
+        }
+        if (args.length < 3) {
+            plugin.messages().send(sender, "usage");
+            return;
+        }
+        String gui = args[1].toLowerCase(Locale.ROOT);
+        int version;
+        try {
+            version = Integer.parseInt(args[2]);
+        } catch (NumberFormatException e) {
+            plugin.messages().send(sender, "usage");
+            return;
+        }
+        try {
+            var result = plugin.core().release(actor(sender), console, gui, version);
+            if (result != null) plugin.messages().send(sender, messageKey(result.key()), result.args());
+            else plugin.messages().send(sender, "released_done", gui, version);
+        } catch (IOException e) {
+            plugin.messages().send(sender, "storage_error", e.getMessage());
+        }
+    }
+
+    private static UUID actor(CommandSender sender) {
+        return sender instanceof Player player ? player.getUniqueId() : null;
+    }
+
+    private static boolean canSeeList(CommandSender sender) {
+        return sender.hasPermission(Permissions.CREATOR) || sender.hasPermission(Permissions.MANAGE) || sender.hasPermission(Permissions.ADMIN);
+    }
+
+    private boolean canDelete(CommandSender sender) {
+        if (!(sender instanceof Player player)) return true;
+        return plugin.core().isCreator(player.getUniqueId()) || sender.hasPermission(Permissions.MANAGE);
+    }
+
+    /** Protocol keys become the short chat keys where the wording differs. */
+    private static String messageKey(String key) {
+        if (key == null) return "no_permission";
+        return switch (key) {
+            case "mygui.error.gui_not_found" -> "gui_not_found";
+            case "mygui.error.no_permission" -> "no_permission";
+            case "mygui.error.version_released" -> "version_released_protected";
+            case "mygui.error.validation_failed" -> "validation_failed";
+            case "mygui.validation.permission" -> "access_usage";
+            case "mygui.error.no_mod" -> "no_mod";
+            default -> "no_permission";
+        };
+    }
+
+    private void deny(CommandSender sender) {
         plugin.messages().send(sender, "no_permission");
-        return true;
     }
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> options = new ArrayList<>();
+        String sub = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
         if (args.length == 1) options.addAll(SUBS);
-        else if (args.length == 2 && List.of("open", "edit").contains(args[0].toLowerCase(Locale.ROOT))) options.addAll(plugin.core().guis().ids());
-        else if ((args.length == 3 && args[0].equalsIgnoreCase("open")) || (args.length == 2 && List.of("close", "reset").contains(args[0].toLowerCase(Locale.ROOT))))
+        else if (args.length == 2 && List.of("open", "edit", "info", "access", "versions", "view", "release").contains(sub))
+            options.addAll(plugin.core().guiIds());
+        else if (args.length == 3 && "access".equals(sub)) options.addAll(List.of("all", "admin", "permission"));
+        else if (args.length == 3 && "versions".equals(sub)) options.add("delete");
+        else if (args.length == 4 && "versions".equals(sub) && "delete".equalsIgnoreCase(args[2])) {
+            options.add("old");
+            for (VersionStore.VersionMeta row : plugin.core().versions().history(args[1].toLowerCase(Locale.ROOT))) options.add(Integer.toString(row.v));
+        } else if (args.length == 3 && List.of("view", "release").contains(sub)) {
+            for (VersionStore.VersionMeta row : plugin.core().versions().history(args[1].toLowerCase(Locale.ROOT))) options.add(Integer.toString(row.v));
+        } else if ((args.length == 3 && "open".equals(sub)) || (args.length == 3 && "info".equals(sub))
+                || (args.length == 2 && List.of("close", "reset").contains(sub)))
             Bukkit.getOnlinePlayers().forEach(p -> options.add(p.getName()));
         String prefix = args[args.length - 1].toLowerCase(Locale.ROOT);
         return options.stream().filter(o -> o.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();

@@ -1,15 +1,21 @@
 package io.zfzfg.mygui.client.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import io.zfzfg.mygui.client.core.Theme;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 
 import java.util.List;
 
 /** Auswahlliste bzw. Kontextmenü. Schließt nach der Auswahl. */
 public final class ListPopup implements Popup {
-    public record Option(Component label, Runnable action, boolean selected, boolean danger) {
+    public record Option(Component label, Runnable action, boolean selected, boolean danger, boolean enabled, Component tip) {
         public Option(Component label, Runnable action) {
-            this(label, action, false, false);
+            this(label, action, false, false, true, null);
+        }
+
+        public Option(Component label, Runnable action, boolean selected, boolean danger) {
+            this(label, action, selected, danger, true, null);
         }
     }
 
@@ -20,6 +26,7 @@ public final class ListPopup implements Popup {
     private final Runnable close;
     private final int x, y, w, h;
     private int scroll;
+    private int cursor;
 
     public ListPopup(int ax, int ay, int minW, int screenW, int screenH, List<Option> options, Component emptyText, Runnable close, Ui ui) {
         this.options = options;
@@ -39,7 +46,7 @@ public final class ListPopup implements Popup {
     @Override
     public void render(Ui ui) {
         var g = ui.g;
-        g.fill(x, y, x + w, y + h, 0xF8111B26);
+        g.fill(x, y, x + w, y + h, Theme.POPUP_BG);
         g.outline(x, y, w, h, Theme.LINE_STRONG);
         ui.region(x, y, w, h, e -> {});
         if (options.isEmpty()) {
@@ -53,19 +60,54 @@ public final class ListPopup implements Popup {
             Option o = options.get(idx);
             int ry = y + 2 + i * ROW;
             boolean hov = ui.hover(x + 1, ry, w - 2, ROW);
-            if (hov) g.fill(x + 1, ry, x + w - 1, ry + ROW, Theme.SURFACE_RAISED);
+            if (hov || idx == cursor) g.fill(x + 1, ry, x + w - 1, ry + ROW, Theme.SURFACE_RAISED);
             if (o.selected) g.fill(x + 1, ry, x + 3, ry + ROW, Theme.ACCENT);
-            ui.text(ui.clip(o.label.getString(), w - 12), x + 7, ry + 3, o.danger ? Theme.ERROR : Theme.TEXT);
-            ui.region(x + 1, ry, w - 2, ROW, e -> {
-                close.run();
-                o.action.run();
-            });
+            ui.text(ui.clip(o.label.getString(), w - 12), x + 7, ry + 3, !o.enabled ? Theme.TEXT_DISABLED : o.danger ? Theme.ERROR : Theme.TEXT);
+            if (hov && o.tip != null) ui.tooltip(o.tip);
+            if (o.enabled) ui.region(x + 1, ry, w - 2, ROW, e -> choose(idx));
         }
         if (options.size() > MAX_ROWS) {
             int barH = Math.max(8, h * MAX_ROWS / options.size());
             int barY = y + (h - barH) * scroll / Math.max(1, options.size() - MAX_ROWS);
             g.fill(x + w - 3, barY, x + w - 1, barY + barH, Theme.LINE_STRONG);
         }
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (event.isEscape()) {
+            close.run();
+            return true;
+        }
+        if (options.isEmpty()) return false;
+        if (event.isUp()) {
+            cursor = Math.max(0, cursor - 1);
+            reveal();
+            return true;
+        }
+        if (event.isDown()) {
+            cursor = Math.min(options.size() - 1, cursor + 1);
+            reveal();
+            return true;
+        }
+        if (event.isConfirmation() || event.key() == InputConstants.KEY_TAB) {
+            choose(cursor);
+            return true;
+        }
+        return false;
+    }
+
+    private void choose(int index) {
+        if (index < 0 || index >= options.size()) return;
+        Option option = options.get(index);
+        if (!option.enabled) return;
+        close.run();
+        option.action.run();
+    }
+
+    private void reveal() {
+        if (cursor < scroll) scroll = cursor;
+        if (cursor >= scroll + MAX_ROWS) scroll = cursor - MAX_ROWS + 1;
     }
 
     @Override

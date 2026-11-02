@@ -9,6 +9,15 @@ public final class Limits {
     public static final int MAX_GUI_WIDTH = 512;
     public static final int MAX_GUI_HEIGHT = 320;
     public static final int MAX_GUIS = 512;
+    public static final int MAX_ACTIONS = 256;
+    /** Long enough for a tellraw line. */
+    public static final int MAX_COMMAND_LENGTH = 1024;
+    public static final int MAX_PERMISSION_LENGTH = 128;
+    public static final int MAX_COOLDOWN_SECONDS = 3600;
+    /** Always on, not configurable. Drops extra clicks from a modified client. */
+    public static final int MIN_CLICK_GAP_MS = 250;
+    public static final int MAX_VERSIONS_PER_GUI = 50;
+    public static final int MAX_VERSION_MESSAGE = 100;
 
     public static final int MIN_TEXTURE_SIZE = 16;
     public static final int MAX_TEXTURE_SIZE = 256;

@@ -34,16 +34,25 @@ public final class GuiStore {
         guis.clear();
         List<String> broken = new ArrayList<>();
         try (Stream<Path> files = Files.list(dir)) {
-            for (Path f : files.filter(p -> p.getFileName().toString().endsWith(".json")).toList()) {
+            for (Path f : files.filter(p -> {
+                String name = p.getFileName().toString();
+                // <id>.meta.json is access, not a GUI. The old filter would report it as broken.
+                return name.endsWith(".json") && !name.endsWith(".meta.json");
+            }).toList()) {
                 String name = f.getFileName().toString();
                 String id = name.substring(0, name.length() - 5);
                 try {
                     GuiDefinition gui = GuiCodec.fromJson(Files.readString(f, StandardCharsets.UTF_8));
                     if (!Ids.isValid(id) || !id.equals(gui.id)) throw new GuiCodec.CodecException("mygui.validation.gui_id", name);
+                    var issues = io.zfzfg.mygui.common.validation.GuiValidator.validate(gui, null, null);
+                    if (!issues.isEmpty()) {
+                        broken.add("check: " + name);
+                        log.warning("GUI " + name + " loaded with " + issues.size() + " problem(s): " + issues);
+                    }
                     guis.put(id, gui);
                 } catch (GuiCodec.CodecException | IOException e) {
                     broken.add(name);
-                    log.warning("GUI-Datei " + name + " übersprungen: " + e.getMessage());
+                    log.warning("GUI file " + name + " skipped: " + e.getMessage());
                 }
             }
         }
@@ -51,12 +60,13 @@ public final class GuiStore {
     }
 
     public synchronized Optional<GuiDefinition> get(String id) {
+        if (id == null) return Optional.empty();
         GuiDefinition gui = guis.get(id);
         return gui == null ? Optional.empty() : Optional.of(GuiCodec.copy(gui));
     }
 
     public synchronized boolean has(String id) {
-        return guis.containsKey(id);
+        return id != null && guis.containsKey(id);
     }
 
     public synchronized Collection<String> ids() {
@@ -73,24 +83,19 @@ public final class GuiStore {
         return guis.size();
     }
 
-    /** Speichert atomar (temporäre Datei + Umbenennen). Die ID muss vorher validiert sein. */
+    /** Writes atomically. The id must already be valid. */
     public synchronized void save(GuiDefinition gui) throws IOException {
-        if (!Ids.isValid(gui.id)) throw new IllegalArgumentException("invalid id");
-        Files.createDirectories(dir);
-        Path target = dir.resolve(gui.id + ".json");
-        Path tmp = dir.resolve(gui.id + ".json.tmp");
-        Files.writeString(tmp, GuiCodec.toPrettyJson(gui), StandardCharsets.UTF_8);
-        try {
-            Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-            Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        }
+        if (gui == null || !Ids.isValid(gui.id)) throw new IllegalArgumentException("invalid id");
+        AtomicFiles.write(dir.resolve(gui.id + ".json"), GuiCodec.toPrettyJson(gui));
         guis.put(gui.id, GuiCodec.copy(gui));
     }
 
+    /** Removes the GUI file and a sibling meta file so a reused id does not inherit old rules. */
     public synchronized boolean delete(String id) throws IOException {
-        if (!Ids.isValid(id) || guis.remove(id) == null) return false;
-        Files.deleteIfExists(dir.resolve(id + ".json"));
-        return true;
+        if (!Ids.isValid(id)) return false;
+        boolean had = guis.remove(id) != null;
+        boolean file = Files.deleteIfExists(dir.resolve(id + ".json"));
+        Files.deleteIfExists(dir.resolve(id + ".meta.json"));
+        return had || file;
     }
 }

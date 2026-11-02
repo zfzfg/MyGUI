@@ -52,14 +52,20 @@ errors shown on the element, clear German and English texts.
   `Chunks.split` / `ChunkAssembler` and ends with `editor.commit` plus a SHA-256.
 - **Actions**: a button runs either an entry from `actions.yml` (`ref`) or a command text that a creator
   entered (`command`). The creator picks the execution mode per button: `player` (the clicker runs it)
-  or `console` (run with console rights). The client sends the command text only on save
+  or `console` (run with console rights). Storing a console command also needs `mygui.command.console`.
+  The client sends the command text only on save
   (`editor.commit`), and only players with `mygui.creator` may save command text. The server checks it
   then against the creator's rights, stores it in its own GUI
   copy, and at click time checks the clicker: `player` mode against the command's permission, `console`
   mode against the button's required permission. The server runs only stored commands, so the client
   never decides what runs on a click. `%player%` is the only placeholder.
-- **GUI access**: who may open a GUI is stored server-side in `guis/<id>.meta.json` and changed only
-  through `editor.access`, which needs `mygui.manage`. Saving a GUI's design never changes its access.
+  Players receive `PlayerView` only: `gui.open` keeps `type` and `confirm` on a command button and
+  strips the command, the template name and the permission node. `editor.load` still sends the full GUI.
+- **GUI access**: who may open a GUI is stored server-side in `guis/<id>.meta.json` and changed through
+  `editor.access` or `/mygui access`. Both need `mygui.manage`. Saving a GUI's design never changes its access.
+- **Versions**: saving creates a new version under `versions/<id>/` and does not change what players see.
+  Releasing writes `guis/<id>.json`. `/mygui open` and `open_gui` always open the released version.
+  Old versions are view-only (`mygui.versions`).
 - **Errors are translation keys** (`mygui.error.*`, `mygui.validation.*`) with arguments, so client and
   server can show them in the player's language. The validator is shared: the client marks problems on
   elements, the server rejects anything with problems.
@@ -136,8 +142,8 @@ build_all.bat            # Windows: same build, then copies the jars to JARS/Cli
 
 - Don't commit build output (`build/`, `dist/`, `JARS/`), `run/` folders, logs or server files.
 - The client writes `.minecraft/mygui-cache`, `mygui-drafts` and `mygui-images`. The server writes
-  `plugins/MyGUI/guis` (GUI JSON plus `<id>.meta.json` with access rules), `textures`, `players` and
-  `actions.yml`. Don't commit any of them.
+  `plugins/MyGUI/guis` (released GUI JSON plus `<id>.meta.json` with access rules), `versions/<id>/`
+  (history; saving is not releasing), `textures`, `players` and `actions.yml`. Don't commit any of them.
 
 ## Git
 

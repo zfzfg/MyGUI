@@ -3,15 +3,15 @@ package io.zfzfg.mygui.common.model;
 import com.google.gson.annotations.SerializedName;
 
 public enum ActionType {
-    /** ref = ID der Ziel-GUI */
+    /** {@code ref} is the target GUI id. */
     @SerializedName("open_gui") OPEN_GUI,
     @SerializedName("close") CLOSE,
-    /** ref = Eintrag in der serverseitigen Whitelist */
+    /** The clicker runs {@code command}, or the template named by {@code ref}. */
     @SerializedName("run_player") RUN_PLAYER,
-    /** ref = Eintrag in der serverseitigen Whitelist */
+    /** Console runs {@code command}, or the template named by {@code ref}. For a template the file's {@code as} wins. */
     @SerializedName("run_console") RUN_CONSOLE;
 
-    public boolean needsRef() {
-        return this != CLOSE;
+    public boolean isRun() {
+        return this == RUN_PLAYER || this == RUN_CONSOLE;
     }
 }

@@ -30,6 +30,9 @@ public final class Theme {
     public static final int ERROR = 0xFFFF6B6B;
     public static final int ERROR_BG = 0xFF4A1F24;
     public static final int WARNING = 0xFFFFC857;
+    /** Popup and menu fill. Same colour the menus used before it was a token. */
+    public static final int POPUP_BG = 0xF8111B26;
+    public static final int LIST_ROW_H = 16;
     public static final int FOCUS = 0xFFFFFFFF;
 
     // Arbeitsfläche
