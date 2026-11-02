@@ -285,7 +285,9 @@ Die Werte werden **serverseitig** gespeichert, damit Admins sie einsehen und zur
   - Elemente aus der Palette ziehen.
   - Verschieben per Maus und Größe über Ziehpunkte ändern.
   - Einrasten am Raster (Alt hält das Einrasten an).
-- **Shortcuts:** Strg+Z/Y, Entf, Strg+D, Strg+C/V, Pfeiltasten (Umschalt = 10 px), Strg+S, Esc (Auswahl aufheben).
+- **Shortcuts:** Strg+Z/Y, Entf, Strg+D, Strg+C/V, Strg+Alt+C/V (Stil), Pfeiltasten (Umschalt = 10 px), Tab, Strg+S, Strg+K (Befehlspalette), F1 (Hilfe), Strg+0/1/2 (Zoom), Leertaste oder Mittelklick (Ansicht schieben), Esc (Auswahl aufheben).
+- **Sperren/Ausblenden:** gilt nur für die Sitzung im Editor und wird nicht gespeichert.
+- **JSON-Import/-Export:** Export nach `mygui-exports/`, Import per Drag & Drop. Beim Speichern eines Imports muss jeder Konsolenbefehl bestätigt werden; der Server prüft alles erneut.
 - **Leerer Zustand:** Drei Vorlagen (Menü, Shop, Info) und „Leere GUI“.
 - **Vorschau:** „Als Spieler ansehen“ zeigt die GUI genau so, wie der Spieler sie sieht.
 - **Fehler:** Fehler werden direkt am Element markiert und im Eigenschaften-Bereich erklärt.

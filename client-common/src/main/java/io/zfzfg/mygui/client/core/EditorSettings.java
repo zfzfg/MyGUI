@@ -1,16 +1,21 @@
 package io.zfzfg.mygui.client.core;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import io.zfzfg.mygui.common.Colors;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /** The creator's personal editor preferences. Reading never fails: bad values fall back to their default. */
 public final class EditorSettings {
     /** Scale value that means "use the game's GUI scale". */
     public static final int SCALE_GAME = 0;
     public static final int MAX_SCALE = 8;
+    public static final int MAX_RECENT_COLORS = 8;
     public static final int[] GRID_SIZES = {1, 2, 4, 8};
     public static final int GRID_WEAK = 0, GRID_MEDIUM = 1, GRID_STRONG = 2;
 
@@ -22,6 +27,8 @@ public final class EditorSettings {
     public int gridStrength = GRID_MEDIUM;
     public boolean showGrid = true;
     public int gridSize = 4;
+    /** Newest first, as chosen in the colour popup. */
+    public List<Integer> recentColors = new ArrayList<>();
 
     public ThemePalette palette() {
         return ThemePalette.byId(preset);
@@ -30,6 +37,12 @@ public final class EditorSettings {
     public int gridIndex() {
         for (int i = 0; i < GRID_SIZES.length; i++) if (GRID_SIZES[i] == gridSize) return i;
         return 2;
+    }
+
+    public void addRecentColor(int argb) {
+        recentColors.remove((Integer) argb);
+        recentColors.addFirst(argb);
+        while (recentColors.size() > MAX_RECENT_COLORS) recentColors.removeLast();
     }
 
     public static EditorSettings parse(String json) {
@@ -49,6 +62,13 @@ public final class EditorSettings {
         s.showGrid = boolOf(o, "showGrid", s.showGrid);
         int size = intOf(o, "gridSize", s.gridSize);
         for (int g : GRID_SIZES) if (g == size) s.gridSize = size;
+        JsonElement recent = o.get("recentColors");
+        if (recent != null && recent.isJsonArray()) {
+            for (JsonElement e : recent.getAsJsonArray()) {
+                if (s.recentColors.size() >= MAX_RECENT_COLORS) break;
+                if (e.isJsonPrimitive() && Colors.isValid(e.getAsString())) s.recentColors.add(Colors.parse(e.getAsString(), 0));
+            }
+        }
         return s;
     }
 
@@ -61,6 +81,9 @@ public final class EditorSettings {
         o.addProperty("gridStrength", gridStrength);
         o.addProperty("showGrid", showGrid);
         o.addProperty("gridSize", gridSize);
+        JsonArray recent = new JsonArray();
+        for (int color : recentColors) recent.add(Colors.format(color));
+        o.add("recentColors", recent);
         return o;
     }
 

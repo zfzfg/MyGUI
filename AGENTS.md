@@ -143,7 +143,7 @@ build_all.bat            # Windows: same build, then copies the jars to JARS/Cli
 ## Data
 
 - Don't commit build output (`build/`, `dist/`, `JARS/`), `run/` folders, logs or server files.
-- The client writes `.minecraft/mygui-cache`, `mygui-drafts`, `mygui-images` and `config/mygui-editor.json`. The server writes
+- The client writes `.minecraft/mygui-cache`, `mygui-drafts`, `mygui-exports`, `mygui-images` and `config/mygui-editor.json`. The server writes
   `plugins/MyGUI/guis` (released GUI JSON plus `<id>.meta.json` with access rules), `versions/<id>/`
   (history; saving is not releasing), `textures`, `players` and `actions.yml`. Don't commit any of them.
 

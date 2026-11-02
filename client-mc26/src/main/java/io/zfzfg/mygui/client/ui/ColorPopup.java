@@ -25,6 +25,8 @@ public final class ColorPopup implements Popup {
     private final BiConsumer<String, Integer> onPick;
     private final Runnable onClose;
     private final boolean allowTransparent;
+    /** Only in the editor. A player's palette stays the plain dye colours. */
+    private final List<Integer> recent;
 
     public ColorPopup(int ax, int ay, int screenW, int screenH, List<String> paths, String path, int current,
                       BiConsumer<String, Integer> onPick, Runnable onClose) {
@@ -41,7 +43,8 @@ public final class ColorPopup implements Popup {
         this.allowTransparent = allowTransparent;
         this.w = COLS * (CELL + 2) + 10;
         int tabs = paths.size() > 1 ? paths.size() * 12 : 0;
-        this.h = 16 + tabs + 6 * (CELL + 2) + 22;
+        this.recent = allowTransparent ? List.copyOf(EditorLook.settings().recentColors) : List.of();
+        this.h = 16 + tabs + 6 * (CELL + 2) + 22 + (recent.isEmpty() ? 0 : CELL + 4);
         this.x = Math.max(2, Math.min(screenW - w - 2, ax));
         this.y = Math.max(2, Math.min(screenH - h - 2, ay));
     }
@@ -79,6 +82,15 @@ public final class ColorPopup implements Popup {
             }
         }
         int by = cy + 6 * (CELL + 2) + 3;
+        if (!recent.isEmpty()) {
+            for (int i = 0; i < recent.size(); i++) {
+                int color = recent.get(i), cx = x + 5 + i * (CELL + 2);
+                ui.swatch(cx, by, CELL, CELL, color);
+                if (ui.hover(cx, by, CELL, CELL)) ui.tooltip(Tr.c("mygui.color.recent", Colors.format(color)));
+                ui.region(cx, by, CELL, CELL, e -> pick(color));
+            }
+            by += CELL + 4;
+        }
         int bw = (w - 12) / 2;
         if (allowTransparent) ui.button(x + 4, by, bw, 13, Tr.c("mygui.color.transparent"), Ui.Kind.NORMAL, true, null, () -> pick(0x00000000));
         else ui.swatch(x + 4, by + 1, 11, 11, current);
@@ -90,6 +102,10 @@ public final class ColorPopup implements Popup {
 
     private void pick(int argb) {
         current = argb;
+        if (allowTransparent) {
+            EditorLook.settings().addRecentColor(argb);
+            EditorLook.save();
+        }
         onPick.accept(path, argb);
     }
 }

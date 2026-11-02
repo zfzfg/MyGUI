@@ -249,4 +249,106 @@ class ClientCoreTest {
         assertEquals(1f, GuiFit.scale(512, 320, 512, 320));
         assertEquals(270f / 320f, GuiFit.scale(512, 320, 480, 270));
     }
+
+    private static EditorState threeInARow() {
+        GuiDefinition g = new GuiDefinition();
+        g.id = "t";
+        g.size = new GuiDefinition.Size(200, 100);
+        g.elements.add(new Element("a", ElementType.PANEL, new Rect(0, 0, 10, 10)));
+        g.elements.add(new Element("b", ElementType.PANEL, new Rect(13, 20, 10, 10)));
+        g.elements.add(new Element("c", ElementType.PANEL, new Rect(90, 40, 10, 10)));
+        return new EditorState(g);
+    }
+
+    @Test
+    void distributeEvensGapsAndKeepsEnds() {
+        EditorState s = threeInARow();
+        s.selectAll();
+        s.distribute(true);
+        assertEquals(0, s.gui().find("a").orElseThrow().rect.x);
+        assertEquals(45, s.gui().find("b").orElseThrow().rect.x);
+        assertEquals(90, s.gui().find("c").orElseThrow().rect.x);
+    }
+
+    @Test
+    void singleElementAlignsToGui() {
+        EditorState s = threeInARow();
+        s.select("a", false);
+        s.align(2);
+        assertEquals(190, s.gui().find("a").orElseThrow().rect.x);
+    }
+
+    @Test
+    void pasteStyleKeepsOwnIcon() {
+        EditorState s = threeInARow();
+        s.gui().find("a").orElseThrow().style.color = "#FF112233";
+        s.gui().find("b").orElseThrow().style.icon = "x";
+        s.select("a", false);
+        s.copyStyle();
+        s.select("b", false);
+        s.pasteStyle();
+        Element b = s.gui().find("b").orElseThrow();
+        assertEquals("#FF112233", b.style.color);
+        assertEquals("x", b.style.icon);
+    }
+
+    @Test
+    void reorderAndMoveToIndex() {
+        EditorState s = threeInARow();
+        s.select("a", false);
+        s.reorderToEdge(true);
+        assertEquals("a", s.gui().elements.getLast().id);
+        s.moveToIndex("a", 0);
+        assertEquals("a", s.gui().elements.getFirst().id);
+    }
+
+    @Test
+    void lockedElementsCannotBePicked() {
+        EditorState s = threeInARow();
+        s.select("a", false);
+        s.toggleLocked("a");
+        assertTrue(s.selection().isEmpty());
+        assertNull(s.elementAt(1, 1));
+        s.selectAll();
+        assertFalse(s.selection().contains("a"));
+    }
+
+    @Test
+    void paletteSearchNeedsAllWords() {
+        assertTrue(CommandSearch.matches("", "x"));
+        assertTrue(CommandSearch.matches("rech aus", "Rechts ausrichten"));
+        assertFalse(CommandSearch.matches("links aus", "Rechts ausrichten"));
+    }
+
+    @Test
+    void emptyBaselineConfirmsEveryConsoleCommand() {
+        EditorState s = threeInARow();
+        io.zfzfg.mygui.common.model.Action a = new io.zfzfg.mygui.common.model.Action();
+        a.type = io.zfzfg.mygui.common.model.ActionType.RUN_CONSOLE;
+        a.command = "op x";
+        s.gui().find("a").orElseThrow().action = a;
+        assertEquals(List.of("op x"), EditorState.newConsoleCommands(s.gui(), java.util.Set.of()));
+        assertTrue(EditorState.newConsoleCommands(s.gui(), EditorState.consoleCommands(s.gui())).isEmpty());
+    }
+
+    @Test
+    void aspectKeepsOppositeCorner() {
+        Rect r = Snapping.keepAspect(new Rect(10, 10, 20, 10), 4, 10, 10, 50, 20);
+        assertEquals(10, r.x);
+        assertEquals(40, r.w);
+        assertEquals(20, r.h);
+        Rect nw = Snapping.keepAspect(new Rect(10, 10, 20, 10), 0, 0, 10, 30, 20);
+        assertEquals(30, nw.right());
+        assertEquals(20, nw.bottom());
+    }
+
+    @Test
+    void recentColorsDedupeAndStayBounded() {
+        EditorSettings s = new EditorSettings();
+        for (int i = 0; i < 12; i++) s.addRecentColor(0xFF000000 | i);
+        s.addRecentColor(0xFF000005);
+        assertEquals(EditorSettings.MAX_RECENT_COLORS, s.recentColors.size());
+        assertEquals(0xFF000005, s.recentColors.getFirst());
+        assertEquals(s.recentColors, EditorSettings.parse(s.toJson().toString()).recentColors);
+    }
 }

@@ -38,6 +38,11 @@ public final class GuiPainter {
     private GuiPainter() {}
 
     public static void paint(GuiGraphicsExtractor g, GuiDefinition gui, JsonObject overrides, State state) {
+        paint(g, gui, overrides, state, e -> false);
+    }
+
+    /** @param skip elements left out, for layers hidden in the editor */
+    public static void paint(GuiGraphicsExtractor g, GuiDefinition gui, JsonObject overrides, State state, java.util.function.Predicate<Element> skip) {
         Font font = Minecraft.getInstance().font;
         int w = gui.size.w, h = gui.size.h;
         GuiDefinition.Background bg = gui.background;
@@ -49,7 +54,7 @@ public final class GuiPainter {
         }
         if (gui.elements == null) return;
         for (Element e : gui.elements) {
-            if (e == null || e.type == null || e.rect == null) continue;
+            if (e == null || e.type == null || e.rect == null || skip.test(e)) continue;
             JsonObject ov = overrides != null && overrides.has(e.id) && overrides.get(e.id).isJsonObject() ? overrides.getAsJsonObject(e.id) : null;
             paintElement(g, font, e, ov, state);
         }

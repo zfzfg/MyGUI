@@ -2,10 +2,12 @@ package io.zfzfg.mygui.client.core;
 
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.model.Rect;
+import io.zfzfg.mygui.common.model.Style;
 import io.zfzfg.mygui.common.validation.GuiValidator;
 import io.zfzfg.mygui.common.validation.ValidationIssue;
 
@@ -13,6 +15,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +35,10 @@ public final class EditorState {
     private final Deque<String> undo = new ArrayDeque<>();
     private final Deque<String> redo = new ArrayDeque<>();
     private List<Element> clipboard = List.of();
+    private Style styleClipboard;
+    // Editor-only and per session, so a designer's working state never reaches the saved GUI
+    private final Set<String> locked = new HashSet<>();
+    private final Set<String> hidden = new HashSet<>();
     private String savedSnapshot;
     private Map<String, List<ValidationIssue>> issues = Map.of();
     private List<ValidationIssue> guiIssues = List.of();
@@ -44,6 +51,8 @@ public final class EditorState {
     public void load(GuiDefinition gui) {
         this.gui = gui;
         selection.clear();
+        locked.clear();
+        hidden.clear();
         undo.clear();
         redo.clear();
         savedSnapshot = GuiCodec.toJson(gui);
@@ -134,14 +143,51 @@ public final class EditorState {
 
     public void selectAll() {
         selection.clear();
-        for (Element e : gui.elements) selection.add(e.id);
+        for (Element e : gui.elements) if (isPickable(e.id)) selection.add(e.id);
+    }
+
+    /** Moves the selection to the next or previous element, skipping locked and hidden ones. */
+    public void cycleSelection(int dir) {
+        List<Element> list = gui.elements.stream().filter(e -> isPickable(e.id)).toList();
+        if (list.isEmpty()) return;
+        Element current = primary();
+        int index = current == null ? (dir > 0 ? -1 : 0) : list.indexOf(current);
+        Element next = list.get(Math.floorMod(index + dir, list.size()));
+        selection.clear();
+        selection.add(next.id);
+    }
+
+    public boolean isPickable(String id) {
+        return !locked.contains(id) && !hidden.contains(id);
+    }
+
+    public boolean isLocked(String id) {
+        return locked.contains(id);
+    }
+
+    public boolean isHidden(String id) {
+        return hidden.contains(id);
+    }
+
+    public void toggleLocked(String id) {
+        if (!locked.remove(id)) {
+            locked.add(id);
+            selection.remove(id);
+        }
+    }
+
+    public void toggleHidden(String id) {
+        if (!hidden.remove(id)) {
+            hidden.add(id);
+            selection.remove(id);
+        }
     }
 
     /** Oberstes Element unter dem Punkt (GUI-Koordinaten). */
     public Element elementAt(double x, double y) {
         for (int i = gui.elements.size() - 1; i >= 0; i--) {
             Element e = gui.elements.get(i);
-            if (e.rect.contains(x, y)) return e;
+            if (isPickable(e.id) && e.rect.contains(x, y)) return e;
         }
         return null;
     }
@@ -227,6 +273,108 @@ public final class EditorState {
         }
     }
 
+    /** Moves the selection to the very front or back and keeps its order. */
+    public void reorderToEdge(boolean front) {
+        List<Element> moved = selected();
+        gui.elements.removeAll(moved);
+        if (front) gui.elements.addAll(moved);
+        else gui.elements.addAll(0, moved);
+    }
+
+    /** Moves one element to a list index (0 = back). */
+    public void moveToIndex(String id, int index) {
+        Element e = gui.find(id).orElse(null);
+        if (e == null) return;
+        gui.elements.remove(e);
+        gui.elements.add(Math.clamp(index, 0, gui.elements.size()), e);
+    }
+
+    /**
+     * 0 left, 1 center, 2 right, 3 top, 4 middle, 5 bottom. Several elements align to their
+     * common box, a single one to the GUI.
+     */
+    public void align(int mode) {
+        List<Element> sel = selected();
+        if (sel.isEmpty()) return;
+        int minX = 0, minY = 0, maxX = gui.size.w, maxY = gui.size.h;
+        if (sel.size() > 1) {
+            minX = minY = Integer.MAX_VALUE;
+            maxX = maxY = Integer.MIN_VALUE;
+            for (Element e : sel) {
+                minX = Math.min(minX, e.rect.x);
+                minY = Math.min(minY, e.rect.y);
+                maxX = Math.max(maxX, e.rect.right());
+                maxY = Math.max(maxY, e.rect.bottom());
+            }
+        }
+        for (Element e : sel) {
+            Rect r = e.rect;
+            switch (mode) {
+                case 0 -> r.x = minX;
+                case 1 -> r.x = (minX + maxX) / 2 - r.w / 2;
+                case 2 -> r.x = maxX - r.w;
+                case 3 -> r.y = minY;
+                case 4 -> r.y = (minY + maxY) / 2 - r.h / 2;
+                default -> r.y = maxY - r.h;
+            }
+        }
+        revalidate();
+    }
+
+    /** Equal gaps between three or more elements. The outermost two stay where they are. */
+    public void distribute(boolean horizontal) {
+        List<Element> sel = new ArrayList<>(selected());
+        if (sel.size() < 3) return;
+        sel.sort(java.util.Comparator.comparingInt(e -> horizontal ? e.rect.x : e.rect.y));
+        int size = 0;
+        for (Element e : sel) size += horizontal ? e.rect.w : e.rect.h;
+        Rect first = sel.getFirst().rect, last = sel.getLast().rect;
+        int start = horizontal ? first.x : first.y, end = horizontal ? last.right() : last.bottom();
+        double gap = (end - start - size) / (double) (sel.size() - 1), pos = start;
+        for (Element e : sel) {
+            if (horizontal) e.rect.x = (int) Math.round(pos);
+            else e.rect.y = (int) Math.round(pos);
+            pos += (horizontal ? e.rect.w : e.rect.h) + gap;
+        }
+        revalidate();
+    }
+
+    public void copyStyle() {
+        Element e = primary();
+        if (e != null) styleClipboard = GuiCodec.GSON.fromJson(GuiCodec.GSON.toJsonTree(e.style()), Style.class);
+    }
+
+    public boolean hasStyleClipboard() {
+        return styleClipboard != null;
+    }
+
+    /** Applies the copied look to the selection. Images and icons are content, so each element keeps its own. */
+    public void pasteStyle() {
+        if (styleClipboard == null) return;
+        for (Element e : selected()) {
+            Style copy = GuiCodec.GSON.fromJson(GuiCodec.GSON.toJsonTree(styleClipboard), Style.class);
+            copy.icon = e.style().icon;
+            e.style = copy;
+        }
+        revalidate();
+    }
+
+    /** Console commands that are not in {@code baseline}. An imported GUI uses an empty baseline, so all of them need a confirmation. */
+    public static List<String> newConsoleCommands(GuiDefinition gui, Set<String> baseline) {
+        List<String> fresh = new ArrayList<>();
+        for (String command : consoleCommands(gui)) if (!baseline.contains(command)) fresh.add(command);
+        return fresh;
+    }
+
+    public static Set<String> consoleCommands(GuiDefinition gui) {
+        Set<String> out = new LinkedHashSet<>();
+        for (Element e : gui.elements) {
+            if (e.action != null && e.action.type == ActionType.RUN_CONSOLE && e.action.command != null && !e.action.command.isBlank())
+                out.add(e.action.command);
+        }
+        return out;
+    }
+
     /** Ändert die GUI-Größe und zieht Elemente mit, die sonst herausragen würden. */
     public void resizeGui(int w, int h) {
         gui.size.w = Math.max(Limits.MIN_GUI_SIZE, Math.min(Limits.MAX_GUI_WIDTH, w));
@@ -239,6 +387,8 @@ public final class EditorState {
     public boolean rename(Element e, String newId) {
         if (!io.zfzfg.mygui.common.Ids.isValid(newId) || (gui.find(newId).isPresent() && !newId.equals(e.id))) return false;
         boolean wasSelected = selection.remove(e.id);
+        if (locked.remove(e.id)) locked.add(newId);
+        if (hidden.remove(e.id)) hidden.add(newId);
         e.id = newId;
         if (wasSelected) selection.add(newId);
         revalidate();
