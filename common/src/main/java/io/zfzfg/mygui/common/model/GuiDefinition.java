@@ -6,13 +6,13 @@ import java.util.Optional;
 
 /** Eine vollständige GUI. Reihenfolge in {@link #elements}: erstes Element liegt ganz hinten. */
 public class GuiDefinition {
-    public static final int SCHEMA = 5;
+    public static final int SCHEMA = 6;
 
     public int schema = SCHEMA;
     public String id;
     public String title = "";
     public Size size = new Size(176, 120);
-    public Background background = new Background();
+    public Background background = Background.plain();
     /** Optional live refresh interval in seconds (null or 0 = disabled). */
     public Integer refresh;
     public List<Element> elements = new ArrayList<>();
@@ -42,13 +42,24 @@ public class GuiDefinition {
     }
 
     public static class Background {
-        public String color = "#F01A222D";
+        public static final String DEFAULT_COLOR = "#F01A222D", DEFAULT_BORDER = "#FF334254";
+
+        /** {@code null} is no colour, or the palette's under a design. No field defaults: JSON leaves out null, so Gson would bring them back. */
+        public String color;
         /** Optional bottom colour of a vertical gradient. */
         public String color2;
-        public String border = "#FF334254";
+        public String border;
         /** optional: SHA-256 einer Textur, gestreckt auf die GUI-Größe */
         public String texture;
         /** Pixel design of the GUI and its elements, see {@code Skins}. {@code null} is the plain look. */
         public String skin;
+
+        /** Background of a new GUI without a design. */
+        public static Background plain() {
+            Background bg = new Background();
+            bg.color = DEFAULT_COLOR;
+            bg.border = DEFAULT_BORDER;
+            return bg;
+        }
     }
 }

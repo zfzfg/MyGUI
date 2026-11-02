@@ -828,6 +828,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             doc.gui().title = restored.title;
             doc.gui().size = restored.size;
             doc.gui().background = restored.background;
+            doc.gui().refresh = restored.refresh;
             doc.gui().elements = restored.elements;
             doc.selection().clear();
             doc.revalidate();
@@ -1112,7 +1113,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         }
         in.group("bg", Tr.c("mygui.inspector.group.background"));
         if (in.open("bg")) {
-            if (gui.background == null) gui.background = new GuiDefinition.Background();
+            if (gui.background == null) gui.background = GuiDefinition.Background.plain();
             GuiDefinition.Background bg = gui.background;
             Skin bgSkin = Skin.of(bg.skin);
             in.color("bg.color", Tr.c("mygui.prop.color"), bg.color, bgSkin == null ? 0 : bgSkin.panel(), v -> bg.color = v);
@@ -2527,7 +2528,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         Consumer<String> target;
         if (e != null && (e.type == ElementType.IMAGE || e.type == ElementType.BUTTON)) target = h -> e.style().icon = h;
         else if (e == null) target = h -> {
-            if (doc.gui().background == null) doc.gui().background = new GuiDefinition.Background();
+            if (doc.gui().background == null) doc.gui().background = GuiDefinition.Background.plain();
             doc.gui().background.texture = h;
         };
         else {

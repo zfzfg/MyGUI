@@ -298,7 +298,8 @@ public final class GuiPainter {
                 String value = state != null ? state.inputs.getOrDefault(e.id, "") : "";
                 boolean empty = value.isEmpty();
                 String shown = empty ? (e.placeholder == null ? "" : e.placeholder) : value;
-                int c = empty ? a(0xFF6B7C90) : textColor;
+                // A fixed grey is unreadable on light designs like parchment
+                int c = !empty ? textColor : skin != null ? (textColor & 0xFFFFFF) | ((textColor >>> 25) << 24) : a(0xFF6B7C90);
                 String clipped = shown;
                 while (font.width(clipped) > r.w - 6 && !clipped.isEmpty()) clipped = empty ? clipped.substring(0, clipped.length() - 1) : clipped.substring(1);
                 g.text(font, clipped, r.x + 3, r.y + (r.h - 8) / 2, c, false);

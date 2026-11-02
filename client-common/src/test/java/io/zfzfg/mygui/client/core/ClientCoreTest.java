@@ -463,6 +463,14 @@ class ClientCoreTest {
     }
 
     @Test
+    void templatesKeepTheirDesignColorsAfterACopy() {
+        GuiDefinition copy = io.zfzfg.mygui.common.GuiCodec.copy(Templates.create("menu", "m", k -> k));
+        assertEquals(Skin.DEFAULT, copy.background.skin);
+        assertNull(copy.background.color);
+        assertNull(copy.background.border);
+    }
+
+    @Test
     void elementDesignOverridesTheGui() {
         Element e = new Element("e", ElementType.PANEL, new Rect(0, 0, 10, 10));
         assertEquals("oak", Skin.of(Skin.of("oak"), e).id());

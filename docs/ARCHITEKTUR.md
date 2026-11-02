@@ -63,7 +63,7 @@ Ein Kanal: `mygui:main`. Jedes Paket ist ein Umschlag:
 {
   "p": 4, "t": "gui.open", "id": "s-17",
   "body": {
-    "gui": { "schema": 5, "id": "shop", "title": "Shop", "size": {"w": 220, "h": 140}, "elements": [ … ] },
+    "gui": { "schema": 6, "id": "shop", "title": "Shop", "size": {"w": 220, "h": 140}, "elements": [ … ] },
     "player": { "btn_buy": { "style.color": "#FF3A7BD5" } }
   }
 }
@@ -145,11 +145,11 @@ MyGUI/
 
 ## 3. Datenmodell
 
-### GUI-Definition (Schema 5)
+### GUI-Definition (Schema 6)
 
 ```json
 {
-  "schema": 4,
+  "schema": 6,
   "id": "shop",
   "title": "Shop ({online}/{max_players})",
   "size": { "w": 220, "h": 140 },
@@ -190,6 +190,7 @@ MyGUI/
 ```
 
 - **Elementtypen:** `panel`, `label`, `button`, `image`, `toggle`, `slider`, `text_input`, `item`, `scroll`.
+- **Schema 6:** Fehlt `background.color` oder `background.border`, heißt das jetzt "keine Farbe" bzw. unter einem Design "Farbe der Palette". Vorher setzte das Laden still die Standardfarbe ein und überdeckte so jedes Design. Die Migration trägt bei GUIs ohne Design die Standardfarbe ein und entfernt sie bei GUIs mit Design.
 - **Schema 5 ergänzt optional:** `background.skin` und `style.skin` (Pixel-Designs: `vanilla`, `deepslate`, `stone`, `oak`, `parchment`, `nether`, `end`, `prismarine`; bei Elementen zusätzlich `flat`). Ohne Design bleibt das alte flache Aussehen, ein Element ohne eigenes Design folgt der GUI. Eigene Farben überschreiben die Palette, die Kanten werden daraus abgeleitet. Die Paletten liegen im Client (`Skin`), der Server prüft nur die IDs (`Skins`).
 - **Schema 4 ergänzt:**
   - `gui.refresh`: Intervall in Sekunden (1–3600, 0 oder `null` = aus) für Live-Aktualisierungen per `gui.update`. Sendet bei offener GUI nur geänderte Texte, Tooltips und Sperrzustände, dazu Titel oder die Elementliste, wenn sich etwas davon ändert.
@@ -202,7 +203,7 @@ MyGUI/
 - **Scroll-Bereich:** Element vom Typ `scroll`. Kinder verweisen über `parent` darauf und bleiben flach in der Liste. Ihr `rect` nutzt GUI-Koordinaten und darf bis y = 1024 reichen. Der Editor zeigt sie an Ort und Stelle (auch unter der GUI), die Spieler-Ansicht beschneidet und verschiebt sie.
 - **Einblend-Effekt:** `anim` mit `preset` (`fade`, `slide_up`, `slide_down`, `slide_left`, `slide_right`, `scale`), `duration` und `delay` bis 2000 ms. Läuft nur beim Client, dort abschaltbar. Items haben keine Deckkraft und erscheinen deshalb nach der halben Einblendung.
 - **Aktionen:** `open_gui` (ref = GUI-ID), `close`, `open_url` (`url`, nur http/https; der Server schickt `gui.open_url` erst nach dem Klick, der Client fragt immer nach), `run_player`/`run_console`. Bei `run_*` steht entweder `command` (Freitext) oder `ref` (Vorlage). Zu `command` kann `more` bis zu 7 weitere Befehle mit demselben Modus ergänzen: Der Server prüft vor dem Start alle Rechte und stoppt beim ersten Fehler. Dazu optional `permission`, `closeAfter`, `cooldown`, `confirm`, `feedback`, `whenDenied`.
-- **Versionierung:** `schema` wird beim Laden geprüft. Ältere Schemata laufen durch `SchemaMigrator`, neuere werden abgelehnt. Ältere Schemata bleiben gültig: die Schritte setzen nur die Nummer.
+- **Versionierung:** `schema` wird beim Laden geprüft. Ältere Schemata laufen durch `SchemaMigrator`, neuere werden abgelehnt. Ältere Schemata bleiben gültig: die Schritte setzen meist nur die Nummer.
 - **Spieler sehen keine Befehle.** `gui.open` geht durch `PlayerView` und enthält bei `run_*` und `open_url` nur `type` und `confirm`.
 
 ### Befehls-Vorlagen (`plugins/MyGUI/actions.yml`)

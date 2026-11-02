@@ -56,6 +56,28 @@ class CommonTest {
     }
 
     @Test
+    void clearedBackgroundColorsSurviveARoundTrip() throws Exception {
+        GuiDefinition gui = new GuiDefinition();
+        gui.background.skin = "oak";
+        gui.background.color = null;
+        gui.background.border = null;
+        GuiDefinition back = GuiCodec.fromJson(GuiCodec.toJson(gui));
+        assertNull(back.background.color);
+        assertNull(back.background.border);
+        assertNull(GuiCodec.copy(gui).background.color);
+    }
+
+    @Test
+    void schema5LosesDefaultColorsOverADesignOnly() throws Exception {
+        GuiDefinition skinned = GuiCodec.fromJson("{\"schema\":5,\"background\":{\"skin\":\"oak\",\"color\":\"#F01A222D\",\"border\":\"#FF112233\"}}");
+        assertNull(skinned.background.color);
+        assertEquals("#FF112233", skinned.background.border);
+        GuiDefinition plain = GuiCodec.fromJson("{\"schema\":5,\"background\":{\"color\":\"#F01A222D\"}}");
+        assertEquals("#F01A222D", plain.background.color);
+        assertEquals(GuiDefinition.Background.DEFAULT_BORDER, plain.background.border);
+    }
+
+    @Test
     void codecMigratesSchemaZero() throws Exception {
         GuiDefinition gui = GuiCodec.fromJson("{\"id\":\"x\",\"size\":{\"w\":50,\"h\":50}}");
         assertEquals(GuiDefinition.SCHEMA, gui.schema);
