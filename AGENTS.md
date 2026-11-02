@@ -62,13 +62,21 @@ errors shown on the element, clear German and English texts.
   copy, and at click time checks the clicker: `player` mode against the command's permission, `console`
   mode against the button's required permission. The server runs only stored commands, so the client
   never decides what runs on a click. `%player%` is the only placeholder.
-  Players receive `PlayerView` only: `gui.open` keeps `type` and `confirm` on a command button and
-  strips the command, the template name and the permission node. `editor.load` still sends the full GUI.
+  Players receive `PlayerView` only: `gui.open` keeps `type` and `confirm` on every action and strips
+  everything else (`Action.forPlayer`). Error messages name a command or template only to creators.
+  `editor.load` still sends the full GUI.
 - **GUI access**: who may open a GUI is stored server-side in `guis/<id>.meta.json` and changed through
   `editor.access` or `/mygui access`. Both need `mygui.manage`. Saving a GUI's design never changes its access.
 - **Versions**: saving creates a new version under `versions/<id>/` and does not change what players see.
   Releasing writes `guis/<id>.json`. `/mygui open` and `open_gui` always open the released version.
   Old versions are view-only (`mygui.versions`).
+- **Stored data survives failures**: write server files through `AtomicFiles`. In `VersionStore`, wrap changes in
+  `keepingIndexOnFailure` and delete version files only after the new index is written. A broken file is reported
+  and left in place, never overwritten, and it never stops other files from loading.
+- **Files can be edited by hand**: admins change `guis/<id>.json` directly, and such a GUI loads even with
+  validation problems. So code that reads a GUI can't assume the validator passed. `GuiCodec.copy` fills in null
+  fields, but null list entries stay. Note that `List.of(...).contains(null)` and `Set.of(...).contains(null)`
+  throw an NPE, so check for null first.
 - **Errors are translation keys** (`mygui.error.*`, `mygui.validation.*`) with arguments, so client and
   server can show them in the player's language. The validator is shared: the client marks problems on
   elements, the server rejects anything with problems.
