@@ -50,9 +50,16 @@ errors shown on the element, clear German and English texts.
   envelope `{"p","t","id","body"}` (`common/protocol/`). Message types are constants in `Protocol`.
   Client-to-server packets must stay under 32 KiB, so large data (GUI JSON, PNGs) goes through
   `Chunks.split` / `ChunkAssembler` and ends with `editor.commit` plus a SHA-256.
-- **Actions**: the client only ever sends `gui` + `element`. The server takes the action from *its own*
-  copy of the GUI and the command from `actions.yml`; `%player%` is the only placeholder. Never add a
-  path where the client decides which command runs.
+- **Actions**: a button runs either an entry from `actions.yml` (`ref`) or a command text that a creator
+  entered (`command`). The creator picks the execution mode per button: `player` (the clicker runs it)
+  or `console` (run with console rights). The client sends the command text only on save
+  (`editor.commit`), and only players with `mygui.creator` may save command text. The server checks it
+  then against the creator's rights, stores it in its own GUI
+  copy, and at click time checks the clicker: `player` mode against the command's permission, `console`
+  mode against the button's required permission. The server runs only stored commands, so the client
+  never decides what runs on a click. `%player%` is the only placeholder.
+- **GUI access**: who may open a GUI is stored server-side in `guis/<id>.meta.json` and changed only
+  through `editor.access`, which needs `mygui.manage`. Saving a GUI's design never changes its access.
 - **Errors are translation keys** (`mygui.error.*`, `mygui.validation.*`) with arguments, so client and
   server can show them in the player's language. The validator is shared: the client marks problems on
   elements, the server rejects anything with problems.
@@ -129,7 +136,8 @@ build_all.bat            # Windows: same build, then copies the jars to JARS/Cli
 
 - Don't commit build output (`build/`, `dist/`, `JARS/`), `run/` folders, logs or server files.
 - The client writes `.minecraft/mygui-cache`, `mygui-drafts` and `mygui-images`. The server writes
-  `plugins/MyGUI/guis`, `textures`, `players` and `actions.yml`. Don't commit any of them.
+  `plugins/MyGUI/guis` (GUI JSON plus `<id>.meta.json` with access rules), `textures`, `players` and
+  `actions.yml`. Don't commit any of them.
 
 ## Git
 
