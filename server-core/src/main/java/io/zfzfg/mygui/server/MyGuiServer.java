@@ -24,6 +24,8 @@ import io.zfzfg.mygui.common.ListExpander;
 import io.zfzfg.mygui.common.Placeholders;
 import io.zfzfg.mygui.common.PreviewView;
 import io.zfzfg.mygui.common.ProvidedGuiMerge;
+import io.zfzfg.mygui.common.SkinOverride;
+import io.zfzfg.mygui.common.Skins;
 import io.zfzfg.mygui.common.model.Action;
 import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.EditPolicy;
@@ -39,9 +41,11 @@ import io.zfzfg.mygui.common.protocol.Protocol;
 import io.zfzfg.mygui.common.validation.GuiValidator;
 import io.zfzfg.mygui.common.validation.ValidationContext;
 import io.zfzfg.mygui.common.validation.ValidationIssue;
+import io.zfzfg.mygui.server.storage.GroupStore;
 import io.zfzfg.mygui.server.storage.GuiAccess;
 import io.zfzfg.mygui.server.storage.GuiMetaStore;
 import io.zfzfg.mygui.server.storage.GuiStore;
+import io.zfzfg.mygui.server.storage.LookStore;
 import io.zfzfg.mygui.server.storage.PlayerDataStore;
 import io.zfzfg.mygui.server.storage.ProviderStore;
 import io.zfzfg.mygui.server.storage.TextureStore;
@@ -82,6 +86,8 @@ public final class MyGuiServer {
     private final VersionStore versions;
     private final TextureStore textures;
     private final PlayerDataStore playerData;
+    private final LookStore looks;
+    private final GroupStore groups;
     private final ProviderStore providers;
     private volatile Set<String> skipInstall = Set.of();
     private final Path devDir;
@@ -104,6 +110,8 @@ public final class MyGuiServer {
         this.versions = new VersionStore(dataDir.resolve("versions"), platform.logger());
         this.textures = new TextureStore(dataDir.resolve("textures"));
         this.playerData = new PlayerDataStore(dataDir.resolve("players"), platform.logger());
+        this.looks = new LookStore(dataDir.resolve("look"), platform.logger());
+        this.groups = new GroupStore(dataDir.resolve("groups.json"), platform.logger());
         this.providers = new ProviderStore(dataDir.resolve("providers"), platform.logger());
         this.devDir = dataDir.resolve("dev");
         this.extensions = new ExtensionRegistry(dataSources, platform.logger(), this::markAllOpen);
@@ -188,6 +196,8 @@ public final class MyGuiServer {
         List<String> problems = new ArrayList<>();
         problems.addAll(guis.loadAll());
         problems.addAll(meta.loadAll());
+        problems.addAll(looks.loadAll());
+        problems.addAll(groups.loadAll());
         problems.addAll(providers.loadAll());
         problems.addAll(versions.loadAndAdopt(guis));
         actions.replace(whitelist).forEach(name -> problems.add("actions: " + name));
@@ -348,8 +358,58 @@ public final class MyGuiServer {
         if (!isCreator(player) && !isManage(player)) return false;
         JsonObject body = new JsonObject();
         if (guiId != null && Ids.isValid(guiId)) body.addProperty("gui", guiId);
+        // A plugin GUI with nothing released has no editor. The design list is what a creator gets instead.
+        if (guiId != null && Ids.isValid(guiId) && isCreator(player) && editorLocked(guiId)) {
+            send(player, Envelope.of(Protocol.LOOK_OPEN, body));
+            return true;
+        }
         send(player, Envelope.of(Protocol.EDITOR_OPEN, body));
         return true;
+    }
+
+    /** Opens the design list for anyone who may customize. {@code guiId} only scrolls that row into view. */
+    public boolean openLook(UUID player, String guiId) {
+        Session session = sessions.get(player);
+        if (session == null || !session.hasMod) {
+            platform.message(player, "no_mod");
+            return false;
+        }
+        if (!platform.hasPermission(player, Permissions.CUSTOMIZE)) return false;
+        JsonObject body = new JsonObject();
+        if (guiId != null && Ids.isValid(guiId)) body.addProperty("gui", guiId);
+        send(player, Envelope.of(Protocol.LOOK_OPEN, body));
+        return true;
+    }
+
+    /**
+     * An id, or the GUI an alias names. The id wins when both exist, so a button's {@code open_gui} ref is never an alias.
+     * Commands call this. {@link #openGui} does not.
+     */
+    public String resolveGuiId(String token) {
+        if (token == null) return null;
+        String id = token.toLowerCase(java.util.Locale.ROOT);
+        if (!Ids.isValid(id)) return null;
+        if (exists(id)) return id;
+        String owner = looks.aliasOwner(id);
+        return owner != null && exists(owner) ? owner : null;
+    }
+
+    public List<String> aliases() {
+        return looks.aliases();
+    }
+
+    /** Console or a creator. An empty alias clears it. */
+    public CallResult assignAlias(UUID actor, boolean console, String guiId, String alias) throws IOException {
+        if (!console && !isCreator(actor)) return CallResult.of("mygui.error.no_permission");
+        if (!Ids.isValid(guiId) || !exists(guiId)) return CallResult.of("mygui.error.gui_not_found", guiId);
+        if (looks.isBroken(guiId)) return CallResult.of("mygui.error.storage", guiId);
+        String next = alias == null || alias.isBlank() ? null : alias.toLowerCase(java.util.Locale.ROOT);
+        if (next != null && !Ids.isValid(next)) return CallResult.of("mygui.look.usage");
+        if (next != null && !aliasFree(guiId, next)) return CallResult.of("mygui.look.alias_taken", next);
+        looks.save(guiId, looks.get(guiId).withAlias(next));
+        platform.logger().info(name(actor) + (next == null ? " cleared the alias of " : " set the alias of ") + guiId
+                + (next == null ? "" : " to " + next));
+        return null;
     }
 
     public GuiInfo describe(String guiId, UUID subject) {
@@ -458,6 +518,8 @@ public final class MyGuiServer {
         meta.delete(guiId);
         guis.delete(guiId);
         providers.delete(guiId);
+        // A later GUI with this id must not inherit the alias, group or default. A broken file stays for the admin.
+        if (!looks.isBroken(guiId)) looks.save(guiId, LookStore.Look.EMPTY);
         platform.logger().info(name(actor) + " deleted GUI " + guiId + " (" + count + " versions)");
         refreshOpen(guiId);
         return null;
@@ -681,6 +743,7 @@ public final class MyGuiServer {
                      Protocol.EDITOR_CHUNK, Protocol.EDITOR_COMMIT, Protocol.EDITOR_ACCESS,
                      Protocol.EDITOR_VERSIONS, Protocol.EDITOR_RELEASE, Protocol.EDITOR_VERSION_DELETE,
                      Protocol.EDITOR_SUGGEST, Protocol.EDITOR_TEST, Protocol.EDITOR_RESOLVE, Protocol.EDITOR_RESET -> onEditor(session, env);
+                case Protocol.LOOK_LIST, Protocol.LOOK_SET, Protocol.LOOK_GROUP, Protocol.LOOK_ALIAS -> onLook(session, env);
                 default -> { }
             }
         } catch (IOException e) {
@@ -1358,6 +1421,7 @@ public final class MyGuiServer {
         JsonArray list = new JsonArray();
         for (String id : guiIds()) list.add(guiSummary(session.player, id));
         body.add("guis", list);
+        body.add("groups", groupList());
         JsonArray info = new JsonArray();
         for (String name : actions.names()) {
             ActionWhitelist.Entry entry = actions.get(name).orElse(null);
@@ -1466,6 +1530,9 @@ public final class MyGuiServer {
         row.addProperty("versionCount", versions.versionCount(id));
         row.add("warnings", warnings(viewer, latest));
         addProvider(row, id);
+        row.addProperty("editorOpen", !editorLocked(id));
+        String group = looks.get(id).group();
+        if (group != null) row.addProperty("group", group);
         return row;
     }
 
@@ -1517,6 +1584,11 @@ public final class MyGuiServer {
         ProviderStore.Entry provider = providers.get(id).orElse(null);
         if (provider != null) gui.get().editPolicy = provider.base().editPolicy;
         else if (!providers.known(id)) gui.get().editPolicy = null;
+        // Duplicating only reads the GUI. The copy is the creator's own and has no policy.
+        if (editorLocked(id) && !env.bool("copy")) {
+            reject(session.player, env, "mygui.look.editor_locked", List.of(), id);
+            return;
+        }
         JsonObject body = new JsonObject();
         body.add("gui", GuiCodec.toTree(gui.get()));
         addProvider(body, id);
@@ -1597,6 +1669,10 @@ public final class MyGuiServer {
         }
         ProviderStore.Entry provider = providers.get(gui.id).orElse(null);
         if (provider != null) gui.editPolicy = provider.base().editPolicy;
+        if (editorLocked(gui.id)) {
+            reject(session.player, env, "mygui.look.editor_locked", List.of(), gui.id);
+            return;
+        }
         boolean isNew = !exists(gui.id);
         if (isNew && guiIds().size() >= Limits.MAX_GUIS) {
             reject(session.player, env, "mygui.error.too_many_guis", List.of(), Limits.MAX_GUIS);
@@ -1994,10 +2070,12 @@ public final class MyGuiServer {
         GuiDefinition view = preview
                 ? PreviewView.sample(full)
                 : PlayerView.of(full, session.player, element -> blocked(session.player, element), platform, dataSources, extensions, params, listData);
+        String skinFrom = preview ? null : dress(session.player, full.id, view);
         JsonObject body = new JsonObject();
         body.add("gui", GuiCodec.toTree(view));
         body.add("player", playerData.forGui(session.player, full.id));
         body.addProperty("customize", !preview && platform.hasPermission(session.player, Permissions.CUSTOMIZE));
+        if (skinFrom != null) body.addProperty("skinFrom", skinFrom);
         if (preview) {
             body.addProperty("preview", true);
             body.addProperty("version", version);
@@ -2051,6 +2129,7 @@ public final class MyGuiServer {
 
         Map<String, List<Map<String, String>>> newListData = new HashMap<>();
         GuiDefinition newView = PlayerView.of(live, session.player, element -> blocked(session.player, element), platform, dataSources, extensions, session.params, newListData);
+        String skinFrom = dress(session.player, live.id, newView);
         markPending(session, newView);
 
         JsonObject values = new JsonObject();
@@ -2078,6 +2157,7 @@ public final class MyGuiServer {
         if (values.size() == 0 && !titleChanged && !structureChanged) return;
         JsonObject body = new JsonObject();
         body.addProperty("gui", session.openGui);
+        body.addProperty("skinFrom", skinFrom);
         body.add("values", values);
         if (titleChanged) body.addProperty("title", title);
         if (structureChanged) body.add("elements", GuiCodec.GSON.toJsonTree(newView.elements));
@@ -2246,6 +2326,295 @@ public final class MyGuiServer {
         body.addProperty("releasedVersion", live == null ? 0 : live);
         body.addProperty("latest", versions.latestNumber(gui));
         return body;
+    }
+
+    /** A plugin GUI whose policy releases nothing has no editor. A missing or broken provider file stays closed too. */
+    private boolean editorLocked(String id) {
+        if (id == null || !providers.known(id)) return false;
+        ProviderStore.Entry entry = providers.get(id).orElse(null);
+        if (entry == null || entry.base() == null) return true;
+        EditPolicy policy = entry.base().editPolicy;
+        return policy == null || !policy.releasesAnything();
+    }
+
+    /** Personal design, then the server default, then the file. The stored GUI is not changed. */
+    private String dress(UUID player, String guiId, GuiDefinition view) {
+        String personal = playerData.skin(player, guiId);
+        if (personal != null) {
+            SkinOverride.applyInPlace(view, personal);
+            return "personal";
+        }
+        String server = looks.get(guiId).skin();
+        if (server != null) {
+            SkinOverride.applyInPlace(view, server);
+            return "server";
+        }
+        return "file";
+    }
+
+    private boolean lookAllowed(UUID player, String type) {
+        return switch (type) {
+            case Protocol.LOOK_LIST, Protocol.LOOK_SET -> platform.hasPermission(player, Permissions.CUSTOMIZE);
+            case Protocol.LOOK_GROUP, Protocol.LOOK_ALIAS -> isCreator(player);
+            default -> false;
+        };
+    }
+
+    private boolean aliasFree(String guiId, String alias) {
+        if (!Ids.isValid(alias) || exists(alias)) return false;
+        String owner = looks.aliasOwner(alias);
+        return owner == null || owner.equals(guiId);
+    }
+
+    private void onLook(Session session, Envelope env) throws IOException {
+        if (!lookAllowed(session.player, env.type())) {
+            error(session.player, env, "mygui.error.no_permission");
+            return;
+        }
+        switch (env.type()) {
+            case Protocol.LOOK_LIST -> sendLookList(session, env);
+            case Protocol.LOOK_SET -> setLook(session, env);
+            case Protocol.LOOK_GROUP -> editGroup(session, env);
+            case Protocol.LOOK_ALIAS -> editAlias(session, env);
+            default -> { }
+        }
+    }
+
+    private void sendLookList(Session session, Envelope env) {
+        boolean creator = isCreator(session.player);
+        JsonObject body = new JsonObject();
+        body.addProperty("creator", creator);
+        body.add("groups", groupList());
+        JsonArray list = new JsonArray();
+        for (String id : guiIds()) {
+            if (!creator && (liveGui(id) == null || !mayOpen(session.player, id))) continue;
+            list.add(lookRow(session.player, id, creator));
+        }
+        body.add("guis", list);
+        send(session.player, Envelope.reply(env, Protocol.LOOK_LIST_RESULT, body));
+    }
+
+    private JsonArray groupList() {
+        JsonArray out = new JsonArray();
+        groups.all().forEach((id, title) -> {
+            JsonObject row = new JsonObject();
+            row.addProperty("id", id);
+            row.addProperty("title", title);
+            out.add(row);
+        });
+        return out;
+    }
+
+    private JsonObject lookRow(UUID player, String id, boolean creator) {
+        JsonObject row = new JsonObject();
+        row.addProperty("id", id);
+        GuiDefinition stored = guis.get(id).orElse(versions.latest(id).orElse(null));
+        row.addProperty("title", stored == null || stored.title == null ? "" : stored.title);
+        LookStore.Look look = looks.get(id);
+        if (look.group() != null) row.addProperty("group", look.group());
+        if (creator && look.alias() != null) row.addProperty("alias", look.alias());
+        if (look.skin() != null) row.addProperty("serverSkin", look.skin());
+        String fileSkin = stored == null || stored.background == null ? null : stored.background.skin;
+        if (fileSkin != null) row.addProperty("fileSkin", fileSkin);
+        String personal = playerData.skin(player, id);
+        String from = personal != null ? "personal" : look.skin() != null ? "server" : "file";
+        String shown = personal != null ? personal : look.skin() != null ? look.skin() : fileSkin;
+        row.addProperty("skinFrom", from);
+        if (shown != null) row.addProperty("skin", shown);
+        addProvider(row, id);
+        return row;
+    }
+
+    private void setLook(Session session, Envelope env) throws IOException {
+        if (!env.body().has("skin")) {
+            error(session.player, env, "mygui.look.bad_skin");
+            return;
+        }
+        String skin = env.str("skin");
+        if (skin != null && !Skins.isValid(skin)) {
+            error(session.player, env, "mygui.look.bad_skin");
+            return;
+        }
+        String scope = env.str("scope");
+        if (scope == null) scope = "self";
+        if (!"self".equals(scope) && !"all".equals(scope)) {
+            error(session.player, env, "mygui.look.usage");
+            return;
+        }
+        if ("all".equals(scope) && !isCreator(session.player)) {
+            error(session.player, env, "mygui.error.no_permission");
+            return;
+        }
+        boolean hasGui = env.body().has("gui");
+        boolean hasGroup = env.body().has("group");
+        boolean hasPack = env.body().has("pack");
+        if ((hasGui ? 1 : 0) + (hasGroup ? 1 : 0) + (hasPack ? 1 : 0) != 1) {
+            error(session.player, env, "mygui.look.usage");
+            return;
+        }
+        List<String> ids = lookTargets(session, env, scope, hasGui, hasGroup, hasPack);
+        if (ids == null) return;
+        // A personal choice only makes sense for what this player can open
+        if ("self".equals(scope)) ids = ids.stream().filter(id -> mayOpen(session.player, id)).toList();
+        for (String id : ids) applyLook(session.player, id, scope, skin);
+        for (String id : ids) refreshOpen(id);
+        toast(session.player, "mygui.look.saved");
+        sendLookList(session, env);
+    }
+
+    /** Null means the caller already answered with an error. */
+    private List<String> lookTargets(Session session, Envelope env, String scope, boolean hasGui, boolean hasGroup, boolean hasPack) {
+        if (hasGui) {
+            String id = env.str("gui");
+            if (!Ids.isValid(id) || !exists(id)) {
+                error(session.player, env, "mygui.error.gui_not_found", id);
+                return null;
+            }
+            if ("self".equals(scope) && !mayOpen(session.player, id)) {
+                error(session.player, env, "mygui.look.not_open", id);
+                return null;
+            }
+            return List.of(id);
+        }
+        if (!isCreator(session.player)) {
+            error(session.player, env, "mygui.error.no_permission");
+            return null;
+        }
+        if (hasGroup) {
+            String group = env.str("group");
+            if (!Ids.isValid(group) || (!groups.known(group) && looks.members(group).isEmpty())) {
+                error(session.player, env, "mygui.look.group_missing", group);
+                return null;
+            }
+            return looks.members(group).stream().filter(this::exists).toList();
+        }
+        String pack = env.str("pack");
+        if (pack == null || pack.isBlank() || pack.length() > Limits.MAX_TITLE_LENGTH || CommandText.hasControl(pack)) {
+            error(session.player, env, "mygui.look.usage");
+            return null;
+        }
+        List<String> ids = new ArrayList<>();
+        for (String id : guiIds()) if (pack.equals(providers.owner(id))) ids.add(id);
+        if (ids.isEmpty()) {
+            error(session.player, env, "mygui.look.pack_empty", pack);
+            return null;
+        }
+        return ids;
+    }
+
+    private void applyLook(UUID player, String guiId, String scope, String skin) throws IOException {
+        if ("self".equals(scope)) {
+            playerData.setSkin(player, guiId, skin);
+            return;
+        }
+        if (looks.isBroken(guiId)) throw new IOException("Not overwriting the broken look file " + guiId);
+        looks.save(guiId, looks.get(guiId).withSkin(skin));
+        platform.logger().info(name(player) + " set the default design of " + guiId + " to " + (skin == null ? "the file" : skin));
+    }
+
+    private void editGroup(Session session, Envelope env) throws IOException {
+        String op = env.str("op");
+        if (op == null) {
+            error(session.player, env, "mygui.look.usage");
+            return;
+        }
+        switch (op) {
+            case "create" -> {
+                String id = env.str("id");
+                String title = env.str("title");
+                if (!Ids.isValid(id) || !GroupStore.validTitle(title)) {
+                    error(session.player, env, "mygui.look.usage");
+                    return;
+                }
+                if (groups.known(id)) {
+                    error(session.player, env, "mygui.look.group_exists", id);
+                    return;
+                }
+                if (groups.all().size() >= Limits.MAX_GROUPS) {
+                    error(session.player, env, "mygui.look.group_full", Limits.MAX_GROUPS);
+                    return;
+                }
+                groups.create(id, title);
+            }
+            case "rename" -> {
+                String id = env.str("id");
+                String title = env.str("title");
+                if (!groups.known(id)) {
+                    error(session.player, env, "mygui.look.group_missing", id);
+                    return;
+                }
+                if (!GroupStore.validTitle(title)) {
+                    error(session.player, env, "mygui.look.usage");
+                    return;
+                }
+                groups.rename(id, title);
+            }
+            case "delete" -> {
+                String id = env.str("id");
+                if (!Ids.isValid(id)) {
+                    error(session.player, env, "mygui.look.usage");
+                    return;
+                }
+                // A broken group file refuses the delete, so memberships must not go first
+                if (groups.isBroken()) throw new IOException("Not overwriting the broken group file");
+                looks.clearGroup(id);
+                groups.delete(id);
+            }
+            case "add" -> {
+                String id = env.str("id");
+                String gui = env.str("gui");
+                if (!groups.known(id)) {
+                    error(session.player, env, "mygui.look.group_missing", id);
+                    return;
+                }
+                if (!Ids.isValid(gui) || !exists(gui)) {
+                    error(session.player, env, "mygui.error.gui_not_found", gui);
+                    return;
+                }
+                if (looks.isBroken(gui)) {
+                    error(session.player, env, "mygui.error.storage", gui);
+                    return;
+                }
+                looks.save(gui, looks.get(gui).withGroup(id));
+            }
+            case "remove" -> {
+                String gui = env.str("gui");
+                if (!Ids.isValid(gui) || !exists(gui)) {
+                    error(session.player, env, "mygui.error.gui_not_found", gui);
+                    return;
+                }
+                if (looks.isBroken(gui)) {
+                    error(session.player, env, "mygui.error.storage", gui);
+                    return;
+                }
+                looks.save(gui, looks.get(gui).withGroup(null));
+            }
+            default -> {
+                error(session.player, env, "mygui.look.usage");
+                return;
+            }
+        }
+        toast(session.player, "mygui.look.saved");
+        sendLookList(session, env);
+    }
+
+    private void editAlias(Session session, Envelope env) throws IOException {
+        if (!env.body().has("gui") || !env.body().has("alias")) {
+            error(session.player, env, "mygui.look.usage");
+            return;
+        }
+        String gui = env.str("gui");
+        if (!Ids.isValid(gui)) {
+            error(session.player, env, "mygui.error.gui_not_found", gui);
+            return;
+        }
+        CallResult result = assignAlias(session.player, false, gui, env.str("alias"));
+        if (result != null) {
+            error(session.player, env, result.key(), result.args());
+            return;
+        }
+        toast(session.player, "mygui.look.alias_saved");
+        sendLookList(session, env);
     }
 
     private static JsonArray toArray(Object... args) {

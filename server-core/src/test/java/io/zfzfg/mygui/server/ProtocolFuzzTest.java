@@ -33,7 +33,8 @@ class ProtocolFuzzTest {
             Protocol.HELLO, Protocol.GUI_CLICK, Protocol.GUI_CLOSED, Protocol.GUI_CUSTOM, Protocol.GUI_VIEW, Protocol.TEXTURE_REQUEST,
             Protocol.EDITOR_LIST, Protocol.EDITOR_LOAD, Protocol.EDITOR_DELETE, Protocol.EDITOR_CHUNK, Protocol.EDITOR_COMMIT,
             Protocol.EDITOR_ACCESS, Protocol.EDITOR_VERSIONS, Protocol.EDITOR_RELEASE, Protocol.EDITOR_VERSION_DELETE,
-            Protocol.EDITOR_SUGGEST, Protocol.EDITOR_TEST, Protocol.EDITOR_RESOLVE, Protocol.EDITOR_RESET);
+            Protocol.EDITOR_SUGGEST, Protocol.EDITOR_TEST, Protocol.EDITOR_RESOLVE, Protocol.EDITOR_RESET,
+            Protocol.LOOK_LIST, Protocol.LOOK_SET, Protocol.LOOK_GROUP, Protocol.LOOK_ALIAS);
 
     private static final List<String> KEYS = List.of("gui", "element", "upload", "seq", "total", "data", "kind", "sha256", "version", "versions",
             "hashes", "path", "value", "message", "mode", "permission", "release", "force", "baseVersion", "protocol", "locale", "text", "command",

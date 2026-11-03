@@ -1,0 +1,571 @@
+package io.zfzfg.mygui.server;
+
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
+import io.zfzfg.mygui.api.OpenResult;
+import io.zfzfg.mygui.common.GuiCodec;
+import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.model.Element;
+import io.zfzfg.mygui.common.model.ElementType;
+import io.zfzfg.mygui.common.model.GuiDefinition;
+import io.zfzfg.mygui.common.model.Rect;
+import io.zfzfg.mygui.common.protocol.Envelope;
+import io.zfzfg.mygui.common.protocol.EnvelopeCodec;
+import io.zfzfg.mygui.common.protocol.Protocol;
+import io.zfzfg.mygui.server.storage.GuiAccess;
+import io.zfzfg.mygui.server.storage.PlayerDataStore;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Designs, groups and aliases stay beside the GUI file. */
+class LookTest {
+    @TempDir
+    Path temp;
+    int n;
+
+    @Test
+    void personalBeatsTheServerDefaultAndTheFileStays() throws Exception {
+        TestServer t = ready();
+        save(t, shop("nether"));
+        String file = Files.readString(guiFile(t, "shop"));
+        int versions = t.server.versions().versionCount("shop");
+        set(t, "shop", "oak", "all");
+        set(t, "shop", "stone", "self");
+        assertEquals(file, Files.readString(guiFile(t, "shop")));
+        assertEquals(versions, t.server.versions().versionCount("shop"));
+        assertEquals("nether", t.server.guis().get("shop").orElseThrow().background.skin);
+        t.server.openGui(TestServer.PLAYER, "shop", true);
+        Envelope open = t.last();
+        assertEquals(Protocol.GUI_OPEN, open.type());
+        assertEquals("personal", open.str("skinFrom"));
+        GuiDefinition view = GuiCodec.fromTree(open.obj("gui"));
+        assertEquals("stone", view.background.skin);
+        assertNull(view.elements.getFirst().style.color);
+        assertEquals("danger", view.elements.getFirst().style.variant);
+        assertEquals("end", view.elements.get(1).style.skin);
+        assertEquals("#FF0000FF", view.elements.get(1).style.color);
+        assertEquals("tex", view.background.texture);
+    }
+
+    @Test
+    void serverDefaultShowsWhenThereIsNoPersonalChoice() throws Exception {
+        TestServer t = ready();
+        save(t, shop(null));
+        set(t, "shop", "oak", "all");
+        t.server.openGui(TestServer.PLAYER, "shop", true);
+        assertEquals("server", t.last().str("skinFrom"));
+        assertEquals("oak", GuiCodec.fromTree(t.last().obj("gui")).background.skin);
+    }
+
+    @Test
+    void scopeAllAndMissingCustomizeAreRejected() throws Exception {
+        TestServer t = ready();
+        save(t, shop("nether"));
+        t.platform.perms.remove(Permissions.CREATOR);
+        JsonObject all = skin("shop", "oak", "all");
+        t.receive(Protocol.LOOK_SET, all);
+        assertEquals("mygui.error.no_permission", t.last().str("key"));
+        t.platform.perms.remove(Permissions.CUSTOMIZE);
+        t.receive(Protocol.LOOK_SET, skin("shop", "oak", "self"));
+        assertEquals("mygui.error.no_permission", t.last().str("key"));
+        assertEquals("nether", t.server.guis().get("shop").orElseThrow().background.skin);
+        assertNull(t.server.playerData().skin(TestServer.PLAYER, "shop"));
+    }
+
+    @Test
+    void unknownSkinAndAClosedGuiAreRejected() throws Exception {
+        TestServer t = ready();
+        save(t, shop("nether"));
+        t.receive(Protocol.LOOK_SET, skin("shop", "nope", "self"));
+        assertEquals("mygui.look.bad_skin", t.last().str("key"));
+        t.platform.perms.remove(Permissions.USE_ALL);
+        t.receive(Protocol.LOOK_SET, skin("shop", "oak", "self"));
+        assertEquals("mygui.look.not_open", t.last().str("key"));
+        t.receive(Protocol.LOOK_SET, skin("missing", "oak", "all"));
+        assertEquals("mygui.error.gui_not_found", t.last().str("key"));
+    }
+
+    @Test
+    void aGroupApplyDoesNotTouchAGuiAddedLaterAndDeleteKeepsTheDesign() throws Exception {
+        TestServer t = ready();
+        save(t, shop("nether"));
+        save(t, named("other"));
+        t.receive(Protocol.LOOK_GROUP, op("create", "economy", null, "Shop"));
+        assertEquals(Protocol.LOOK_LIST_RESULT, t.last().type());
+        add(t, "economy", "shop");
+        setGroup(t, "economy", "oak", "all");
+        assertEquals("oak", skinOf(t, "shop"));
+        add(t, "economy", "other");
+        assertNull(skinOf(t, "other"));
+        t.receive(Protocol.LOOK_GROUP, op("delete", "economy", null, null));
+        assertEquals("oak", skinOf(t, "shop"));
+        assertFalse(Files.readString(t.dir.resolve("look").resolve("shop.json")).contains("economy"));
+        t.platform.perms.remove(Permissions.CREATOR);
+        t.receive(Protocol.LOOK_GROUP, op("create", "more", null, "More"));
+        assertEquals("mygui.error.no_permission", t.last().str("key"));
+    }
+
+    @Test
+    void aPackSetsOnlyThatPluginsGuisAndLeavesTheFiles() throws Exception {
+        TestServer t = ready();
+        GuiDefinition shop = shop("nether");
+        GuiDefinition other = named("other");
+        save(t, shop);
+        save(t, other);
+        t.server.providers().save("shop", GuiCodec.toJson(shop), "Demo", "1");
+        t.server.providers().save("other", GuiCodec.toJson(other), "Other", "1");
+        String base = Files.readString(t.dir.resolve("providers").resolve("shop.base.json"));
+        String gui = Files.readString(guiFile(t, "shop"));
+        int versions = t.server.versions().versionCount("shop");
+        JsonObject body = skin("shop", "oak", "all");
+        body.remove("gui");
+        body.addProperty("pack", "Demo");
+        t.receive(Protocol.LOOK_SET, body);
+        assertEquals("oak", skinOf(t, "shop"));
+        assertNull(skinOf(t, "other"));
+        assertEquals(base, Files.readString(t.dir.resolve("providers").resolve("shop.base.json")));
+        assertEquals(gui, Files.readString(guiFile(t, "shop")));
+        assertEquals(versions, t.server.versions().versionCount("shop"));
+    }
+
+    @Test
+    void aliasResolvesForCommandsButNotForOpening() throws Exception {
+        TestServer t = ready();
+        save(t, shop("nether"));
+        save(t, named("market"));
+        JsonObject taken = new JsonObject();
+        taken.addProperty("gui", "shop");
+        taken.addProperty("alias", "market");
+        t.receive(Protocol.LOOK_ALIAS, taken);
+        assertEquals("mygui.look.alias_taken", t.last().str("key"));
+        JsonObject bad = new JsonObject();
+        bad.addProperty("gui", "shop");
+        bad.addProperty("alias", "../evil");
+        t.receive(Protocol.LOOK_ALIAS, bad);
+        assertEquals("mygui.look.usage", t.last().str("key"));
+        assertEquals(0, Files.list(t.dir.resolve("look")).count());
+        JsonObject ok = new JsonObject();
+        ok.addProperty("gui", "shop");
+        ok.addProperty("alias", "buy");
+        t.receive(Protocol.LOOK_ALIAS, ok);
+        assertEquals("shop", t.server.resolveGuiId("buy"));
+        assertEquals("shop", t.server.resolveGuiId("shop"));
+        assertEquals(OpenResult.NOT_FOUND, t.server.openGui(TestServer.PLAYER, "buy", true));
+        assertEquals(OpenResult.OK, t.server.openGui(TestServer.PLAYER, "shop", true));
+    }
+
+    @Test
+    void aBrokenLookFileIsLeftInPlaceAndTheGuiStillOpens() throws Exception {
+        TestServer t = ready();
+        save(t, shop("nether"));
+        Files.createDirectories(t.dir.resolve("look"));
+        Path broken = t.dir.resolve("look").resolve("shop.json");
+        Files.writeString(broken, "[");
+        t.server.reload(Map.of());
+        t.receive(Protocol.LOOK_SET, skin("shop", "oak", "all"));
+        assertEquals("mygui.error.storage", t.last().str("key"));
+        assertEquals("[", Files.readString(broken));
+        assertEquals(OpenResult.OK, t.server.openGui(TestServer.PLAYER, "shop", true));
+        assertEquals("file", t.last().str("skinFrom"));
+    }
+
+    @Test
+    void personalSkinSurvivesColoursAndIsNotACustomField() throws Exception {
+        TestServer t = ready();
+        GuiDefinition gui = shop("nether");
+        gui.elements.getFirst().playerEditable.add("style.color");
+        gui.elements.getFirst().persist = false;
+        save(t, gui);
+        t.server.playerData().set(TestServer.PLAYER, "shop", "buy", "style.color", "#FF112233");
+        t.server.playerData().setSkin(TestServer.PLAYER, "shop", "oak");
+        JsonObject kept = t.server.playerData().forGui(TestServer.PLAYER, "shop");
+        assertEquals("#FF112233", kept.getAsJsonObject("buy").get("style.color").getAsString());
+        assertEquals("oak", kept.get(PlayerDataStore.SKIN).getAsString());
+        t.server.openGui(TestServer.PLAYER, "shop", true);
+        JsonObject custom = new JsonObject();
+        custom.addProperty("gui", "shop");
+        custom.addProperty("element", PlayerDataStore.SKIN);
+        custom.addProperty("path", "style.color");
+        custom.addProperty("value", "#FF00FF00");
+        t.receive(Protocol.GUI_CUSTOM, custom);
+        assertEquals("mygui.error.not_editable", t.last().str("key"));
+        assertEquals("oak", t.server.playerData().skin(TestServer.PLAYER, "shop"));
+    }
+
+    @Test
+    void aLockedPluginGuiHasNoEditor() throws Exception {
+        TestServer t = ready();
+        GuiDefinition gui = shop("nether");
+        save(t, gui);
+        t.server.providers().save("shop", GuiCodec.toJson(gui), "Demo", "1");
+        JsonObject load = new JsonObject();
+        load.addProperty("gui", "shop");
+        t.receive(Protocol.EDITOR_LOAD, load);
+        assertEquals("mygui.look.editor_locked", t.last().str("key"));
+        t.receive(Protocol.EDITOR_LIST, new JsonObject());
+        JsonObject row = t.last().arr("guis").get(0).getAsJsonObject();
+        assertFalse(row.get("editorOpen").getAsBoolean());
+    }
+
+    @Test
+    void groupsComeBackSortedAndEveryBadRequestIsRefused() throws Exception {
+        TestServer t = ready();
+        save(t, shop("nether"));
+        t.receive(Protocol.LOOK_GROUP, op("create", "zeta", null, "Z"));
+        t.receive(Protocol.LOOK_GROUP, op("create", "alpha", null, "A"));
+        var list = t.last().arr("groups");
+        assertEquals("alpha", list.get(0).getAsJsonObject().get("id").getAsString());
+        assertEquals("zeta", list.get(1).getAsJsonObject().get("id").getAsString());
+        refused(t, op(null, null, null, null), "mygui.look.usage");
+        refused(t, op("nope", null, null, null), "mygui.look.usage");
+        refused(t, op("create", "../x", null, "T"), "mygui.look.usage");
+        refused(t, op("create", "alpha", null, "T"), "mygui.look.group_exists");
+        refused(t, op("rename", "ghost", null, "T"), "mygui.look.group_missing");
+        refused(t, op("rename", "alpha", null, " "), "mygui.look.usage");
+        refused(t, op("delete", "../x", null, null), "mygui.look.usage");
+        refused(t, op("add", "ghost", "shop", null), "mygui.look.group_missing");
+        refused(t, op("add", "alpha", "ghost", null), "mygui.error.gui_not_found");
+        refused(t, op("remove", null, "ghost", null), "mygui.error.gui_not_found");
+        t.receive(Protocol.LOOK_GROUP, op("rename", "alpha", null, "New"));
+        assertEquals("New", t.last().arr("groups").get(0).getAsJsonObject().get("title").getAsString());
+        add(t, "alpha", "shop");
+        t.receive(Protocol.EDITOR_LIST, new JsonObject());
+        assertEquals("alpha", t.last().arr("guis").get(0).getAsJsonObject().get("group").getAsString());
+        assertEquals(2, t.last().arr("groups").size());
+        t.receive(Protocol.LOOK_GROUP, op("remove", null, "shop", null));
+        assertFalse(t.last().arr("guis").get(0).getAsJsonObject().has("group"));
+    }
+
+    @Test
+    void theGroupLimitHolds() throws Exception {
+        TestServer t = ready();
+        for (int i = 0; i < Limits.MAX_GROUPS; i++) t.receive(Protocol.LOOK_GROUP, op("create", "g" + i, null, "T"));
+        refused(t, op("create", "more", null, "T"), "mygui.look.group_full");
+    }
+
+    @Test
+    void aBrokenGroupFileStaysAndDeletingKeepsMemberships() throws Exception {
+        TestServer t = ready();
+        save(t, shop("nether"));
+        t.receive(Protocol.LOOK_GROUP, op("create", "economy", null, "Shop"));
+        add(t, "economy", "shop");
+        Path file = t.dir.resolve("groups.json");
+        Files.writeString(file, "{");
+        t.server.reload(Map.of());
+        refused(t, op("delete", "economy", null, null), "mygui.error.storage");
+        refused(t, op("create", "other", null, "T"), "mygui.error.storage");
+        assertEquals("{", Files.readString(file));
+        assertTrue(Files.readString(t.dir.resolve("look").resolve("shop.json")).contains("economy"));
+        // The members still answer to the id, and the design can still be applied
+        setGroup(t, "economy", "oak", "all");
+        assertEquals("oak", skinOf(t, "shop"));
+    }
+
+    @Test
+    void playersOnlySeeWhatTheyCanOpenAndNoAlias() throws Exception {
+        TestServer t = ready();
+        save(t, shop("nether"));
+        save(t, named("hidden"));
+        JsonObject alias = new JsonObject();
+        alias.addProperty("gui", "shop");
+        alias.addProperty("alias", "buy");
+        t.receive(Protocol.LOOK_ALIAS, alias);
+        t.server.meta().save("hidden", GuiAccess.ADMIN);
+        t.platform.perms.remove(Permissions.CREATOR);
+        t.receive(Protocol.LOOK_LIST, new JsonObject());
+        var rows = t.last().arr("guis");
+        assertEquals(1, rows.size());
+        JsonObject row = rows.get(0).getAsJsonObject();
+        assertEquals("shop", row.get("id").getAsString());
+        assertFalse(row.has("alias"));
+        assertEquals("file", row.get("skinFrom").getAsString());
+        assertEquals("nether", row.get("skin").getAsString());
+        assertFalse(t.last().bool("creator"));
+    }
+
+    @Test
+    void aGroupOrPackNeedsACreatorAndSelfSkipsWhatCannotOpen() throws Exception {
+        TestServer t = ready();
+        save(t, shop("nether"));
+        save(t, named("hidden"));
+        t.server.meta().save("hidden", GuiAccess.ADMIN);
+        t.receive(Protocol.LOOK_GROUP, op("create", "economy", null, "Shop"));
+        add(t, "economy", "shop");
+        add(t, "economy", "hidden");
+        setGroup(t, "economy", "oak", "self");
+        assertEquals("oak", t.server.playerData().skin(TestServer.PLAYER, "shop"));
+        assertNull(t.server.playerData().skin(TestServer.PLAYER, "hidden"));
+        setGroup(t, "ghost", "oak", "all");
+        assertEquals("mygui.look.group_missing", t.last().str("key"));
+        JsonObject pack = skin("x", "oak", "all");
+        pack.remove("gui");
+        pack.addProperty("pack", "Nobody");
+        t.receive(Protocol.LOOK_SET, pack);
+        assertEquals("mygui.look.pack_empty", t.last().str("key"));
+        pack.addProperty("pack", " ");
+        t.receive(Protocol.LOOK_SET, pack);
+        assertEquals("mygui.look.usage", t.last().str("key"));
+        t.platform.perms.remove(Permissions.CREATOR);
+        setGroup(t, "economy", "oak", "self");
+        assertEquals("mygui.error.no_permission", t.last().str("key"));
+    }
+
+    @Test
+    void malformedSetsAreRefusedAndNullClears() throws Exception {
+        TestServer t = ready();
+        save(t, shop("nether"));
+        JsonObject noSkin = new JsonObject();
+        noSkin.addProperty("gui", "shop");
+        t.receive(Protocol.LOOK_SET, noSkin);
+        assertEquals("mygui.look.bad_skin", t.last().str("key"));
+        t.receive(Protocol.LOOK_SET, skin("shop", "oak", "world"));
+        assertEquals("mygui.look.usage", t.last().str("key"));
+        JsonObject two = skin("shop", "oak", "all");
+        two.addProperty("group", "economy");
+        t.receive(Protocol.LOOK_SET, two);
+        assertEquals("mygui.look.usage", t.last().str("key"));
+        set(t, "shop", "oak", "all");
+        set(t, "shop", "stone", "self");
+        set(t, "shop", null, "self");
+        assertNull(t.server.playerData().skin(TestServer.PLAYER, "shop"));
+        assertEquals("oak", skinOf(t, "shop"));
+        set(t, "shop", null, "all");
+        assertNull(skinOf(t, "shop"));
+    }
+
+    @Test
+    void anOpenGuiGetsTheNewDesignRightAway() throws Exception {
+        TestServer t = ready();
+        save(t, shop("nether"));
+        t.server.openGui(TestServer.PLAYER, "shop", true);
+        int before = t.platform.sent.size();
+        set(t, "shop", "oak", "all");
+        boolean reopened = false;
+        for (int i = before; i < t.platform.sent.size(); i++) {
+            Envelope sent = EnvelopeCodec.decode(t.platform.sent.get(i), Limits.MAX_CLIENTBOUND_PACKET);
+            if (Protocol.GUI_OPEN.equals(sent.type())) {
+                reopened = true;
+                assertEquals("oak", GuiCodec.fromTree(sent.obj("gui")).background.skin);
+            }
+        }
+        assertTrue(reopened);
+    }
+
+    @Test
+    void anAliasCanBeClearedAndAnIdThatAppearsLaterWins() throws Exception {
+        TestServer t = ready();
+        save(t, shop("nether"));
+        assertNotNull(t.server.assignAlias(TestServer.PLAYER, false, "ghost", "x"));
+        assertNull(t.server.assignAlias(TestServer.PLAYER, false, "shop", "later"));
+        assertEquals(java.util.List.of("later"), t.server.aliases());
+        save(t, named("later"));
+        assertEquals("later", t.server.resolveGuiId("LATER"));
+        assertNull(t.server.resolveGuiId("../x"));
+        assertNull(t.server.resolveGuiId(null));
+        assertNull(t.server.assignAlias(null, true, "shop", null));
+        assertEquals(java.util.List.of(), t.server.aliases());
+        t.platform.perms.remove(Permissions.CREATOR);
+        assertEquals("mygui.error.no_permission", t.server.assignAlias(TestServer.PLAYER, false, "shop", "x").key());
+    }
+
+    @Test
+    void aDeletedGuiLeavesNothingForANewOneWithItsId() throws Exception {
+        TestServer t = ready();
+        save(t, shop("nether"));
+        set(t, "shop", "oak", "all");
+        assertNull(t.server.assignAlias(TestServer.PLAYER, false, "shop", "buy"));
+        assertTrue(t.server.deleteGui(TestServer.PLAYER, "shop"));
+        assertFalse(Files.exists(t.dir.resolve("look").resolve("shop.json")));
+        assertNull(t.server.resolveGuiId("buy"));
+    }
+
+    @Test
+    void aLockedPluginGuiOpensTheDesignListAndCanStillBeDuplicated() throws Exception {
+        TestServer t = ready();
+        GuiDefinition gui = shop("nether");
+        save(t, gui);
+        t.server.providers().save("shop", GuiCodec.toJson(gui), "Demo", "1");
+        assertTrue(t.server.openEditor(TestServer.PLAYER, "shop"));
+        assertEquals(Protocol.LOOK_OPEN, t.last().type());
+        JsonObject copy = new JsonObject();
+        copy.addProperty("gui", "shop");
+        copy.addProperty("copy", true);
+        t.receive(Protocol.EDITOR_LOAD, copy);
+        assertEquals(Protocol.EDITOR_LOAD_RESULT, t.last().type());
+    }
+
+    @Test
+    void lookOpensForCustomizeOnlyAndWithTheMod() throws Exception {
+        TestServer t = ready();
+        assertTrue(t.server.openLook(TestServer.PLAYER, null));
+        assertEquals(Protocol.LOOK_OPEN, t.last().type());
+        assertFalse(t.server.openLook(java.util.UUID.randomUUID(), null));
+        t.platform.perms.remove(Permissions.CUSTOMIZE);
+        assertFalse(t.server.openLook(TestServer.PLAYER, null));
+    }
+
+    @Test
+    void handEditedLookAndGroupFilesAreReportedAndLeftAlone() throws Exception {
+        TestServer t = ready();
+        for (String json : java.util.List.of("{\"schema\":99}", "{\"alias\":\"../x\"}", "{\"group\":\"A B\"}", "{\"skin\":\"nope\"}", "[]")) {
+            save(t, shop("nether"));
+            Path file = t.dir.resolve("look").resolve("shop.json");
+            Files.writeString(file, json);
+            t.server.reload(Map.of());
+            assertNotNull(t.server.assignAlias(TestServer.PLAYER, false, "shop", "x"));
+            refused(t, op("add", "any", "shop", null), "mygui.look.group_missing");
+            refused(t, op("remove", null, "shop", null), "mygui.error.storage");
+            assertEquals(json, Files.readString(file));
+        }
+        Files.writeString(t.dir.resolve("look").resolve("Bad Name.json"), "{}");
+        for (String json : java.util.List.of("{\"schema\":99,\"groups\":{}}", "{}", "{\"groups\":{\"A B\":\"T\"}}", "{\"groups\":{\"a\":[]}}", "{\"groups\":{\"a\":\" \"}}")) {
+            Path file = t.dir.resolve("groups.json");
+            Files.writeString(file, json);
+            t.server.reload(Map.of());
+            refused(t, op("create", "fresh", null, "T"), "mygui.error.storage");
+            assertEquals(json, Files.readString(file));
+        }
+    }
+
+    @Test
+    void aHandEditedPersonalSkinCountsAsUnset() throws Exception {
+        TestServer t = ready();
+        save(t, shop("nether"));
+        Files.createDirectories(t.dir.resolve("players"));
+        t.server.playerData().unload(TestServer.PLAYER);
+        for (String value : java.util.List.of("\"nope\"", "{}")) {
+            Files.writeString(t.dir.resolve("players").resolve(TestServer.PLAYER + ".json"), "{\"shop\":{\"$skin\":" + value + "}}");
+            t.server.playerData().unload(TestServer.PLAYER);
+            assertNull(t.server.playerData().skin(TestServer.PLAYER, "shop"));
+        }
+        assertNull(t.server.playerData().skin(null, "shop"));
+        assertNull(t.server.playerData().skin(TestServer.PLAYER, "../x"));
+        assertThrows(IllegalArgumentException.class, () -> t.server.playerData().setSkin(TestServer.PLAYER, "shop", "nope"));
+    }
+
+    @Test
+    void aPolicyThatReleasesSomethingKeepsTheEditorAndAPersonalRowSaysSo() throws Exception {
+        TestServer t = ready();
+        GuiDefinition gui = shop("nether");
+        gui.editPolicy = new io.zfzfg.mygui.common.model.EditPolicy();
+        gui.editPolicy.gui = new ArrayList<>(java.util.List.of(io.zfzfg.mygui.common.model.EditPolicy.TEXT));
+        save(t, gui);
+        t.server.providers().save("shop", GuiCodec.toJson(gui), "Demo", "1");
+        t.receive(Protocol.EDITOR_LIST, new JsonObject());
+        assertTrue(t.last().arr("guis").get(0).getAsJsonObject().get("editorOpen").getAsBoolean());
+        assertTrue(t.server.openEditor(TestServer.PLAYER, "shop"));
+        assertEquals(Protocol.EDITOR_OPEN, t.last().type());
+        set(t, "shop", "stone", "self");
+        JsonObject row = t.last().arr("guis").get(0).getAsJsonObject();
+        assertEquals("personal", row.get("skinFrom").getAsString());
+        assertEquals("stone", row.get("skin").getAsString());
+        assertEquals("Demo", row.get("provider").getAsString());
+        JsonObject noAlias = new JsonObject();
+        noAlias.addProperty("gui", "shop");
+        t.receive(Protocol.LOOK_ALIAS, noAlias);
+        assertEquals("mygui.look.usage", t.last().str("key"));
+        noAlias.addProperty("gui", "../x");
+        noAlias.add("alias", JsonNull.INSTANCE);
+        t.receive(Protocol.LOOK_ALIAS, noAlias);
+        assertEquals("mygui.error.gui_not_found", t.last().str("key"));
+    }
+
+    private static void refused(TestServer t, JsonObject body, String key) throws Exception {
+        t.receive(Protocol.LOOK_GROUP, body);
+        assertEquals(key, t.last().str("key"));
+    }
+
+    private TestServer ready() throws Exception {
+        TestServer t = new TestServer(temp.resolve("s" + n++));
+        t.platform.perms.add(Permissions.CREATOR);
+        t.platform.perms.add(Permissions.CUSTOMIZE);
+        t.platform.perms.add(Permissions.USE_ALL);
+        t.hello();
+        return t;
+    }
+
+    private static void save(TestServer t, GuiDefinition gui) throws Exception {
+        t.server.guis().save(gui);
+        t.server.reload(Map.of());
+    }
+
+    private static GuiDefinition shop(String skin) {
+        GuiDefinition gui = named("shop");
+        gui.background.skin = skin;
+        gui.background.texture = "tex";
+        gui.elements.getFirst().style.color = "#FF00FF00";
+        gui.elements.getFirst().style.variant = "danger";
+        Element own = new Element();
+        own.id = "mark";
+        own.type = ElementType.LABEL;
+        own.rect = new Rect(0, 12, 20, 10);
+        own.style.skin = "end";
+        own.style.color = "#FF0000FF";
+        gui.elements.add(own);
+        return gui;
+    }
+
+    private static GuiDefinition named(String id) {
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = id;
+        gui.title = id;
+        Element button = new Element();
+        button.id = "buy";
+        button.type = ElementType.BUTTON;
+        button.rect = new Rect(0, 0, 20, 10);
+        gui.elements = new ArrayList<>();
+        gui.elements.add(button);
+        return gui;
+    }
+
+    private static void set(TestServer t, String gui, String skin, String scope) {
+        t.receive(Protocol.LOOK_SET, skin(gui, skin, scope));
+    }
+
+    private static JsonObject skin(String gui, String skin, String scope) {
+        JsonObject body = new JsonObject();
+        body.addProperty("gui", gui);
+        body.addProperty("scope", scope);
+        if (skin == null) body.add("skin", JsonNull.INSTANCE);
+        else body.addProperty("skin", skin);
+        return body;
+    }
+
+    private static JsonObject op(String op, String id, String gui, String title) {
+        JsonObject body = new JsonObject();
+        if (op != null) body.addProperty("op", op);
+        if (id != null) body.addProperty("id", id);
+        if (gui != null) body.addProperty("gui", gui);
+        if (title != null) body.addProperty("title", title);
+        return body;
+    }
+
+    private static void add(TestServer t, String group, String gui) {
+        t.receive(Protocol.LOOK_GROUP, op("add", group, gui, null));
+    }
+
+    private static void setGroup(TestServer t, String group, String skin, String scope) {
+        JsonObject body = skin("ignored", skin, scope);
+        body.remove("gui");
+        body.addProperty("group", group);
+        t.receive(Protocol.LOOK_SET, body);
+    }
+
+    private static String skinOf(TestServer t, String id) throws Exception {
+        Path file = t.dir.resolve("look").resolve(id + ".json");
+        if (!Files.isRegularFile(file)) return null;
+        JsonObject root = com.google.gson.JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        return root.has("skin") ? root.get("skin").getAsString() : null;
+    }
+
+    private static Path guiFile(TestServer t, String id) {
+        return t.dir.resolve("guis").resolve(id + ".json");
+    }
+}

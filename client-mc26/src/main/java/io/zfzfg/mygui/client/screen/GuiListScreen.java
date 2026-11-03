@@ -27,14 +27,17 @@ import net.minecraft.network.chat.Component;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /** Scrollable GUI list: search, access, duplicate, delete, versions. */
 public final class GuiListScreen extends Screen implements ClientSession.Listener, EditorLook.Styled {
     private final EditorScreen editor;
     private final Ui ui = new Ui();
     private final List<JsonObject> rows = new ArrayList<>();
+    private final Map<String, String> groupTitles = new LinkedHashMap<>();
     private EditBox search;
     private EditBox extra;
     private boolean consoleOnly;
@@ -80,9 +83,18 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         int view = height - y - (accessGui != null || duplicateFrom != null ? 70 : 8);
         g.enableScissor(0, y, width, y + Math.max(0, view));
         int rowY = y - scroll;
-        for (JsonObject row : shown) {
-            if (rowY + 34 > y && rowY < y + view) drawRow(row, rowY, view + y);
-            rowY += 36;
+        Map<String, List<JsonObject>> byGroup = grouped(shown);
+        boolean headings = byGroup.size() > 1 || (!byGroup.isEmpty() && !byGroup.containsKey(""));
+        for (var entry : byGroup.entrySet()) {
+            if (headings) {
+                String heading = entry.getKey().isEmpty() ? Tr.s("mygui.look.group.none") : groupTitles.getOrDefault(entry.getKey(), entry.getKey());
+                if (rowY + 12 > y && rowY < y + view) ui.text(ui.clip(heading, width - 16), 8, rowY + 2, Theme.TEXT_MUTED);
+                rowY += 14;
+            }
+            for (JsonObject row : entry.getValue()) {
+                if (rowY + 34 > y && rowY < y + view) drawRow(row, rowY, view + y);
+                rowY += 36;
+            }
         }
         g.disableScissor();
         if (accessGui != null) drawAccess();
@@ -94,6 +106,20 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         ui.end();
         super.extractRenderState(g, mouseX, mouseY, partial);
         Toasts.render(g);
+    }
+
+    /** Named groups in server order, then whatever has none. A group only organises, so filters still apply per row. */
+    private Map<String, List<JsonObject>> grouped(List<JsonObject> shown) {
+        Map<String, List<JsonObject>> out = new LinkedHashMap<>();
+        for (String id : groupTitles.keySet()) out.put(id, new ArrayList<>());
+        List<JsonObject> loose = new ArrayList<>();
+        for (JsonObject row : shown) {
+            if (row.has("group")) out.computeIfAbsent(row.get("group").getAsString(), k -> new ArrayList<>()).add(row);
+            else loose.add(row);
+        }
+        out.values().removeIf(List::isEmpty);
+        if (!loose.isEmpty()) out.put("", loose);
+        return out;
     }
 
     private void drawRow(JsonObject row, int y, int limit) {
@@ -123,21 +149,36 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
             ui.text("!", width - 18, y + 4, Theme.WARNING);
             if (ui.hover(width - 22, y, 16, 16)) ui.tooltip(warningTip(row));
         }
-        int x = width - 280;
-        if (x < 520) x = 520;
+        boolean editorOpen = !row.has("editorOpen") || row.get("editorOpen").getAsBoolean();
+        // A plugin GUI only opens for what its policy releases, and the label says so
+        int openW = provider != null ? 100 : 48;
+        int total = (ClientSession.isCreator() ? 48 + (editorOpen ? openW + 4 : 0) + 74 : 0)
+                + (ClientSession.isCreator() || ClientSession.canManage() ? 56 : 0)
+                + (ClientSession.canManage() ? 56 : 0) + (ClientSession.canVersions() ? 36 : 0);
+        int cursor = Math.max(516, width - total - 10);
         if (ClientSession.isCreator()) {
-            ui.button(x, y + 16, 48, 14, Tr.c("mygui.list.open"), Ui.Kind.NORMAL, true, null, () -> open(id));
-            ui.button(x + 52, y + 16, 70, 14, Tr.c("mygui.list.duplicate"), Ui.Kind.GHOST, true, null, () -> startDuplicate(id));
+            ui.button(cursor, y + 16, 44, 14, Tr.c("mygui.list.design"), Ui.Kind.NORMAL, true, Tr.c("mygui.look.design.tip.creator"),
+                    () -> minecraft.gui.setScreen(new LookScreen(this, id)));
+            cursor += 48;
+            if (editorOpen) {
+                ui.button(cursor, y + 16, openW, 14, Tr.c(provider != null ? "mygui.list.released_fields" : "mygui.list.open"), Ui.Kind.NORMAL, true, null, () -> open(id));
+                cursor += openW + 4;
+            }
+            ui.button(cursor, y + 16, 70, 14, Tr.c("mygui.list.duplicate"), Ui.Kind.GHOST, true, null, () -> startDuplicate(id));
+            cursor += 74;
         }
         if (ClientSession.isCreator() || ClientSession.canManage()) {
             // An active plugin would only bring its GUI back, so it can be reset instead
-            if (provider != null && providerActive) ui.button(x + 126, y + 16, 52, 14, Tr.c("mygui.list.reset"), Ui.Kind.DANGER, true, Tr.c("mygui.list.reset.tip"), () -> confirmReset(id));
-            else ui.button(x + 126, y + 16, 52, 14, Tr.c("mygui.list.delete"), Ui.Kind.DANGER, true, null, () -> confirmDelete(row));
+            if (provider != null && providerActive) ui.button(cursor, y + 16, 52, 14, Tr.c("mygui.list.reset"), Ui.Kind.DANGER, true, Tr.c("mygui.list.reset.tip"), () -> confirmReset(id));
+            else ui.button(cursor, y + 16, 52, 14, Tr.c("mygui.list.delete"), Ui.Kind.DANGER, true, null, () -> confirmDelete(row));
+            cursor += 56;
         }
-        if (ClientSession.canManage())
-            ui.button(x + 182, y + 16, 52, 14, Tr.c("mygui.list.access"), Ui.Kind.NORMAL, true, null, () -> startAccess(row));
+        if (ClientSession.canManage()) {
+            ui.button(cursor, y + 16, 52, 14, Tr.c("mygui.list.access"), Ui.Kind.NORMAL, true, null, () -> startAccess(row));
+            cursor += 56;
+        }
         if (ClientSession.canVersions() && y + 16 < limit)
-            ui.button(x + 238, y + 16, 36, 14, Tr.c("mygui.editor.versions"), Ui.Kind.GHOST, true, null,
+            ui.button(cursor, y + 16, 36, 14, Tr.c("mygui.editor.versions"), Ui.Kind.GHOST, true, null,
                     () -> minecraft.gui.setScreen(new VersionsScreen(editor, id)));
     }
 
@@ -234,6 +275,7 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         }
         JsonObject body = new JsonObject();
         body.addProperty("gui", duplicateFrom);
+        body.addProperty("copy", true);
         duplicateRequest = ClientSession.request(Protocol.EDITOR_LOAD, body);
     }
 
@@ -293,6 +335,13 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
             case Protocol.EDITOR_LIST_RESULT -> {
                 ClientSession.applyRights(env);
                 rows.clear();
+                groupTitles.clear();
+                for (JsonElement item : env.arr("groups")) {
+                    if (item.isJsonObject() && item.getAsJsonObject().has("id")) {
+                        JsonObject group = item.getAsJsonObject();
+                        groupTitles.put(group.get("id").getAsString(), group.has("title") ? group.get("title").getAsString() : group.get("id").getAsString());
+                    }
+                }
                 for (JsonElement item : env.arr("guis")) if (item.isJsonObject()) rows.add(item.getAsJsonObject());
             }
             case Protocol.EDITOR_SAVED -> {

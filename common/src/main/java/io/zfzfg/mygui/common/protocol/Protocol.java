@@ -55,6 +55,15 @@ public final class Protocol {
     /** Puts a plugin's GUI back to what the plugin ships, as a new released version. */
     public static final String EDITOR_RESET = "editor.reset";
 
+    /** Opens the design list. Not the editor. */
+    public static final String LOOK_OPEN = "look.open";
+    public static final String LOOK_LIST = "look.list";
+    public static final String LOOK_LIST_RESULT = "look.list.result";
+    /** Personal or server-default design. Does not write the GUI file. */
+    public static final String LOOK_SET = "look.set";
+    public static final String LOOK_GROUP = "look.group";
+    public static final String LOOK_ALIAS = "look.alias";
+
     /** Upload kinds for {@link #EDITOR_COMMIT}, plus {@link #EDITOR_SAVED} kinds that are not uploads. */
     public static final String KIND_GUI = "gui";
     public static final String KIND_TEXTURE = "texture";

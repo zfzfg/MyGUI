@@ -42,4 +42,14 @@ public class EditPolicy {
     public static boolean allowsGui(EditPolicy policy, String group) {
         return policy != null && policy.gui != null && group != null && policy.gui.contains(group);
     }
+
+    /** Whether a creator still has something to change in the editor. An empty policy releases nothing. */
+    public boolean releasesAnything() {
+        if (gui != null && !gui.isEmpty()) return true;
+        if (defaults != null && !defaults.isEmpty()) return true;
+        if (zones != null && !zones.isEmpty()) return true;
+        if (elements == null) return false;
+        for (List<String> groups : elements.values()) if (groups != null && !groups.isEmpty()) return true;
+        return false;
+    }
 }

@@ -16,10 +16,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
-/** /mygui open|edit|list|close|reset|reload|info|access|versions|view|release */
+/** /mygui open|edit|list|close|reset|reload|info|access|versions|view|release|look|alias */
 final class MyGuiCommand implements CommandExecutor, TabCompleter {
     private static final List<String> SUBS = List.of(
-            "open", "edit", "list", "close", "reset", "reload", "info", "access", "versions", "view", "release", "dev");
+            "open", "edit", "list", "close", "reset", "reload", "info", "access", "versions", "view", "release", "look", "alias", "dev");
+    private static final List<String> GUI_COMMANDS = List.of("open", "edit", "info", "access", "versions", "view", "release", "alias");
     private final MyGuiPlugin plugin;
 
     MyGuiCommand(MyGuiPlugin plugin) {
@@ -42,6 +43,8 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             case "versions" -> versions(sender, args);
             case "view" -> view(sender, args);
             case "release" -> release(sender, args);
+            case "look" -> look(sender);
+            case "alias" -> alias(sender, args);
             case "dev" -> dev(sender, args);
             default -> msg.send(sender, "usage");
         }
@@ -55,7 +58,8 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             msg.send(sender, "usage");
             return;
         }
-        String gui = args[1].toLowerCase(Locale.ROOT);
+        String gui = resolve(sender, args[1]);
+        if (gui == null) return;
         boolean forOther = args.length >= 3;
         Player target;
         if (forOther) {
@@ -94,7 +98,11 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             deny(sender);
             return;
         }
-        String gui = args.length >= 2 ? args[1].toLowerCase(Locale.ROOT) : null;
+        String gui = null;
+        if (args.length >= 2) {
+            gui = resolve(sender, args[1]);
+            if (gui == null) return;
+        }
         if (core.openEditor(player.getUniqueId(), gui)) msg.send(sender, "editor_opening");
     }
 
@@ -196,7 +204,8 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             msg.send(sender, "usage");
             return;
         }
-        String gui = args[1].toLowerCase(Locale.ROOT);
+        String gui = resolve(sender, args[1]);
+        if (gui == null) return;
         UUID subject = null;
         String subjectName = null;
         if (args.length >= 3) {
@@ -239,7 +248,8 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             msg.send(sender, "access_usage");
             return;
         }
-        String gui = args[1].toLowerCase(Locale.ROOT);
+        String gui = resolve(sender, args[1]);
+        if (gui == null) return;
         String mode = args[2].toLowerCase(Locale.ROOT);
         String node = args.length >= 4 ? args[3] : null;
         try {
@@ -257,7 +267,8 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             msg.send(sender, "usage");
             return;
         }
-        String gui = args[1].toLowerCase(Locale.ROOT);
+        String gui = resolve(sender, args[1]);
+        if (gui == null) return;
         boolean deleting = args.length >= 3 && "delete".equalsIgnoreCase(args[2]);
         if (deleting) {
             if (!canDelete(sender)) {
@@ -319,7 +330,8 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             plugin.messages().send(sender, "usage");
             return;
         }
-        String gui = args[1].toLowerCase(Locale.ROOT);
+        String gui = resolve(sender, args[1]);
+        if (gui == null) return;
         int version = 0;
         if (args.length >= 3) {
             try {
@@ -344,7 +356,8 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             plugin.messages().send(sender, "usage");
             return;
         }
-        String gui = args[1].toLowerCase(Locale.ROOT);
+        String gui = resolve(sender, args[1]);
+        if (gui == null) return;
         int version;
         try {
             version = Integer.parseInt(args[2]);
@@ -386,8 +399,55 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             case "mygui.error.no_mod" -> "no_mod";
             case "mygui.error.version_old_base" -> "version_old_base";
             case "mygui.error.provider_broken" -> "provider_broken";
+            case "mygui.error.storage" -> "storage_error";
+            case "mygui.look.alias_taken" -> "alias_taken";
+            case "mygui.look.usage" -> "alias_usage";
             default -> "no_permission";
         };
+    }
+
+    private void look(CommandSender sender) {
+        Messages msg = plugin.messages();
+        if (!(sender instanceof Player player)) {
+            msg.send(sender, "players_only");
+            return;
+        }
+        if (!sender.hasPermission(Permissions.CUSTOMIZE)) {
+            deny(sender);
+            return;
+        }
+        if (plugin.core().openLook(player.getUniqueId(), null)) msg.send(sender, "look_opening");
+    }
+
+    private void alias(CommandSender sender, String[] args) {
+        Messages msg = plugin.messages();
+        boolean console = !(sender instanceof Player);
+        if (!console && !sender.hasPermission(Permissions.CREATOR)) {
+            deny(sender);
+            return;
+        }
+        if (args.length < 2) {
+            msg.send(sender, "alias_usage");
+            return;
+        }
+        String gui = resolve(sender, args[1]);
+        if (gui == null) return;
+        String name = args.length >= 3 ? args[2] : null;
+        try {
+            var result = plugin.core().assignAlias(actor(sender), console, gui, name);
+            if (result != null) msg.send(sender, messageKey(result.key()), result.args());
+            else if (name == null || name.isBlank()) msg.send(sender, "alias_cleared", gui);
+            else msg.send(sender, "alias_saved", gui, name.toLowerCase(Locale.ROOT));
+        } catch (IOException e) {
+            msg.send(sender, "storage_error", e.getMessage());
+        }
+    }
+
+    /** Id, or the GUI an alias points at. Sends the not-found line and returns null. */
+    private String resolve(CommandSender sender, String raw) {
+        String id = plugin.core().resolveGuiId(raw);
+        if (id == null) plugin.messages().send(sender, "gui_not_found", raw == null ? "" : raw);
+        return id;
     }
 
     private void deny(CommandSender sender) {
@@ -399,15 +459,18 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
         List<String> options = new ArrayList<>();
         String sub = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
         if (args.length == 1) options.addAll(SUBS);
-        else if (args.length == 2 && List.of("open", "edit", "info", "access", "versions", "view", "release").contains(sub))
+        else if (args.length == 2 && GUI_COMMANDS.contains(sub)) {
             options.addAll(plugin.core().guiIds());
-        else if (args.length == 3 && "access".equals(sub)) options.addAll(List.of("all", "admin", "permission"));
+            options.addAll(plugin.core().aliases());
+        } else if (args.length == 3 && "access".equals(sub)) options.addAll(List.of("all", "admin", "permission"));
         else if (args.length == 3 && "versions".equals(sub)) options.add("delete");
         else if (args.length == 4 && "versions".equals(sub) && "delete".equalsIgnoreCase(args[2])) {
             options.add("old");
-            for (VersionStore.VersionMeta row : plugin.core().versions().history(args[1].toLowerCase(Locale.ROOT))) options.add(Integer.toString(row.v));
+            String named = plugin.core().resolveGuiId(args[1]);
+            if (named != null) for (VersionStore.VersionMeta row : plugin.core().versions().history(named)) options.add(Integer.toString(row.v));
         } else if (args.length == 3 && List.of("view", "release").contains(sub)) {
-            for (VersionStore.VersionMeta row : plugin.core().versions().history(args[1].toLowerCase(Locale.ROOT))) options.add(Integer.toString(row.v));
+            String named = plugin.core().resolveGuiId(args[1]);
+            if (named != null) for (VersionStore.VersionMeta row : plugin.core().versions().history(named)) options.add(Integer.toString(row.v));
         } else if ((args.length == 3 && "open".equals(sub)) || (args.length == 3 && "info".equals(sub))
                 || (args.length == 2 && List.of("close", "reset").contains(sub)))
             Bukkit.getOnlinePlayers().forEach(p -> options.add(p.getName()));

@@ -6,6 +6,7 @@ import com.google.gson.JsonPrimitive;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.zfzfg.mygui.client.core.FieldEdits;
 import io.zfzfg.mygui.client.core.GuiFit;
+import io.zfzfg.mygui.client.core.GuiSkinChoice;
 import io.zfzfg.mygui.client.core.Skin;
 import io.zfzfg.mygui.client.core.StyleResolver;
 import io.zfzfg.mygui.client.core.Theme;
@@ -20,6 +21,7 @@ import io.zfzfg.mygui.client.ui.Tr;
 import io.zfzfg.mygui.client.ui.Ui;
 import io.zfzfg.mygui.common.Colors;
 import io.zfzfg.mygui.common.InputRules;
+import io.zfzfg.mygui.common.SkinOverride;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
@@ -57,17 +59,24 @@ public final class PlayerGuiScreen extends Screen {
     /** Old server version: banner, and no clicks at all. */
     private final boolean versionPreview;
     private final int previewVersion;
+    /** Mod-menu design applied on top of a file or server skin. Null when the server choice stays. */
+    private String globalSkin;
 
     public PlayerGuiScreen(GuiDefinition gui, JsonObject overrides, boolean mayCustomize) {
-        this(gui, overrides, mayCustomize, null, false, 0);
+        this(gui, overrides, mayCustomize, null, false, 0, null);
     }
 
     public PlayerGuiScreen(GuiDefinition gui, JsonObject overrides, boolean mayCustomize, Screen previewParent) {
-        this(gui, overrides, mayCustomize, previewParent, false, 0);
+        this(gui, overrides, mayCustomize, previewParent, false, 0, null);
     }
 
     public PlayerGuiScreen(GuiDefinition gui, JsonObject overrides, boolean mayCustomize, Screen previewParent,
                            boolean versionPreview, int previewVersion) {
+        this(gui, overrides, mayCustomize, previewParent, versionPreview, previewVersion, null);
+    }
+
+    public PlayerGuiScreen(GuiDefinition gui, JsonObject overrides, boolean mayCustomize, Screen previewParent,
+                           boolean versionPreview, int previewVersion, String skinFrom) {
         super(Component.literal(gui.title == null || gui.title.isEmpty() ? gui.id : gui.title));
         this.gui = gui;
         this.overrides = overrides;
@@ -75,6 +84,10 @@ public final class PlayerGuiScreen extends Screen {
         this.previewParent = previewParent;
         this.versionPreview = versionPreview;
         this.previewVersion = previewVersion;
+        if (!versionPreview && GuiSkinChoice.applyGlobal(skinFrom, EditorLook.settings().guiSkin)) {
+            SkinOverride.applyInPlace(gui, EditorLook.settings().guiSkin);
+            globalSkin = EditorLook.settings().guiSkin;
+        }
         state.hasUnsaved = this::readsUnsaved;
         fillFields();
     }
@@ -175,6 +188,14 @@ public final class PlayerGuiScreen extends Screen {
         } else if (tip == null && hov != null && hov.type == ElementType.SLIDER) {
             ui.tooltip(Component.literal(state.value(hov)));
         }
+        if (mayCustomize && previewParent == null && !versionPreview) {
+            ui.button(width - 74, 4, 66, 14, Tr.c("mygui.look.design"), Ui.Kind.NORMAL, true, Tr.c("mygui.look.design.tip"),
+                    () -> {
+                        // Comes back here, and the server's open GUI stays valid so a new design arrives right away
+                        keepSessionOnce();
+                        minecraft.gui.setScreen(new LookScreen(this, gui.id));
+                    });
+        }
         if (popup != null) {
             ui.overlay();
             popup.render(ui);
@@ -235,6 +256,7 @@ public final class PlayerGuiScreen extends Screen {
             if (!ui.click(event)) popup = null;
             return true;
         }
+        if (ui.click(event)) return true;
         double gx = (event.x() - ox) / scale, gy = (event.y() - oy) / scale;
         Element e = interactiveAt(gx, gy);
         state.focusedInput = null;
@@ -406,6 +428,13 @@ public final class PlayerGuiScreen extends Screen {
                 }
             }
         }
+        if (globalSkin != null) SkinOverride.applyInPlace(gui, globalSkin);
+    }
+
+    /** A live update can name a new source. Personal choices are already in the elements the server sent. */
+    public void noteSkin(String skinFrom) {
+        if (skinFrom == null) return;
+        globalSkin = GuiSkinChoice.applyGlobal(skinFrom, EditorLook.settings().guiSkin) ? EditorLook.settings().guiSkin : null;
     }
 
     /** Bound fields follow the server, except while the player is using one or holds unsaved input in it. */

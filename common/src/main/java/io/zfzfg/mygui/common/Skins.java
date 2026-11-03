@@ -13,6 +13,6 @@ public final class Skins {
     private Skins() {}
 
     public static boolean isValid(String id) {
-        return FLAT.equals(id) || IDS.contains(id);
+        return id != null && (FLAT.equals(id) || IDS.contains(id));
     }
 }

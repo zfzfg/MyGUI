@@ -1,14 +1,17 @@
 package io.zfzfg.mygui.client.screen;
 
 import io.zfzfg.mygui.client.core.EditorSettings;
+import io.zfzfg.mygui.client.core.Skin;
 import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.client.core.ThemePalette;
 import io.zfzfg.mygui.client.ui.ColorPopup;
 import io.zfzfg.mygui.client.ui.EditorLook;
+import io.zfzfg.mygui.client.ui.ListPopup;
 import io.zfzfg.mygui.client.ui.Popup;
 import io.zfzfg.mygui.client.ui.Tr;
 import io.zfzfg.mygui.client.ui.Ui;
 import io.zfzfg.mygui.common.Colors;
+import io.zfzfg.mygui.common.Skins;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -110,6 +113,7 @@ public final class EditorSettingsScreen extends Screen implements EditorLook.Set
         y += ROW + 2;
         ui.checkbox(formX, y + 1, formW, Tr.c("mygui.settings.reduce_motion"), s().reduceMotion, () -> change(() -> s().reduceMotion = !s().reduceMotion));
         y += ROW + 2;
+        y = guiSkinRow(y);
 
         int bw = (formW - 4) / 2;
         ui.button(formX, y, bw, 16, Tr.c("mygui.settings.reset"), Ui.Kind.NORMAL, true, null, () -> {
@@ -150,6 +154,42 @@ public final class EditorSettingsScreen extends Screen implements EditorLook.Set
                 rebuildWidgets();
             }));
         }
+    }
+
+    /** The design players see on every server. Separate from the editor's own colour scheme above. */
+    private int guiSkinRow(int y) {
+        String label = ui.clip(Tr.s("mygui.settings.gui_skin"), LABEL_W - 2);
+        ui.text(label, formX, y + 3, Theme.TEXT_MUTED);
+        if (ui.hover(formX, y, LABEL_W, Theme.FIELD_H) && popup == null) ui.tooltip(Tr.c("mygui.settings.gui_skin.tip"));
+        String current = s().guiSkin == null ? Tr.s("mygui.settings.gui_skin.server") : Tr.s(skinKey(s().guiSkin));
+        ui.button(formX + LABEL_W, y, formW - LABEL_W, Theme.FIELD_H, net.minecraft.network.chat.Component.literal(current),
+                Ui.Kind.NORMAL, true, Tr.c("mygui.settings.gui_skin.tip"), () -> popup = skinMenu(y + Theme.FIELD_H));
+        return y + ROW + 2;
+    }
+
+    private Popup skinMenu(int y) {
+        List<ListPopup.Option> options = new ArrayList<>();
+        options.add(new ListPopup.Option(Tr.c("mygui.settings.gui_skin.server"), () -> pickSkin(null), s().guiSkin == null, false));
+        options.add(ListPopup.Option.swatch(Tr.c("mygui.design.flat"), () -> pickSkin(Skins.FLAT), Skins.FLAT.equals(s().guiSkin), 0xFFC6C6C6));
+        for (int i = 0; i < Skin.MENU.size(); i++) {
+            options.add(ListPopup.Option.header(Tr.c("mygui.design.group." + Skin.MENU_GROUPS.get(i))));
+            for (String id : Skin.MENU.get(i)) {
+                Skin skin = Skin.of(id);
+                options.add(ListPopup.Option.swatch(Tr.c("mygui.design." + id), () -> pickSkin(id), id.equals(s().guiSkin), skin.panel()));
+            }
+        }
+        return new ListPopup(formX + LABEL_W, y, 140, width, height, options, null, () -> popup = null, ui);
+    }
+
+    private void pickSkin(String id) {
+        s().guiSkin = id;
+        changed();
+        popup = null;
+        rebuildWidgets();
+    }
+
+    private static String skinKey(String id) {
+        return Skins.FLAT.equals(id) ? "mygui.design.flat" : "mygui.design." + id;
     }
 
     private void canvasRow(int y) {

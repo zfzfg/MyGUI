@@ -85,7 +85,7 @@ Das letzte Paket `editor.commit{upload, kind, sha256, message, release, baseVers
 | C→S | `hello` | Protokoll, Mod-Version, MC-Version, Sprache |
 | S→C | `welcome` | Protokoll, `serverType`, `creator`, `manage`, `console`, `versions`, Limits, `papiEnabled`. Nur an Creator und Verwalter: `allowedPapi`, `dataSources` |
 | S→C | `error` / `toast` | Übersetzungsschlüssel + Argumente |
-| S→C | `gui.open` / `gui.close` | Spielersicht anzeigen / schließen. `preview` markiert eine alte Version |
+| S→C | `gui.open` / `gui.close` | Spielersicht anzeigen / schließen. `preview` markiert eine alte Version. `skinFrom` (`personal`, `server`, `file`) nennt die Herkunft des Designs: Der Client legt sein globales `guiSkin` nur bei `server` und `file` darüber. Ändert sich ein Design, bekommen offene GUIs ein neues `gui.open`, weil `gui.update` den Hintergrund nicht trägt |
 | S→C | `gui.update` | Live-Aktualisierung bei offener GUI: pro Element `text`, `tooltip`, `disabled`, `item` und aus `bind` `icon`, `min`, `max`, `value`, `checked`, `input`, außerdem `title` und die Element-Liste. Ein Regler, den der Spieler gerade zieht, wird nicht überschrieben |
 | C→S | `gui.click` | Element angeklickt. `values` trägt die Felder aus `action.inputs`, `persist` die Felder, die der Server behalten soll |
 | C→S | `gui.closed` | GUI geschlossen, optional mit `persist` |
@@ -94,17 +94,19 @@ Das letzte Paket `editor.commit{upload, kind, sha256, message, release, baseVers
 | C→S | `texture.request` | fehlende Hashes |
 | S→C | `texture.chunk` | Texturdaten |
 | C→S | `editor.list` / `editor.load` / `editor.delete` | Editor-Verwaltung. `load` kann eine Version nennen |
-| S→C | `editor.list.result` / `editor.load.result` / `editor.saved` | Antworten, inklusive Rechte-Flags und Versionsstand. `editor.list.result` trägt `catalog`: Spalten pro Datenquelle, Einträge aus `papi.allow`, `papiEnabled`, `actions` und `values` aus Plugins. Zeilen in `guis` und `editor.load.result` tragen bei Plugin-GUIs `provider` und `providerActive`, Verlauf und geladene Versionen `oldBase` |
+| S→C | `editor.list.result` / `editor.load.result` / `editor.saved` | Antworten, inklusive Rechte-Flags und Versionsstand. `editor.list.result` trägt `catalog`: Spalten pro Datenquelle, Einträge aus `papi.allow`, `papiEnabled`, `actions` und `values` aus Plugins. Zeilen in `guis` und `editor.load.result` tragen bei Plugin-GUIs `provider` und `providerActive`, Zeilen außerdem `group` und `editorOpen`, die Antwort `groups`. `editor.load` mit `copy` liest auch eine Plugin-GUI ohne Freigabe, nur fürs Duplizieren, Verlauf und geladene Versionen `oldBase` |
 | C→S | `editor.chunk` / `editor.commit` | Upload von GUI-JSON oder PNG |
 | C→S | `editor.access` | Öffnen-Regel ändern (`mygui.manage`) |
 | C→S | `editor.reset` | Plugin-GUI auf den Stand des Plugins zurücksetzen, als neue freigegebene Version (`mygui.creator` oder `mygui.manage`) |
 | C→S | `editor.versions` / `editor.release` / `editor.version.delete` | Verlauf, Freigeben, Löschen |
 | C→S | `editor.suggest` / `editor.test` | Befehlsvorschläge und ein echter Testlauf |
 | C→S | `editor.resolve` | Echte Werte von bis zu 64 Platzhaltern für den fragenden Creator, Antwort `editor.resolve.result` |
+| S→C | `look.open` | Öffnet die Design-Liste. Kein Editor |
+| C→S | `look.list` / `look.set` / `look.group` / `look.alias` | Design wählen, Gruppen und Aliase. `look.list` und `look.set` brauchen `mygui.customize`, Gruppen und Aliase `mygui.creator`. `scope: all` setzt den Server-Standard und schreibt die GUI-Datei nicht. `skin: null` entfernt die Wahl. `scope: self` auf Gruppe oder Pack trifft nur GUIs, die der Spieler öffnen darf |
 
 ### Editor-Einstellungen (nur Client)
 
-`EditorSettings` und `ThemePalette` (client-common) beschreiben persönliche Einstellungen, gespeichert in `.minecraft/config/mygui-editor.json`. `EditorLook` (client-mc26) setzt beim Öffnen eines Editor-Screens die `Theme`-Tokens und die ganzzahlige GUI-Skalierung des Fensters und nimmt beides beim Verlassen zurück, damit Spieleransicht und Vorschau unverändert bleiben. Mod Menu ist optional (Entrypoint `modmenu`, nicht in der Jar). Protokoll und Server sind nicht betroffen.
+`EditorSettings` und `ThemePalette` (client-common) beschreiben persönliche Einstellungen, gespeichert in `.minecraft/config/mygui-editor.json`. `guiSkin` ist dort das Pixel-Design, das dieser Client auf jedem Server sieht, solange er für die einzelne GUI nichts Persönliches gespeichert hat. Fehlt es, gilt der Server-Standard. Das ist nicht das Farbschema des Editors. `EditorLook` (client-mc26) setzt beim Öffnen eines Editor-Screens die `Theme`-Tokens und die ganzzahlige GUI-Skalierung des Fensters und nimmt beides beim Verlassen zurück, damit Spieleransicht und Vorschau unverändert bleiben. Mod Menu ist optional (Entrypoint `modmenu`, nicht in der Jar).
 
 ### Texturverteilung ohne Resource Pack
 
@@ -287,10 +289,12 @@ Fällt ein Schritt beim Speichern aus, geht der Index im Speicher auf den Stand 
 ### Spieleranpassungen (`plugins/MyGUI/players/<uuid>.json`)
 
 ```json
-{ "shop": { "btn_buy": { "style.color": "#FF3A7BD5" }, "volume": { "value": "70" } } }
+{ "shop": { "$skin": "oak", "btn_buy": { "style.color": "#FF3A7BD5" }, "volume": { "value": "70" } } }
 ```
 
-Die Werte werden **serverseitig** gespeichert, damit Admins sie einsehen und zurücksetzen können und sie auf jedem Gerät gelten. Gespeichert wird nur, was das Element in `playerEditable` freigibt, und unter `value` der letzte Wert eines Felds mit `persist`. Eine defekte Datei wird gemeldet und nicht überschrieben: Der Spieler arbeitet ohne Anpassungen weiter, Änderungen schlagen fehl, bis ein Admin sie repariert hat und der Spieler neu joint.
+Die Werte werden **serverseitig** gespeichert, damit Admins sie einsehen und zurücksetzen können und sie auf jedem Gerät gelten. Gespeichert wird nur, was das Element in `playerEditable` freigibt, und unter `value` der letzte Wert eines Felds mit `persist`. `$skin` ist das Pixel-Design, das dieser Spieler für diese GUI auf diesem Server sieht. Es ist kein Elementname. Fehlt es, gilt der Server-Standard, und ohne den das Design aus der GUI-Datei. Eine defekte Datei wird gemeldet und nicht überschrieben: Der Spieler arbeitet ohne Anpassungen weiter, Änderungen schlagen fehl, bis ein Admin sie repariert hat und der Spieler neu joint.
+
+Der Server-Standard, der Alias und die Gruppe liegen in `look/<id>.json`, die Gruppennamen in `groups.json`. Beides ist keine GUI-Datei: ein Plugin-Update und eine neue Version fassen es nicht an, und eine defekte Datei sperrt die GUI nicht. Eine Gruppe ordnet nur die Liste und setzt beim Anwenden das Design der aktuellen Mitglieder. `/mygui open` und die anderen Verwaltungsbefehle nehmen den Alias, ein `open_gui`-Knopf bleibt bei der Id. Spieler ohne `mygui.creator` öffnen den Editor nicht. `/mygui look` zeigt nur die Design-Liste. Eine Plugin-GUI, deren `editPolicy` nichts freigibt, hat auch für Creator keinen Editor, das Design lässt sich trotzdem setzen. Wird eine GUI gelöscht, geht ihre `look/<id>.json` mit, damit eine neue GUI mit derselben Id nichts erbt.
 
 ---
 

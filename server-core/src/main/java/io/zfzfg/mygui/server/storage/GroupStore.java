@@ -1,0 +1,124 @@
+package io.zfzfg.mygui.server.storage;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import io.zfzfg.mygui.common.CommandText;
+import io.zfzfg.mygui.common.GuiCodec;
+import io.zfzfg.mygui.common.Ids;
+import io.zfzfg.mygui.common.Limits;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.logging.Logger;
+
+/**
+ * {@code groups.json}: id to title. Membership lives on each GUI in {@link LookStore}.
+ * A broken file is left in place. Headings then fall back to the id stored on the GUI.
+ */
+public final class GroupStore {
+    public static final int SCHEMA = 1;
+
+    private final Path file;
+    private final Logger log;
+    private final Map<String, String> titles = new LinkedHashMap<>();
+    private boolean broken;
+
+    public GroupStore(Path file, Logger log) {
+        this.file = file;
+        this.log = log;
+    }
+
+    public synchronized List<String> loadAll() {
+        titles.clear();
+        broken = false;
+        if (!Files.isRegularFile(file)) return List.of();
+        try {
+            JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+            if (root.has("schema") && !root.get("schema").isJsonNull() && root.get("schema").getAsInt() != SCHEMA)
+                throw new IllegalStateException("schema");
+            JsonObject groups = root.getAsJsonObject("groups");
+            if (groups == null) throw new IllegalStateException("groups");
+            if (groups.size() > Limits.MAX_GROUPS) throw new IllegalStateException("too many");
+            List<String> ids = new java.util.ArrayList<>(groups.keySet());
+            ids.sort(String::compareTo);
+            for (String id : ids) {
+                if (!Ids.isValid(id) || !groups.get(id).isJsonPrimitive()) throw new IllegalStateException("id");
+                String title = groups.get(id).getAsString();
+                if (!validTitle(title)) throw new IllegalStateException("title");
+                titles.put(id, title);
+            }
+        } catch (RuntimeException | IOException e) {
+            broken = true;
+            titles.clear();
+            log.warning("Group file is broken and stays as it is: " + e.getMessage());
+            return List.of(file.getFileName().toString());
+        }
+        return List.of();
+    }
+
+    public synchronized boolean isBroken() {
+        return broken;
+    }
+
+    public synchronized boolean known(String id) {
+        return id != null && titles.containsKey(id);
+    }
+
+    /** Sorted by id, so the list does not jump around. */
+    public synchronized Map<String, String> all() {
+        return new TreeMap<>(titles);
+    }
+
+    public synchronized String title(String id) {
+        String title = titles.get(id);
+        return title == null ? id : title;
+    }
+
+    public synchronized void create(String id, String title) throws IOException {
+        ensureWritable();
+        if (!Ids.isValid(id)) throw new IllegalArgumentException("id");
+        if (titles.containsKey(id)) throw new IllegalArgumentException("exists");
+        if (titles.size() >= Limits.MAX_GROUPS) throw new IllegalArgumentException("full");
+        if (!validTitle(title)) throw new IllegalArgumentException("title");
+        titles.put(id, title);
+        write();
+    }
+
+    public synchronized void rename(String id, String title) throws IOException {
+        ensureWritable();
+        if (!titles.containsKey(id)) throw new IllegalArgumentException("missing");
+        if (!validTitle(title)) throw new IllegalArgumentException("title");
+        titles.put(id, title);
+        write();
+    }
+
+    public synchronized void delete(String id) throws IOException {
+        ensureWritable();
+        if (!titles.containsKey(id)) return;
+        titles.remove(id);
+        write();
+    }
+
+    public static boolean validTitle(String title) {
+        return title != null && !title.isBlank() && title.length() <= Limits.MAX_GROUP_TITLE && !CommandText.hasControl(title);
+    }
+
+    private void ensureWritable() throws IOException {
+        if (broken) throw new IOException("Not overwriting the broken group file " + file);
+    }
+
+    private void write() throws IOException {
+        JsonObject groups = new JsonObject();
+        titles.forEach(groups::addProperty);
+        JsonObject root = new JsonObject();
+        root.addProperty("schema", SCHEMA);
+        root.add("groups", groups);
+        AtomicFiles.write(file, GuiCodec.GSON.toJson(root));
+    }
+}

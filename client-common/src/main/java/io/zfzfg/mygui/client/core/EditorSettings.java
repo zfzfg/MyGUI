@@ -7,6 +7,7 @@ import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import io.zfzfg.mygui.common.Colors;
 import io.zfzfg.mygui.common.Placeholders;
+import io.zfzfg.mygui.common.Skins;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -35,6 +36,11 @@ public final class EditorSettings {
     public List<Integer> recentColors = new ArrayList<>();
     /** Newest first, placeholder keys as inserted from the value picker. */
     public List<String> recentValues = new ArrayList<>();
+    /**
+     * Pixel design used on every server when a GUI has no personal choice there.
+     * Null follows whatever the server set.
+     */
+    public String guiSkin;
 
     public ThemePalette palette() {
         return ThemePalette.byId(preset);
@@ -73,6 +79,8 @@ public final class EditorSettings {
         s.gridStrength = Math.clamp(intOf(o, "gridStrength", s.gridStrength), GRID_WEAK, GRID_STRONG);
         s.showGrid = boolOf(o, "showGrid", s.showGrid);
         s.reduceMotion = boolOf(o, "reduceMotion", s.reduceMotion);
+        String guiSkin = stringOf(o, "guiSkin");
+        if (Skins.isValid(guiSkin)) s.guiSkin = guiSkin;
         int size = intOf(o, "gridSize", s.gridSize);
         for (int g : GRID_SIZES) if (g == size) s.gridSize = size;
         JsonElement recent = o.get("recentColors");
@@ -102,6 +110,7 @@ public final class EditorSettings {
         o.addProperty("showGrid", showGrid);
         o.addProperty("gridSize", gridSize);
         o.addProperty("reduceMotion", reduceMotion);
+        if (guiSkin != null) o.addProperty("guiSkin", guiSkin);
         JsonArray recent = new JsonArray();
         for (int color : recentColors) recent.add(Colors.format(color));
         o.add("recentColors", recent);

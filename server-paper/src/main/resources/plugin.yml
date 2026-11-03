@@ -9,7 +9,7 @@ commands:
   mygui:
     aliases: [gui]
     description: MyGUI öffnen, bearbeiten und verwalten
-    usage: /mygui <open|edit|list|close|reset|reload|info|access|versions|view|release>
+    usage: /mygui <open|edit|list|close|reset|reload|info|access|versions|view|release|look|alias>
 permissions:
   mygui.*:
     description: All editor and admin rights
@@ -47,5 +47,5 @@ permissions:
     description: Open every GUI (or one GUI with mygui.use.<gui>)
     default: true
   mygui.customize:
-    description: Change properties a GUI releases to players, such as colours
+    description: Choose the design of a GUI for yourself and change properties it releases, such as colours
     default: true

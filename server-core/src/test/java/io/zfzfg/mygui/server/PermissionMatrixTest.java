@@ -41,7 +41,11 @@ class PermissionMatrixTest {
             Map.entry(Protocol.EDITOR_RESET, Set.of(C, M)),
             Map.entry(Protocol.EDITOR_VERSION_DELETE, Set.of(C, M)),
             Map.entry(Protocol.EDITOR_ACCESS, Set.of(M)),
-            Map.entry(Protocol.EDITOR_VERSIONS, Set.of(V)));
+            Map.entry(Protocol.EDITOR_VERSIONS, Set.of(V)),
+            Map.entry(Protocol.LOOK_LIST, Set.of(Permissions.CUSTOMIZE)),
+            Map.entry(Protocol.LOOK_SET, Set.of(Permissions.CUSTOMIZE)),
+            Map.entry(Protocol.LOOK_GROUP, Set.of(C)),
+            Map.entry(Protocol.LOOK_ALIAS, Set.of(C)));
 
     /** Messages for every player. Their own handlers check what is inside. */
     private static final Set<String> OPEN_TO_ALL = Set.of(Protocol.HELLO, Protocol.GUI_CLICK, Protocol.GUI_CLOSED, Protocol.GUI_CUSTOM, Protocol.TEXTURE_REQUEST);
@@ -49,7 +53,8 @@ class PermissionMatrixTest {
     /** Only the server sends these. */
     private static final Set<String> CLIENTBOUND = Set.of(Protocol.WELCOME, Protocol.ERROR, Protocol.TOAST, Protocol.GUI_OPEN, Protocol.GUI_CLOSE,
             Protocol.GUI_UPDATE, Protocol.GUI_OPEN_URL, Protocol.GUI_CUSTOM_RESULT, Protocol.TEXTURE_CHUNK, Protocol.EDITOR_OPEN, Protocol.EDITOR_LIST_RESULT,
-            Protocol.EDITOR_LOAD_RESULT, Protocol.EDITOR_SAVED, Protocol.EDITOR_REJECTED, Protocol.EDITOR_VERSIONS_RESULT, Protocol.EDITOR_SUGGEST_RESULT, Protocol.EDITOR_RESOLVE_RESULT);
+            Protocol.EDITOR_LOAD_RESULT, Protocol.EDITOR_SAVED, Protocol.EDITOR_REJECTED, Protocol.EDITOR_VERSIONS_RESULT, Protocol.EDITOR_SUGGEST_RESULT, Protocol.EDITOR_RESOLVE_RESULT,
+            Protocol.LOOK_OPEN, Protocol.LOOK_LIST_RESULT);
 
     /** Handled apart from the matrix because it answers with an error, not a rejection. */
     private static final Set<String> VIEW = Set.of(Protocol.GUI_VIEW);

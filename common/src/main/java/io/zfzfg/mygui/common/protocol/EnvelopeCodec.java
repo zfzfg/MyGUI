@@ -19,6 +19,8 @@ import java.util.zip.GZIPOutputStream;
  * Ab {@link #GZIP_THRESHOLD} Bytes wird komprimiert.
  */
 public final class EnvelopeCodec {
+    /** Keeps an explicit JSON null: {@code look.set} and {@code look.alias} use it to clear a value. */
+    private static final com.google.gson.Gson WIRE = new com.google.gson.GsonBuilder().disableHtmlEscaping().serializeNulls().create();
     public static final int FLAG_GZIP = 1;
     public static final int GZIP_THRESHOLD = 8 * 1024;
     private static final int MAX_DEPTH = 32;
@@ -31,7 +33,7 @@ public final class EnvelopeCodec {
         root.addProperty("t", env.type());
         if (env.id() != null) root.addProperty("id", env.id());
         root.add("body", env.body());
-        byte[] json = GuiCodec.GSON.toJson(root).getBytes(StandardCharsets.UTF_8);
+        byte[] json = WIRE.toJson(root).getBytes(StandardCharsets.UTF_8);
         boolean gzip = json.length >= GZIP_THRESHOLD;
         byte[] payload = gzip ? gzip(json) : json;
         byte[] out = new byte[payload.length + 1];

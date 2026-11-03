@@ -55,6 +55,9 @@ public final class Limits {
     public static final int MAX_GUI_JSON_BYTES = 512 * 1024;
     /** Fragments one plugin GUI can pull in. */
     public static final int MAX_INCLUDES = 16;
+    /** Creator-made GUI groups. They only organise the list and apply a design in one step. */
+    public static final int MAX_GROUPS = 64;
+    public static final int MAX_GROUP_TITLE = 48;
 
     /** Vanilla begrenzt Custom Payloads vom Client auf 32767 Bytes. */
     public static final int MAX_SERVERBOUND_PACKET = 32_000;

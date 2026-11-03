@@ -4,6 +4,7 @@ import io.zfzfg.mygui.client.core.image.ImageConverter;
 import io.zfzfg.mygui.client.core.image.ImageConverter.Pixels;
 import io.zfzfg.mygui.client.core.image.ImageConverter.Settings;
 import io.zfzfg.mygui.common.PreviewView;
+import io.zfzfg.mygui.common.Skins;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
@@ -65,9 +66,23 @@ class ClientCoreTest {
         assertEquals(EditorSettings.MAX_SCALE, r.scale);
         assertEquals("midnight", r.preset);
         assertNull(r.canvasColor);
+        assertNull(r.guiSkin);
+        EditorSettings oak = EditorSettings.parse("{\"guiSkin\":\"oak\"}");
+        assertEquals("oak", oak.guiSkin);
+        assertNull(EditorSettings.parse("{\"guiSkin\":\"nope\"}").guiSkin);
         assertEquals(EditorSettings.GRID_WEAK, r.gridStrength);
         assertEquals(4, r.gridSize);
         assertTrue(r.showGrid);
+    }
+
+    @Test
+    void globalDesignFollowsTheServerWhenAPersonalChoiceExists() {
+        assertFalse(GuiSkinChoice.applyGlobal("personal", "oak"));
+        assertFalse(GuiSkinChoice.applyGlobal("file", null));
+        assertFalse(GuiSkinChoice.applyGlobal("file", "nope"));
+        assertFalse(GuiSkinChoice.applyGlobal("preview", "oak"));
+        assertTrue(GuiSkinChoice.applyGlobal("file", "oak"));
+        assertTrue(GuiSkinChoice.applyGlobal("server", Skins.FLAT));
     }
 
     @Test

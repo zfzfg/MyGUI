@@ -1,0 +1,441 @@
+package io.zfzfg.mygui.client.screen;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
+import io.zfzfg.mygui.client.core.GuiSkinChoice;
+import io.zfzfg.mygui.client.core.Skin;
+import io.zfzfg.mygui.client.core.Theme;
+import io.zfzfg.mygui.client.net.ClientSession;
+import io.zfzfg.mygui.client.ui.ConfirmDialog;
+import io.zfzfg.mygui.client.ui.EditorLook;
+import io.zfzfg.mygui.client.ui.ListPopup;
+import io.zfzfg.mygui.client.ui.Popup;
+import io.zfzfg.mygui.client.ui.Toasts;
+import io.zfzfg.mygui.client.ui.Tr;
+import io.zfzfg.mygui.client.ui.Ui;
+import io.zfzfg.mygui.common.CommandText;
+import io.zfzfg.mygui.common.Ids;
+import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.Skins;
+import io.zfzfg.mygui.common.protocol.Envelope;
+import io.zfzfg.mygui.common.protocol.Protocol;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Picks a pixel design without opening the editor. Players only change their own look, one GUI at a time.
+ * Creators can also set the server default, an alias and groups.
+ */
+public final class LookScreen extends Screen implements ClientSession.Listener, EditorLook.Styled {
+    private static final int ROW = 40;
+    private static final int HEAD = 16;
+
+    private final Screen parent;
+    /** When set, only this GUI is shown. That is the button on an open GUI. */
+    private final String focus;
+    private final Ui ui = new Ui();
+    private final List<JsonObject> rows = new ArrayList<>();
+    private final Map<String, String> groupTitles = new LinkedHashMap<>();
+    private EditBox search;
+    private EditBox extra;
+    private Popup popup;
+    private int scroll;
+    private int contentHeight;
+    private boolean creator;
+    /** alias, create or rename. */
+    private String bar;
+    private String barId;
+
+    public LookScreen(Screen parent, String focus) {
+        super(Tr.c("mygui.look.title"));
+        this.parent = parent;
+        this.focus = focus;
+    }
+
+    /** The open GUI this picker returns to, or null when it came from a command or a list. */
+    public PlayerGuiScreen guiBehind() {
+        return parent instanceof PlayerGuiScreen gui ? gui : null;
+    }
+
+    @Override
+    protected void init() {
+        EditorLook.enter(this);
+        if (focus == null) {
+            search = new EditBox(font, 8, 22, 160, 14, Tr.c("mygui.look.search"));
+            search.setMaxLength(48);
+            search.setHint(Tr.c("mygui.look.search"));
+            addRenderableWidget(search);
+        }
+        if (rows.isEmpty()) ClientSession.request(Protocol.LOOK_LIST, new JsonObject());
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
+    @Override
+    public void onEnvelope(Envelope env) {
+        if (!Protocol.LOOK_LIST_RESULT.equals(env.type())) return;
+        creator = env.bool("creator");
+        rows.clear();
+        groupTitles.clear();
+        JsonArray groups = env.arr("groups");
+        for (JsonElement item : groups) {
+            if (!item.isJsonObject()) continue;
+            JsonObject group = item.getAsJsonObject();
+            if (group.has("id")) groupTitles.put(group.get("id").getAsString(), group.has("title") ? group.get("title").getAsString() : group.get("id").getAsString());
+        }
+        for (JsonElement item : env.arr("guis")) if (item.isJsonObject()) rows.add(item.getAsJsonObject());
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partial) {
+        g.fill(0, 0, width, height, Theme.BG);
+        ui.begin(g, mouseX, mouseY);
+        ui.text(title, 8, 6, Theme.TEXT);
+        ui.button(width - 70, 4, 62, 14, Tr.c("mygui.look.back"), Ui.Kind.GHOST, true, null, this::onClose);
+        int top = focus == null ? 42 : 24;
+        int bottom = bar == null ? 8 : 52;
+        int view = Math.max(0, height - top - bottom);
+        g.enableScissor(0, top, width, top + view);
+        int y = top - scroll;
+        contentHeight = drawBody(y, top, top + view);
+        g.disableScissor();
+        if (bar != null) drawBar();
+        if (popup != null) {
+            ui.overlay();
+            popup.render(ui);
+        }
+        ui.end();
+        super.extractRenderState(g, mouseX, mouseY, partial);
+        Toasts.render(g);
+    }
+
+    /** @return height of everything drawn, for the scrollbar */
+    private int drawBody(int y, int top, int limit) {
+        int start = y;
+        Map<String, List<JsonObject>> byGroup = grouped();
+        if (byGroup.isEmpty()) ui.text(Tr.c("mygui.look.empty"), 8, y, Theme.TEXT_DISABLED);
+        for (var entry : byGroup.entrySet()) {
+            if (focus == null) y = heading(y, entry.getKey(), top, limit);
+            for (JsonObject row : entry.getValue()) {
+                if (y + ROW > top && y < limit) drawRow(row, y, y >= top && y + ROW <= limit);
+                y += ROW + 2;
+            }
+        }
+        if (focus == null) y = packs(y, top, limit);
+        if (focus == null && creator) {
+            if (y >= top && y + 14 <= limit) ui.button(8, y, 140, 14, Tr.c("mygui.look.group.create"), Ui.Kind.NORMAL,
+                    groupTitles.size() < Limits.MAX_GROUPS, null, () -> startBar("create", null, ""));
+            y += 18;
+        }
+        return y - start;
+    }
+
+    /** Scrolled-off controls are not drawn: the scissor hides them, but a click would still land. */
+    private int heading(int y, String group, int top, int limit) {
+        if (y >= top && y + HEAD <= limit) {
+            String title = group.isEmpty() ? Tr.s("mygui.look.group.none") : groupTitles.getOrDefault(group, group);
+            ui.text(ui.clip(title, creator && !group.isEmpty() ? width - 340 : width - 16), 8, y + 3, Theme.TEXT_MUTED);
+            if (creator && !group.isEmpty()) {
+                int x = width - 330;
+                ui.button(x, y, 86, 14, Tr.c("mygui.look.for_me"), Ui.Kind.NORMAL, true, null, () -> chooseSkin("group", group, "self", null));
+                ui.button(x + 90, y, 86, 14, Tr.c("mygui.look.for_all"), Ui.Kind.PRIMARY, true, null, () -> chooseSkin("group", group, "all", null));
+                ui.button(x + 180, y, 62, 14, Tr.c("mygui.look.group.rename"), Ui.Kind.GHOST, true, null, () -> startBar("rename", group, title));
+                ui.button(x + 246, y, 76, 14, Tr.c("mygui.look.group.delete"), Ui.Kind.DANGER, true, null, () -> confirmDelete(group, title));
+            }
+        }
+        return y + HEAD + 2;
+    }
+
+    private void drawRow(JsonObject row, int y, boolean active) {
+        String id = row.get("id").getAsString();
+        String title = row.has("title") ? row.get("title").getAsString() : "";
+        String skin = row.has("skin") ? row.get("skin").getAsString() : "";
+        String from = row.has("skinFrom") ? row.get("skinFrom").getAsString() : "file";
+        ui.g.fill(6, y, width - 6, y + ROW, Theme.SURFACE);
+        ui.g.outline(6, y, width - 12, ROW, Theme.LINE);
+        int x = Math.max(220, width - (creator ? 338 : 98));
+        String mine = "personal".equals(from) ? skin : null;
+        // The server can't know the mod-menu choice, and the row should say what the player really sees
+        String global = EditorLook.settings().guiSkin;
+        if (GuiSkinChoice.applyGlobal(from, global)) {
+            skin = global;
+            from = "global";
+        }
+        ui.text(ui.clip(title.isEmpty() ? id : title, x - 20), 12, y + 4, Theme.TEXT);
+        String meta = id + (row.has("alias") ? " · " + row.get("alias").getAsString() : "");
+        ui.text(ui.clip(meta, x - 20), 12, y + 16, Theme.TEXT_MUTED);
+        ui.text(ui.clip(Tr.s("mygui.look.current", Tr.s(skinKey(skin)), Tr.s("mygui.look.from." + from)), x - 20), 12, y + 28, Theme.TEXT_MUTED);
+        if (!active) return;
+        ui.button(x, y + 4, 86, 14, Tr.c(creator ? "mygui.look.for_me" : "mygui.look.for_me_only"), Ui.Kind.NORMAL, true, null,
+                () -> chooseSkin("gui", id, "self", mine));
+        if (mine != null) {
+            ui.button(x, y + 22, 86, 14, Tr.c("mygui.look.use_server"), Ui.Kind.GHOST, true, Tr.c("mygui.look.use_server.tip"),
+                    () -> sendSkin("gui", id, "self", null));
+        }
+        if (!creator) return;
+        ui.button(x + 90, y + 4, 86, 14, Tr.c("mygui.look.for_all"), Ui.Kind.PRIMARY, true, Tr.c("mygui.look.for_all.tip"),
+                () -> chooseSkin("gui", id, "all", row.has("serverSkin") ? row.get("serverSkin").getAsString() : null));
+        ui.button(x + 180, y + 4, 70, 14, Tr.c("mygui.look.alias"), Ui.Kind.GHOST, true, null,
+                () -> startBar("alias", id, row.has("alias") ? row.get("alias").getAsString() : ""));
+        ui.button(x + 254, y + 4, 76, 14, Tr.c("mygui.look.group.add"), Ui.Kind.GHOST, true, null, () -> chooseGroup(id));
+    }
+
+    /** Players only get the line as a heading. Acting on a whole plugin is for creators. */
+    private int packs(int y, int top, int limit) {
+        LinkedHashSet<String> packs = new LinkedHashSet<>();
+        for (JsonObject row : rows) if (row.has("provider") && !"?".equals(row.get("provider").getAsString())) packs.add(row.get("provider").getAsString());
+        if (packs.isEmpty()) return y;
+        if (y >= top && y + HEAD <= limit) ui.text(Tr.c("mygui.look.packs"), 8, y + 4, Theme.TEXT_MUTED);
+        y += HEAD + 2;
+        for (String pack : packs) {
+            if (y >= top && y + HEAD <= limit) {
+                ui.text(ui.clip(Tr.s("mygui.look.pack", pack), width - 220), 8, y + 3, Theme.TEXT);
+                if (creator) {
+                    ui.button(width - 200, y, 90, 14, Tr.c("mygui.look.for_me"), Ui.Kind.NORMAL, true, null, () -> chooseSkin("pack", pack, "self", null));
+                    ui.button(width - 106, y, 90, 14, Tr.c("mygui.look.for_all"), Ui.Kind.PRIMARY, true, null, () -> chooseSkin("pack", pack, "all", null));
+                }
+            }
+            y += HEAD + 2;
+        }
+        return y;
+    }
+
+    private Map<String, List<JsonObject>> grouped() {
+        Map<String, List<JsonObject>> out = new LinkedHashMap<>();
+        List<JsonObject> shown = filtered();
+        if (focus != null) {
+            out.put("", shown);
+            return out;
+        }
+        for (String id : groupTitles.keySet()) out.put(id, new ArrayList<>());
+        List<JsonObject> loose = new ArrayList<>();
+        for (JsonObject row : shown) {
+            String group = row.has("group") ? row.get("group").getAsString() : "";
+            if (group.isEmpty()) loose.add(row);
+            else out.computeIfAbsent(group, k -> new ArrayList<>()).add(row);
+        }
+        out.entrySet().removeIf(e -> e.getValue().isEmpty() && (!creator || !groupTitles.containsKey(e.getKey())));
+        if (!loose.isEmpty() || out.isEmpty()) out.put("", loose);
+        return out;
+    }
+
+    private List<JsonObject> filtered() {
+        String query = search == null ? "" : search.getValue().toLowerCase(Locale.ROOT);
+        List<JsonObject> out = new ArrayList<>();
+        for (JsonObject row : rows) {
+            String id = row.get("id").getAsString();
+            if (focus != null && !focus.equals(id)) continue;
+            String title = row.has("title") ? row.get("title").getAsString() : "";
+            String alias = row.has("alias") ? row.get("alias").getAsString() : "";
+            if (!query.isEmpty() && !id.contains(query) && !title.toLowerCase(Locale.ROOT).contains(query) && !alias.contains(query)) continue;
+            out.add(row);
+        }
+        return out;
+    }
+
+    private void drawBar() {
+        int y = height - 44;
+        ui.g.fill(0, y - 6, width, height, Theme.SURFACE);
+        String label = switch (bar) {
+            case "alias" -> Tr.s("mygui.look.alias.prompt", barId);
+            case "rename" -> Tr.s("mygui.look.group.rename.prompt", barId);
+            default -> Tr.s("mygui.look.group.create.prompt");
+        };
+        ui.text(ui.clip(label, 200), 8, y, Theme.TEXT);
+        ui.button(220, y + 14, 80, 14, Tr.c("mygui.look.save"), Ui.Kind.PRIMARY, true, null, this::commitBar);
+        ui.button(304, y + 14, 80, 14, Tr.c("mygui.look.cancel"), Ui.Kind.GHOST, true, null, this::clearBar);
+        if ("alias".equals(bar)) ui.button(388, y + 14, 80, 14, Tr.c("mygui.look.alias.clear"), Ui.Kind.DANGER, true, null, () -> {
+            sendAlias(barId, null);
+            clearBar();
+        });
+    }
+
+    /** @param current what this scope has set now, marked in the menu */
+    private void chooseSkin(String kind, String id, String scope, String current) {
+        List<ListPopup.Option> options = new ArrayList<>();
+        options.add(new ListPopup.Option(Tr.c("all".equals(scope) ? "mygui.look.clear_all" : "mygui.look.clear_self"), () -> sendSkin(kind, id, scope, null)));
+        options.add(ListPopup.Option.swatch(Tr.c("mygui.design.flat"), () -> sendSkin(kind, id, scope, Skins.FLAT), Skins.FLAT.equals(current), 0xFFC6C6C6));
+        for (int i = 0; i < Skin.MENU.size(); i++) {
+            options.add(ListPopup.Option.header(Tr.c("mygui.design.group." + Skin.MENU_GROUPS.get(i))));
+            for (String skinId : Skin.MENU.get(i)) {
+                Skin skin = Skin.of(skinId);
+                options.add(ListPopup.Option.swatch(Tr.c("mygui.design." + skinId), () -> sendSkin(kind, id, scope, skinId), skinId.equals(current), skin.panel()));
+            }
+        }
+        popup = new ListPopup(width / 2 - 80, 40, 160, width, height, options, null, () -> popup = null, ui);
+    }
+
+    private void chooseGroup(String gui) {
+        List<ListPopup.Option> options = new ArrayList<>();
+        options.add(new ListPopup.Option(Tr.c("mygui.look.group.remove"), () -> {
+            JsonObject body = new JsonObject();
+            body.addProperty("op", "remove");
+            body.addProperty("gui", gui);
+            ClientSession.request(Protocol.LOOK_GROUP, body);
+        }));
+        for (var entry : groupTitles.entrySet()) {
+            String id = entry.getKey();
+            options.add(new ListPopup.Option(Component.literal(entry.getValue()), () -> {
+                JsonObject body = new JsonObject();
+                body.addProperty("op", "add");
+                body.addProperty("id", id);
+                body.addProperty("gui", gui);
+                ClientSession.request(Protocol.LOOK_GROUP, body);
+            }));
+        }
+        popup = new ListPopup(width / 2 - 80, 40, 160, width, height, options, Tr.c("mygui.look.group.empty"), () -> popup = null, ui);
+    }
+
+    private void sendSkin(String kind, String id, String scope, String skin) {
+        JsonObject body = new JsonObject();
+        body.addProperty(kind, id);
+        body.addProperty("scope", scope);
+        if (skin != null) body.addProperty("skin", skin);
+        else body.add("skin", JsonNull.INSTANCE);
+        ClientSession.request(Protocol.LOOK_SET, body);
+    }
+
+    private void confirmDelete(String id, String title) {
+        popup = new ConfirmDialog(Tr.c("mygui.look.group.delete.title"), Tr.c("mygui.look.group.delete.body", title),
+                Tr.c("mygui.look.group.delete.yes"), Tr.c("mygui.look.group.delete.no"), true, () -> {
+            JsonObject body = new JsonObject();
+            body.addProperty("op", "delete");
+            body.addProperty("id", id);
+            ClientSession.request(Protocol.LOOK_GROUP, body);
+            popup = null;
+        }, () -> popup = null);
+    }
+
+    private void startBar(String kind, String id, String value) {
+        bar = kind;
+        barId = id;
+        if (extra != null) removeWidget(extra);
+        extra = new EditBox(font, 8, height - 30, 200, 14, Component.literal(kind));
+        extra.setMaxLength("alias".equals(kind) ? 32 : Limits.MAX_GROUP_TITLE);
+        extra.setValue(value == null ? "" : value);
+        addRenderableWidget(extra);
+        setFocused(extra);
+    }
+
+    private void commitBar() {
+        if (extra == null || bar == null) return;
+        String value = extra.getValue().strip();
+        switch (bar) {
+            case "alias" -> {
+                if (!value.isEmpty() && !Ids.isValid(value.toLowerCase(Locale.ROOT))) {
+                    Toasts.error(Tr.c("mygui.start.id.invalid"));
+                    return;
+                }
+                sendAlias(barId, value.isEmpty() ? null : value.toLowerCase(Locale.ROOT));
+            }
+            case "create", "rename" -> {
+                if (!validTitle(value)) {
+                    Toasts.error(Tr.c("mygui.look.group.bad_title"));
+                    return;
+                }
+                JsonObject body = new JsonObject();
+                body.addProperty("op", bar);
+                if ("rename".equals(bar)) body.addProperty("id", barId);
+                else body.addProperty("id", newGroupId(value));
+                body.addProperty("title", value);
+                ClientSession.request(Protocol.LOOK_GROUP, body);
+            }
+            default -> { }
+        }
+        clearBar();
+    }
+
+    /** The id comes from the title, so two titles that read the same in ASCII must not collide. */
+    private String newGroupId(String title) {
+        String base = Ids.sanitize(title);
+        String id = base;
+        for (int i = 2; groupTitles.containsKey(id); i++) id = base.substring(0, Math.min(base.length(), 28)) + "_" + i;
+        return id;
+    }
+
+    private void sendAlias(String gui, String alias) {
+        JsonObject body = new JsonObject();
+        body.addProperty("gui", gui);
+        if (alias != null) body.addProperty("alias", alias);
+        else body.add("alias", JsonNull.INSTANCE);
+        ClientSession.request(Protocol.LOOK_ALIAS, body);
+    }
+
+    private void clearBar() {
+        bar = null;
+        barId = null;
+        if (extra != null) removeWidget(extra);
+        extra = null;
+    }
+
+    private static boolean validTitle(String title) {
+        return title != null && !title.isBlank() && title.length() <= Limits.MAX_GROUP_TITLE && !CommandText.hasControl(title);
+    }
+
+    private static String skinKey(String id) {
+        if (id == null || id.isEmpty()) return "mygui.design.inherit";
+        return Skins.FLAT.equals(id) ? "mygui.design.flat" : "mygui.design." + id;
+    }
+
+    @Override
+    public void onClose() {
+        minecraft.gui.setScreen(parent);
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (popup != null) {
+            if (!ui.click(event) && !popup.modal()) popup = null;
+            return true;
+        }
+        if (ui.click(event)) return true;
+        return super.mouseClicked(event, doubleClick);
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+        if (popup != null) return popup.scrolled(scrollY);
+        int view = Math.max(0, height - (focus == null ? 42 : 24) - (bar == null ? 8 : 52));
+        int max = Math.max(0, contentHeight - view);
+        scroll = Math.max(0, Math.min(max, scroll - (int) Math.round(scrollY * 18)));
+        return true;
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (popup != null) {
+            if (popup.keyPressed(event)) return true;
+            if (event.isEscape()) popup = null;
+            return true;
+        }
+        if (event.isEscape()) {
+            if (bar != null) clearBar();
+            else onClose();
+            return true;
+        }
+        return super.keyPressed(event);
+    }
+
+    @Override
+    public boolean charTyped(CharacterEvent event) {
+        if (popup != null) return popup.charTyped(event) || true;
+        return super.charTyped(event);
+    }
+}

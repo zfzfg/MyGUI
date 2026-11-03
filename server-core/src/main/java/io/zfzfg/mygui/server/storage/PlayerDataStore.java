@@ -4,6 +4,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import io.zfzfg.mygui.common.GuiCodec;
+import io.zfzfg.mygui.common.Ids;
+import io.zfzfg.mygui.common.Skins;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -24,6 +26,11 @@ import java.util.logging.Logger;
 public final class PlayerDataStore {
     /** Path of a field's last value. Not in {@code Style.PLAYER_EDITABLE}, so {@code gui.custom} can't write it. */
     public static final String VALUE = "value";
+    /**
+     * This player's design for one GUI. Not a valid element id, so colour and value entries cannot collide with it.
+     * Absent means "follow the server". {@code flat} forces the plain look.
+     */
+    public static final String SKIN = "$skin";
 
     private final Path dir;
     private final Logger logger;
@@ -49,6 +56,26 @@ public final class PlayerDataStore {
         if (value == null) element.remove(path);
         else element.addProperty(path, value);
         if (element.isEmpty()) gui.remove(elementId);
+        if (gui.isEmpty()) all.remove(guiId);
+        write(player, all);
+    }
+
+    /** The player's own design for this GUI, or null when they follow the server. An invalid value counts as unset. */
+    public synchronized String skin(UUID player, String guiId) {
+        if (player == null || !Ids.isValid(guiId)) return null;
+        JsonObject gui = forGui(player, guiId);
+        if (!gui.has(SKIN) || !gui.get(SKIN).isJsonPrimitive()) return null;
+        String value = gui.get(SKIN).getAsString();
+        return Skins.isValid(value) ? value : null;
+    }
+
+    /** {@code null} removes the personal design. Does not touch element colours or stored values. */
+    public synchronized void setSkin(UUID player, String guiId, String skin) throws IOException {
+        if (!Ids.isValid(guiId) || (skin != null && !Skins.isValid(skin))) throw new IllegalArgumentException("skin");
+        JsonObject all = load(player);
+        JsonObject gui = child(all, guiId);
+        if (skin == null) gui.remove(SKIN);
+        else gui.addProperty(SKIN, skin);
         if (gui.isEmpty()) all.remove(guiId);
         write(player, all);
     }

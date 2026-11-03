@@ -28,6 +28,8 @@ Der Build führt alle Tests aus und prüft mit `checkLang`, ob Sprachdateien, Co
 | `/mygui open <gui>` | Öffnen-Regel der GUI (Standard: `mygui.use.<gui>` oder `mygui.use.*`) |
 | `/mygui open <gui> <spieler>`, `close <spieler>`, `reset`, `reload` | `mygui.admin` |
 | `/mygui edit [gui]` | `mygui.creator` oder `mygui.manage` (ohne Creator nur die Liste) |
+| `/mygui look` | `mygui.customize` (Standard: alle). Nur das Design, nicht der Editor |
+| `/mygui alias <gui> [alias]` | `mygui.creator`. Alias für `/mygui open` und die anderen Verwaltungsbefehle |
 | `/mygui list`, `/mygui info <gui> [spieler]` | `mygui.creator` oder `mygui.manage` |
 | `/mygui access <gui> <all\|admin\|permission <recht>>` | `mygui.manage` |
 | `/mygui dev <gui>` (Plugin-GUI aus `plugins/MyGUI/dev/<gui>.json` ausprobieren) | `mygui.manage` |
@@ -35,7 +37,7 @@ Der Build führt alle Tests aus und prüft mit `checkLang`, ob Sprachdateien, Co
 | `/mygui release <gui> <version>` | `mygui.creator` (Konsole immer) |
 | `/mygui versions <gui> delete <version\|old>` | `mygui.creator` oder `mygui.manage` |
 | Konsolen-Befehl an einem Button speichern | zusätzlich `mygui.command.console` |
-| Farben selbst anpassen (Rechtsklick in der GUI) | `mygui.customize` |
+| Design wählen (`/mygui look`), Farben selbst anpassen (Rechtsklick in der GUI) | `mygui.customize` |
 
 `mygui.*` bündelt Creator, Konsole, Verwalten und Admin. Normale Spieler brauchen keinen Eintrag: `mygui.use.*`, `mygui.customize` und `mygui.public` gelten standardmäßig.
 
@@ -57,7 +59,9 @@ GUIs können ein Pixel-Design im Minecraft-Stil nutzen. Neben den vertrauten Fl�
 
 Im Editor öffnet Strg+K die Befehlspalette und F1 die Tastenkürzel. Buttons können mehrere Befehle nacheinander ausführen oder einen Link öffnen, den der Spieler bestätigen muss. Dazu kommen Item-Symbole, Scroll-Bereiche, Tooltips, Töne und Einblend-Effekte. GUIs lassen sich als JSON nach `mygui-exports/` exportieren und per Drag & Drop importieren.
 
-Skalierung, Farbschema (Midnight, Deepslate, Nether, Birch, Kontrast), Farbe der Arbeitsfläche, Seitenleisten und Raster stellst du über das Zahnrad in der Editor-Toolbar oder in [Mod Menu](https://github.com/TerraformersMC/ModMenu) ein (optional, Version 21 für MC 26.3). Sie gelten nur für den Editor auf deinem Rechner und liegen in `.minecraft/config/mygui-editor.json`. Die Spieleransicht ändert sich dadurch nicht.
+Skalierung, Farbschema (Midnight, Deepslate, Nether, Birch, Kontrast), Farbe der Arbeitsfläche, Seitenleisten und Raster stellst du über das Zahnrad in der Editor-Toolbar oder in [Mod Menu](https://github.com/TerraformersMC/ModMenu) ein (optional, Version 21 für MC 26.3). Sie gelten nur für den Editor auf deinem Rechner und liegen in `.minecraft/config/mygui-editor.json`.
+
+Dieselbe Stelle hat ein **GUI-Design**. Es gilt auf jedem Server, solange du für eine GUI dort nichts Eigenes gewählt hast. „Server-Standard“ zeigt, was der Betreiber eingestellt hat. `/mygui look` ändert das Design für dich auf diesem Server, pro GUI. Creator können es auch für alle setzen, für eine Gruppe oder für alle GUIs eines Plugins auf einmal, und jeder GUI einen Alias geben. Spieler ohne Creator-Recht kommen dabei nicht in den Editor.
 
 ### Live-Daten, Platzhalter und dynamische Listen
 

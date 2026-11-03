@@ -197,7 +197,7 @@ public final class ClientSession {
                     boolean versionPreview = env.bool("preview");
                     Screen parent = versionPreview ? screen : null;
                     mc.gui.setScreen(new PlayerGuiScreen(gui, player == null ? new JsonObject() : player, env.bool("customize"),
-                            parent, versionPreview, env.integer("version", 0)));
+                            parent, versionPreview, env.integer("version", 0), env.str("skinFrom")));
                 } catch (GuiCodec.CodecException e) {
                     notify(Tr.c(e.key, e.detail == null ? "" : e.detail), true);
                 }
@@ -211,9 +211,14 @@ public final class ClientSession {
             }
             case Protocol.GUI_CLOSE -> {
                 if (screen instanceof PlayerGuiScreen p) p.closeFromServer();
+                else if (screen instanceof io.zfzfg.mygui.client.screen.LookScreen l && l.guiBehind() != null) mc.gui.setScreen(null);
             }
             case Protocol.GUI_UPDATE -> {
-                if (screen instanceof PlayerGuiScreen p) {
+                // The design picker sits on top of an open GUI, which must not miss what changes meanwhile
+                PlayerGuiScreen p = screen instanceof PlayerGuiScreen open ? open
+                        : screen instanceof io.zfzfg.mygui.client.screen.LookScreen l ? l.guiBehind() : null;
+                if (p != null) {
+                    if (env.body().has("skinFrom")) p.noteSkin(env.str("skinFrom"));
                     p.applyUpdate(env.str("gui"), env.str("title"), env.obj("values"), env.body().has("elements") && env.body().get("elements").isJsonArray() ? env.body().getAsJsonArray("elements") : null);
                 }
             }
@@ -223,6 +228,7 @@ public final class ClientSession {
             case Protocol.TEXTURE_CHUNK -> TextureLoader.accept(env);
             // Der Server schickt das nur nach eigener Rechteprüfung – nicht vom lokalen Flag abhängig machen
             case Protocol.EDITOR_OPEN -> mc.gui.setScreen(new EditorScreen(env.str("gui")));
+            case Protocol.LOOK_OPEN -> mc.gui.setScreen(new io.zfzfg.mygui.client.screen.LookScreen(null, env.str("gui")));
             default -> {
                 if (screen instanceof Listener l) l.onEnvelope(env);
                 else if (screen != null && EditorScreen.active() != null) EditorScreen.active().onEnvelope(env);
@@ -261,7 +267,7 @@ public final class ClientSession {
         Minecraft mc = Minecraft.getInstance();
         Screen s = mc.gui.screen();
         if (s instanceof PlayerGuiScreen || s instanceof EditorScreen || s instanceof io.zfzfg.mygui.client.screen.ImageConverterScreen
-                || s instanceof GuiListScreen || s instanceof VersionsScreen) {
+                || s instanceof GuiListScreen || s instanceof VersionsScreen || s instanceof io.zfzfg.mygui.client.screen.LookScreen) {
             Toasts.show(msg, error ? Toasts.Level.ERROR : Toasts.Level.INFO);
         } else if (mc.player != null) {
             mc.player.sendSystemMessage(Component.literal("[MyGUI] ").append(msg));
