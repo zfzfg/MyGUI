@@ -1,0 +1,14 @@
+// Example for docs/PLUGIN_API.md and fixture for test-env/run.ps1. Never shipped: only run.ps1 copies it to a server.
+dependencies {
+    compileOnly "io.papermc.paper:paper-api:${project.paper_api_version}"
+    // In your plugin: compileOnly 'io.zfzfg.mygui:mygui-api:<version>'. MyGUI provides the classes at runtime.
+    compileOnly project(':api')
+}
+
+processResources {
+    def version = project.version
+    inputs.property 'version', version
+    filesMatching('plugin.yml') { expand 'version': version }
+}
+
+jar { archiveBaseName = 'MyGuiSample' }

@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 /**
  * Parsing and replacement for live data placeholders in GUI texts.
  * Syntax: {key}, e.g. {online}, {max_players}, {player}, {world}, {tps}, {ping},
- * {stat:deaths}, {row.rank}, {row.name}, {row.value}, {papi:vault_eco_balance}, {input.amount}.
+ * {stat:deaths}, {row.rank}, {row.name}, {row.value}, {papi:vault_eco_balance}, {input.amount}, {param.bot}, {ext:companion.health}.
  */
 public final class Placeholders {
     private static final Pattern PATTERN = Pattern.compile("\\{([a-zA-Z0-9_:.-]+)\\}");
@@ -18,6 +18,12 @@ public final class Placeholders {
     /** Wider than {@link #PATTERN}, so a misspelled reference is reported and not silently left in a command. */
     private static final Pattern INPUT = Pattern.compile("\\{input\\.([^{}]*)\\}");
     private static final String INPUT_PREFIX = "input.";
+    /** Everything a {@code call} button's values can read, matched at once so an inserted value is never read again. */
+    private static final Pattern ROW_TOKEN = Pattern.compile("\\{row\\.[a-zA-Z0-9_:.-]{1,60}\\}");
+    private static final Pattern DATA = Pattern.compile("\\{((?:row|param|input)\\.[^{}]*)\\}");
+    private static final Pattern EXT = Pattern.compile("ext:[a-z0-9_]{1,16}\\.[a-zA-Z0-9_.:-]+");
+    private static final String PARAM_PREFIX = "param.";
+    private static final String EXT_PREFIX = "ext:";
 
     public static final Set<String> BUILT_IN_SCALARS = Set.of(
             "online", "max_players", "player", "world", "tps", "ping"
@@ -66,12 +72,65 @@ public final class Placeholders {
         return key != null && key.startsWith("row.") && key.length() > 4;
     }
 
+    /** The whole text is one {@code {row.x}}, the only placeholder an item id may hold. */
+    public static boolean isRowToken(String text) {
+        return text != null && ROW_TOKEN.matcher(text).matches();
+    }
+
     public static boolean isPapi(String key) {
         return key != null && key.startsWith("papi:") && key.length() > 5;
     }
 
     public static boolean isInput(String key) {
         return key != null && key.startsWith(INPUT_PREFIX) && key.length() > INPUT_PREFIX.length();
+    }
+
+    /** {@code param.<key>}: a value set by the server when the GUI opened. */
+    public static boolean isParam(String key) {
+        return key != null && key.startsWith(PARAM_PREFIX) && key.length() > PARAM_PREFIX.length();
+    }
+
+    public static String paramKey(String key) {
+        return key.substring(PARAM_PREFIX.length());
+    }
+
+    /** Starts like a plugin value, also when the rest is malformed. */
+    public static boolean isExtLike(String key) {
+        return key != null && key.startsWith(EXT_PREFIX);
+    }
+
+    /** A well-formed {@code ext:<namespace>.<key>}. */
+    public static boolean isExt(String key) {
+        return key != null && EXT.matcher(key).matches();
+    }
+
+    public static String extNamespace(String key) {
+        return key.substring(EXT_PREFIX.length(), key.indexOf('.'));
+    }
+
+    public static String extKey(String key) {
+        return key.substring(key.indexOf('.') + 1);
+    }
+
+    /** Commands never read parameters or plugin values, also not a malformed reference. */
+    public static boolean hasContextToken(String text) {
+        return text != null && (text.contains("{" + PARAM_PREFIX) || text.contains("{" + EXT_PREFIX));
+    }
+
+    /**
+     * Fills {@code {row.x}}, {@code {param.x}} and {@code {input.x}} in one pass, so a value is data and never read again.
+     * {@code valueOf} takes the whole key, a null result becomes empty text.
+     */
+    public static String fillData(String text, Function<String, String> valueOf) {
+        if (!hasPlaceholders(text)) return text;
+        Matcher m = DATA.matcher(text);
+        StringBuilder sb = new StringBuilder();
+        while (m.find()) {
+            String value = valueOf.apply(m.group(1));
+            m.appendReplacement(sb, Matcher.quoteReplacement(value == null ? "" : value));
+        }
+        m.appendTail(sb);
+        return sb.toString();
     }
 
     /** The element id inside {@code input.<id>}. */
@@ -157,6 +216,34 @@ public final class Placeholders {
                 .trim();
     }
 
+    /** Like {@link #clean} for a tooltip: line breaks stay, every other control character goes. */
+    public static String cleanTooltip(String raw) {
+        if (raw == null) return "";
+        return raw.replaceAll("[§&][0-9a-fk-orA-FK-OR]", "")
+                .replace("§", "")
+                .replaceAll("[\\p{Cntrl}&&[^\\n]]", "")
+                .trim();
+    }
+
+    /** Like {@link #replace} for a tooltip, also limited to {@link Limits#MAX_TOOLTIP_LINES} lines. */
+    public static String replaceTooltip(String text, Function<String, String> resolver) {
+        if (text == null) return null;
+        String filled = text;
+        if (hasPlaceholders(text)) {
+            Matcher m = PATTERN.matcher(text);
+            StringBuilder sb = new StringBuilder();
+            while (m.find()) {
+                String val = resolver.apply(m.group(1));
+                m.appendReplacement(sb, Matcher.quoteReplacement(val == null ? m.group() : cleanTooltip(val)));
+            }
+            m.appendTail(sb);
+            filled = sb.toString();
+        }
+        String[] lines = filled.split("\n", -1);
+        if (lines.length <= Limits.MAX_TOOLTIP_LINES) return filled;
+        return String.join("\n", java.util.Arrays.copyOf(lines, Limits.MAX_TOOLTIP_LINES));
+    }
+
     /**
      * Replaces placeholders {key} using the provided resolver.
      * A {@code null} result keeps the original {key} text, so typos stay visible instead of vanishing.
@@ -200,6 +287,7 @@ public final class Placeholders {
                 case "name" -> "Alex";
                 case "value" -> "1,000";
                 case "ping" -> "20ms";
+                case "item" -> "minecraft:diamond";
                 default -> "Sample";
             };
         }
@@ -209,6 +297,7 @@ public final class Placeholders {
             if (id.contains("rank") || id.contains("group")) return "VIP";
             return "100";
         }
+        if (isParam(key) || isExt(key)) return "Sample";
         return "{" + key + "}";
     }
 

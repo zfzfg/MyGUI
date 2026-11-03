@@ -11,7 +11,13 @@ public enum ActionType {
     /** The clicker runs {@code command}, or the template named by {@code ref}. */
     @SerializedName("run_player") RUN_PLAYER,
     /** Console runs {@code command}, or the template named by {@code ref}. For a template the file's {@code as} wins. */
-    @SerializedName("run_console") RUN_CONSOLE;
+    @SerializedName("run_console") RUN_CONSOLE,
+    /** A plugin function. {@code ref} is {@code namespace:action}. Runs no command, so {@link #isRun()} is false. */
+    @SerializedName("call") CALL;
+
+    public boolean isCall() {
+        return this == CALL;
+    }
 
     public boolean isRun() {
         return this == RUN_PLAYER || this == RUN_CONSOLE;

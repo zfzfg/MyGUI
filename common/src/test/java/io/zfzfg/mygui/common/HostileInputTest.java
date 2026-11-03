@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.common;
 
+import io.zfzfg.mygui.common.validation.ValidationContext;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.GuiDefinition;
@@ -40,7 +41,7 @@ class HostileInputTest {
                 return;
             }
             GuiValidator.validate(gui, null, null);
-            GuiValidator.validate(gui, a -> true, g -> false, () -> true, p -> false, s -> false);
+            GuiValidator.validate(gui, new ValidationContext(a -> true, g -> false, () -> true, p -> false, s -> false, h -> false, x -> false));
             GuiCodec.toJson(GuiCodec.copy(gui));
             PreviewView.sample(gui);
             GuiDiff.between(gui, gui);

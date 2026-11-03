@@ -1,8 +1,17 @@
 package io.zfzfg.mygui.server;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import io.zfzfg.mygui.api.ValueInfo;
+import io.zfzfg.mygui.api.ClickContext;
+import io.zfzfg.mygui.api.ClickResult;
+import io.zfzfg.mygui.api.DataSource;
+import io.zfzfg.mygui.api.InstallResult;
+import io.zfzfg.mygui.api.MyGuiApi;
+import io.zfzfg.mygui.api.OpenResult;
 import io.zfzfg.mygui.common.Colors;
 import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.GuiCodec;
@@ -13,8 +22,10 @@ import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.ListExpander;
 import io.zfzfg.mygui.common.Placeholders;
 import io.zfzfg.mygui.common.PreviewView;
+import io.zfzfg.mygui.common.ProvidedGuiMerge;
 import io.zfzfg.mygui.common.model.Action;
 import io.zfzfg.mygui.common.model.ActionType;
+import io.zfzfg.mygui.common.model.EditPolicy;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
@@ -25,11 +36,13 @@ import io.zfzfg.mygui.common.protocol.Envelope;
 import io.zfzfg.mygui.common.protocol.EnvelopeCodec;
 import io.zfzfg.mygui.common.protocol.Protocol;
 import io.zfzfg.mygui.common.validation.GuiValidator;
+import io.zfzfg.mygui.common.validation.ValidationContext;
 import io.zfzfg.mygui.common.validation.ValidationIssue;
 import io.zfzfg.mygui.server.storage.GuiAccess;
 import io.zfzfg.mygui.server.storage.GuiMetaStore;
 import io.zfzfg.mygui.server.storage.GuiStore;
 import io.zfzfg.mygui.server.storage.PlayerDataStore;
+import io.zfzfg.mygui.server.storage.ProviderStore;
 import io.zfzfg.mygui.server.storage.TextureStore;
 import io.zfzfg.mygui.server.storage.VersionStore;
 
@@ -49,6 +62,7 @@ import java.util.UUID;
 import java.util.logging.Level;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 
 /**
@@ -65,10 +79,14 @@ public final class MyGuiServer {
     private final VersionStore versions;
     private final TextureStore textures;
     private final PlayerDataStore playerData;
+    private final ProviderStore providers;
+    private volatile Set<String> skipInstall = Set.of();
     private final ActionWhitelist actions = new ActionWhitelist();
     /** Player names allowed in {row.name}: the only row value that may reach a command. */
     private static final String PLAYER_NAME = "[a-zA-Z0-9_]{1,16}";
     private final DataSourceRegistry dataSources = new DataSourceRegistry();
+    private final ExtensionRegistry extensions;
+    private final MyGuiApi api;
     private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
     private final AtomicReference<LongSupplier> clock = new AtomicReference<>(System::currentTimeMillis);
     private final String modVersion;
@@ -81,6 +99,9 @@ public final class MyGuiServer {
         this.versions = new VersionStore(dataDir.resolve("versions"), platform.logger());
         this.textures = new TextureStore(dataDir.resolve("textures"));
         this.playerData = new PlayerDataStore(dataDir.resolve("players"), platform.logger());
+        this.providers = new ProviderStore(dataDir.resolve("providers"), platform.logger());
+        this.extensions = new ExtensionRegistry(dataSources, platform.logger(), this::markAllOpen);
+        this.api = new ServerApi(this, platform, extensions);
 
         registerDefaultDataSources();
     }
@@ -130,6 +151,15 @@ public final class MyGuiServer {
         });
     }
 
+    /** What other plugins talk to. */
+    public MyGuiApi api() {
+        return api;
+    }
+
+    public ExtensionRegistry extensions() {
+        return extensions;
+    }
+
     public DataSourceRegistry dataSources() {
         return dataSources;
     }
@@ -152,6 +182,7 @@ public final class MyGuiServer {
         List<String> problems = new ArrayList<>();
         problems.addAll(guis.loadAll());
         problems.addAll(meta.loadAll());
+        problems.addAll(providers.loadAll());
         problems.addAll(versions.loadAndAdopt(guis));
         actions.replace(whitelist).forEach(name -> problems.add("actions: " + name));
         for (String warning : actions.consolePermissionWarnings()) {
@@ -182,6 +213,10 @@ public final class MyGuiServer {
         return versions;
     }
 
+    TextureStore textures() {
+        return textures;
+    }
+
     public ActionWhitelist actions() {
         return actions;
     }
@@ -201,8 +236,6 @@ public final class MyGuiServer {
         ids.addAll(guis.ids());
         return ids;
     }
-
-    public enum OpenResult { OK, NO_MOD, NOT_FOUND, NO_PERMISSION, NOT_RELEASED }
 
     /** Failure of a command or an editor call. {@code issues} is empty when the problem is not a validation list. */
     public record CallResult(String key, List<ValidationIssue> issues, Object[] args) {
@@ -227,6 +260,11 @@ public final class MyGuiServer {
      * the session then remembers that so clicks keep working.
      */
     public OpenResult openGui(UUID player, String guiId, boolean checkPermission) {
+        return openGui(player, guiId, checkPermission, Map.of());
+    }
+
+    /** @param params already checked by {@link #checkedParams}. Stay on the server, see {@code Session.params}. */
+    OpenResult openGui(UUID player, String guiId, boolean checkPermission, Map<String, String> params) {
         Session session = sessions.get(player);
         if (session == null || !session.hasMod) {
             platform.message(player, "no_mod");
@@ -239,8 +277,48 @@ public final class MyGuiServer {
             return OpenResult.NOT_FOUND;
         }
         if (checkPermission && !mayOpen(player, guiId)) return OpenResult.NO_PERMISSION;
-        sendOpen(session, live, true, !checkPermission, false, 0);
+        sendOpen(session, live, true, !checkPermission, false, 0, params);
         return OpenResult.OK;
+    }
+
+    /**
+     * The limits of {@link MyGuiApi#open}, as an unmodifiable copy.
+     *
+     * @throws IllegalArgumentException when a key or value breaks them
+     */
+    static Map<String, String> checkedParams(Map<String, String> params) {
+        if (params == null) return Map.of();
+        if (params.size() > Limits.MAX_PARAMS) throw new IllegalArgumentException("More than " + Limits.MAX_PARAMS + " params");
+        for (var param : params.entrySet()) {
+            if (!Ids.isValid(param.getKey())) throw new IllegalArgumentException("Bad param key: " + param.getKey());
+            if (param.getValue() == null || param.getValue().length() > Limits.MAX_PARAM_VALUE)
+                throw new IllegalArgumentException("Param " + param.getKey() + " needs a value of at most " + Limits.MAX_PARAM_VALUE + " characters");
+        }
+        return Map.copyOf(params);
+    }
+
+    void markRefresh(UUID player) {
+        Session session = sessions.get(player);
+        if (session != null && session.openGui != null) session.refreshMarked = true;
+    }
+
+    void markRefreshGui(String guiId) {
+        for (Session session : sessions.values()) if (guiId != null && guiId.equals(session.openGui)) session.refreshMarked = true;
+    }
+
+    private void markAllOpen() {
+        for (Session session : sessions.values()) if (session.openGui != null) session.refreshMarked = true;
+    }
+
+    void pluginToast(UUID player, String text) {
+        Session session = sessions.get(player);
+        if (session != null && session.hasMod && text != null) toast(player, "mygui.action.feedback", shownText(text));
+    }
+
+    /** Text from a plugin, on its way to a player. */
+    private static String shownText(String text) {
+        String clean = Placeholders.clean(text);
+        return clean.length() > Limits.MAX_TEXT_LENGTH ? clean.substring(0, Limits.MAX_TEXT_LENGTH) : clean;
     }
 
     public void closeGui(UUID player) {
@@ -271,11 +349,13 @@ public final class MyGuiServer {
         List<ButtonInfo> buttons = new ArrayList<>();
         if (gui != null && gui.elements != null) {
             for (Element element : gui.elements) {
-                if (element == null || element.action == null || element.action.type == null || !element.action.type.isRun()) continue;
+                if (element == null || element.action == null || element.action.type == null || !(element.action.type.isRun() || element.action.type.isCall())) continue;
                 Action action = element.action;
-                String mode = action.type == ActionType.RUN_CONSOLE ? "console" : "player";
+                String mode = action.type.isCall() ? "call" : action.type == ActionType.RUN_CONSOLE ? "console" : "player";
                 String permission = action.permission;
-                if (action.ref != null && (action.command == null || action.command.isBlank())) {
+                if (action.type.isCall()) {
+                    if (permission == null) permission = extensions.action(action.ref).map(ExtensionRegistry.RegisteredAction::permission).orElse(null);
+                } else if (action.ref != null && (action.command == null || action.command.isBlank())) {
                     Optional<ActionWhitelist.Entry> entry = actions.get(action.ref);
                     if (entry.isPresent()) {
                         mode = entry.get().asConsole() ? "console" : "player";
@@ -305,9 +385,15 @@ public final class MyGuiServer {
     public CallResult release(UUID actor, boolean console, String guiId, int version) throws IOException {
         Optional<GuiDefinition> gui = versions.get(guiId, version);
         if (gui.isEmpty()) return CallResult.of("mygui.error.gui_not_found", guiId);
+        if (providers.isBroken(guiId)) return CallResult.of("mygui.error.provider_broken", guiId);
+        ProviderStore.Entry provider = providers.get(guiId).orElse(null);
+        // Its handlers may be gone. A hand-edited version has no hash: it never passed the checks below.
+        if (provider != null && !provider.sha256().equals(versions.meta(guiId, version).baseHash)) return CallResult.of("mygui.error.version_old_base", version);
         normalize(gui.get());
         List<ValidationIssue> issues = validate(gui.get());
-        if (!console) issues.addAll(checkRights(actor, gui.get(), versions.releasedTuples(guiId)));
+        // A version saved while the plugin was away could change anything
+        if (locked(guiId)) issues.addAll(ProvidedGuiMerge.violations(baseOf(provider), provider.base().editPolicy, gui.get()));
+        if (!console) issues.addAll(checkRights(actor, gui.get(), knownTuples(guiId, true)));
         if (!issues.isEmpty()) return CallResult.invalid(issues);
         VersionStore.Outcome outcome = versions.release(guiId, version, guis::save);
         if (outcome.status() == VersionStore.Status.NOT_FOUND) return CallResult.of("mygui.error.gui_not_found", guiId);
@@ -344,19 +430,200 @@ public final class MyGuiServer {
         int resolved = version > 0 ? version : versions.latestNumber(guiId);
         Optional<GuiDefinition> gui = versions.get(guiId, resolved);
         if (gui.isEmpty()) return CallResult.of("mygui.error.gui_not_found", guiId);
-        sendOpen(session, gui.get(), false, false, true, resolved);
+        sendOpen(session, gui.get(), false, false, true, resolved, Map.of());
         return null;
     }
 
     public boolean deleteGui(UUID actor, String guiId) throws IOException {
-        if (!exists(guiId)) return false;
+        return removeGui(actor, guiId) == null;
+    }
+
+    /** Refuses a GUI whose plugin is running. Without it the GUI is the admin's. If the plugin returns, it installs its file again. */
+    public CallResult removeGui(UUID actor, String guiId) throws IOException {
+        if (!exists(guiId)) return CallResult.of("mygui.error.gui_not_found", guiId);
+        String owner = providers.owner(guiId);
+        if (owner != null && ownerActive(owner)) return CallResult.of("mygui.error.gui_provided", owner);
         int count = versions.versionCount(guiId);
         versions.deleteGui(guiId);
         meta.delete(guiId);
         guis.delete(guiId);
+        providers.delete(guiId);
         platform.logger().info(name(actor) + " deleted GUI " + guiId + " (" + count + " versions)");
         refreshOpen(guiId);
-        return true;
+        return null;
+    }
+
+    /** Back to what the plugin ships, as a new released version. Who may open the GUI stays as it is. */
+    public CallResult resetGui(UUID actor, String guiId) throws IOException {
+        if (providers.isBroken(guiId)) return CallResult.of("mygui.error.provider_broken", guiId);
+        ProviderStore.Entry provider = providers.get(guiId).orElse(null);
+        if (provider == null) return CallResult.of("mygui.error.gui_not_provided", String.valueOf(guiId));
+        GuiDefinition base = baseOf(provider);
+        List<ValidationIssue> issues = validate(base);
+        if (!issues.isEmpty()) return CallResult.invalid(issues);
+        VersionStore.Outcome outcome = versions.save(base, "Reset to the plugin's version", actor == null ? null : actor.toString(), name(actor), true,
+                versions.latest(guiId).orElse(null), provider.sha256(), guis::save);
+        if (outcome.status() == VersionStore.Status.TOO_MANY) return CallResult.of("mygui.error.too_many_versions", Limits.MAX_VERSIONS_PER_GUI);
+        platform.logger().info(name(actor) + " reset " + guiId + " to the version of " + provider.owner());
+        refreshOpen(guiId);
+        return null;
+    }
+
+    /** @param names plugins whose GUIs stay out, see {@code providers.skip-install} */
+    public void setSkipInstall(List<String> names) {
+        skipInstall = Set.copyOf(names);
+    }
+
+    /** Never throws: a plugin calls this while starting, and a bad file must not stop it. */
+    InstallResult installGui(String owner, String namespace, String json, String pluginVersion) {
+        if (skipInstall.contains(owner)) return new InstallResult(InstallResult.Status.SKIPPED, 0, List.of());
+        try {
+            return install(owner, namespace, json, pluginVersion);
+        } catch (IOException | GuiCodec.CodecException | RuntimeException e) {
+            platform.logger().log(Level.WARNING, "Installing a GUI of " + owner + " failed", e);
+            return new InstallResult(InstallResult.Status.REJECTED, 0, List.of("Could not store the GUI: " + e.getMessage()));
+        }
+    }
+
+    private InstallResult refuse(InstallResult.Status status, String owner, List<String> problems) {
+        platform.logger().warning("GUI of " + owner + " not installed: " + problems);
+        return new InstallResult(status, 0, problems);
+    }
+
+    private InstallResult install(String owner, String namespace, String json, String pluginVersion) throws IOException, GuiCodec.CodecException {
+        InstallResult.Status rejected = InstallResult.Status.REJECTED, conflict = InstallResult.Status.CONFLICT;
+        if (json == null) return refuse(rejected, owner, List.of("No file"));
+        if (json.getBytes(StandardCharsets.UTF_8).length > Limits.MAX_GUI_JSON_BYTES) return refuse(rejected, owner, List.of("The file is too large"));
+        GuiDefinition base;
+        try {
+            base = ProviderStore.decode(json);
+        } catch (GuiCodec.CodecException e) {
+            return refuse(rejected, owner, List.of(e.getMessage()));
+        }
+        List<String> bundle = ProvidedGuiMerge.checkBundle(base, namespace);
+        if (!bundle.isEmpty()) return refuse(rejected, owner, bundle);
+        String id = base.id;
+        if (!Ids.isValid(id)) return refuse(rejected, owner, List.of("Invalid GUI id: " + id));
+
+        GuiAccess access = null;
+        JsonElement accessJson = JsonParser.parseString(json).getAsJsonObject().get("access");
+        if (accessJson != null) {
+            access = parseAccess(accessJson);
+            if (access == null) return refuse(rejected, owner, List.of("Invalid access: " + accessJson));
+        }
+
+        if (providers.isBroken(id)) return refuse(conflict, owner, List.of("The provider files of " + id + " are broken. Fix or remove them in the providers folder"));
+        ProviderStore.Entry known = providers.get(id).orElse(null);
+        boolean present = exists(id);
+        if (present && known == null) return refuse(conflict, owner, List.of("A GUI called " + id + " exists and belongs to no plugin"));
+        if (known != null && !known.owner().equals(owner)) return refuse(conflict, owner, List.of(id + " belongs to " + known.owner()));
+        String hash = Chunks.sha256(json);
+        Integer live = versions.releasedNumber(id);
+        if (present && hash.equals(known.sha256())) return new InstallResult(InstallResult.Status.UNCHANGED, live == null ? 0 : live, List.of());
+
+        normalizeElements(base);
+        List<ValidationIssue> issues = validateProvided(base, namespace);
+        if (!issues.isEmpty()) return refuse(rejected, owner, describe(issues));
+        String version = pluginVersion == null || CommandText.hasControl(pluginVersion) ? "?" : pluginVersion;
+        String message = shortMessage(owner + " " + version);
+
+        if (!present) return installNew(owner, id, json, version, base, hash, access, message);
+
+        GuiDefinition oldBase = baseOf(known);
+        GuiDefinition current = versions.released(id).or(() -> guis.get(id)).orElse(oldBase);
+        int latest = versions.latestNumber(id);
+        GuiDefinition draft = live != null && latest != live ? versions.get(id, latest).orElse(null) : null;
+
+        ProvidedGuiMerge.Result merged = ProvidedGuiMerge.merge(oldBase, current, base);
+        List<String> notes = new ArrayList<>(merged.notes());
+        GuiDefinition next = merged.gui();
+        normalizeElements(next);
+        List<ValidationIssue> mergedIssues = validateProvided(next, namespace);
+        boolean fellBack = !mergedIssues.isEmpty();
+        if (fellBack) {
+            next = base;
+            notes.add("The admin's version doesn't fit the new file, the plugin's file went live: " + describe(mergedIssues));
+            platform.logger().warning("Update of " + id + " by " + owner + " dropped the admin's changes, they stay in the history: " + describe(mergedIssues));
+        }
+        String by = "plugin:" + owner;
+        VersionStore.Outcome outcome = versions.save(next, message, by, owner, true, current, hash, guis::save);
+        if (outcome.status() == VersionStore.Status.TOO_MANY) {
+            List<String> full = List.of(id + " holds too many versions with a message. Delete some, the update comes with the next start");
+            platform.logger().warning("Update of " + id + " by " + owner + " not installed: " + full);
+            return new InstallResult(rejected, live == null ? 0 : live, full);
+        }
+        if (draft != null) saveDraftMerge(id, oldBase, draft, base, namespace, message, by, owner, hash, notes);
+        providers.save(id, json, owner, version);
+        if (!notes.isEmpty()) platform.logger().info("Update of " + id + " by " + owner + ": " + notes);
+        refreshOpen(id);
+        return new InstallResult(fellBack ? InstallResult.Status.UPDATED_WITHOUT_CHANGES : InstallResult.Status.UPDATED, outcome.version(), notes);
+    }
+
+    /** Provider files first: if the rest fails, the next start sees no GUI and installs again instead of reporting a conflict. */
+    private InstallResult installNew(String owner, String id, String json, String version, GuiDefinition base, String hash, GuiAccess access, String message)
+            throws IOException, GuiCodec.CodecException {
+        if (guiIds().size() >= Limits.MAX_GUIS) return refuse(InstallResult.Status.REJECTED, owner, List.of("The server holds the maximum of " + Limits.MAX_GUIS + " GUIs"));
+        providers.save(id, json, owner, version);
+        VersionStore.Outcome outcome = versions.save(base, message, "plugin:" + owner, owner, true, null, hash, guis::save);
+        if (access != null && !meta.has(id)) meta.save(id, access);
+        platform.logger().info(owner + " installed GUI " + id);
+        refreshOpen(id);
+        return new InstallResult(InstallResult.Status.INSTALLED, outcome.version(), List.of());
+    }
+
+    /** An invalid draft stays where it is. It can be looked at, and its old hash keeps it from being released. */
+    private void saveDraftMerge(String id, GuiDefinition oldBase, GuiDefinition draft, GuiDefinition base, String namespace,
+                                String message, String by, String owner, String hash, List<String> notes) throws IOException {
+        GuiDefinition merged = ProvidedGuiMerge.merge(oldBase, draft, base).gui();
+        normalizeElements(merged);
+        boolean valid = validateProvided(merged, namespace).isEmpty();
+        if (valid && versions.save(merged, message, by, owner, false, null, hash, gui -> { }).status() != VersionStore.Status.TOO_MANY) return;
+        notes.add("The draft could not be carried over, it stays in the history");
+        platform.logger().warning("Draft of " + id + " could not be carried over to the update by " + owner);
+    }
+
+    /** Linked pages of one plugin arrive one after the other, so a link inside its namespace may not resolve yet. */
+    private List<ValidationIssue> validateProvided(GuiDefinition gui, String namespace) {
+        List<ValidationIssue> issues = validate(gui);
+        issues.removeIf(issue -> "mygui.validation.gui_missing".equals(issue.key()) && issue.args().length > 0
+                && String.valueOf(issue.args()[0]).startsWith(namespace + "-"));
+        return issues;
+    }
+
+    private static List<String> describe(List<ValidationIssue> issues) {
+        return issues.stream().map(issue -> issue + " " + java.util.Arrays.toString(issue.args())).toList();
+    }
+
+    private static String shortMessage(String source) {
+        String text = "Update from " + source;
+        return text.length() > Limits.MAX_VERSION_MESSAGE ? text.substring(0, Limits.MAX_VERSION_MESSAGE) : text;
+    }
+
+    private static GuiAccess parseAccess(JsonElement json) {
+        if (!json.isJsonObject()) return null;
+        JsonObject object = json.getAsJsonObject();
+        return GuiAccess.parse(textOf(object, "mode"), textOf(object, "permission"));
+    }
+
+    private static String textOf(JsonObject object, String key) {
+        JsonElement value = object.get(key);
+        return value != null && value.isJsonPrimitive() ? value.getAsString() : null;
+    }
+
+    private boolean ownerActive(String owner) {
+        return extensions.all().stream().anyMatch(extension -> extension.owner().equals(owner));
+    }
+
+    /** Whether the plugin's rules apply right now: it shipped this GUI and is running. */
+    private boolean locked(String guiId) {
+        return providers.get(guiId).filter(entry -> ownerActive(entry.owner())).isPresent();
+    }
+
+    /** The plugin's file in the form a submitted GUI has, so the two compare field by field. */
+    private GuiDefinition baseOf(ProviderStore.Entry entry) {
+        GuiDefinition base = entry.base();
+        normalizeElements(base);
+        return base;
     }
 
     public void onPayload(UUID player, byte[] data) {
@@ -390,7 +657,7 @@ public final class MyGuiServer {
                 case Protocol.EDITOR_LIST, Protocol.EDITOR_LOAD, Protocol.EDITOR_DELETE,
                      Protocol.EDITOR_CHUNK, Protocol.EDITOR_COMMIT, Protocol.EDITOR_ACCESS,
                      Protocol.EDITOR_VERSIONS, Protocol.EDITOR_RELEASE, Protocol.EDITOR_VERSION_DELETE,
-                     Protocol.EDITOR_SUGGEST, Protocol.EDITOR_TEST, Protocol.EDITOR_RESOLVE -> onEditor(session, env);
+                     Protocol.EDITOR_SUGGEST, Protocol.EDITOR_TEST, Protocol.EDITOR_RESOLVE, Protocol.EDITOR_RESET -> onEditor(session, env);
                 default -> { }
             }
         } catch (IOException e) {
@@ -459,11 +726,18 @@ public final class MyGuiServer {
         Element elementToRun = clicked.element();
         Action action = clicked.action();
 
+        // The client flips a toggle at click. Whatever happens from here, also a refusal, the true state goes back to it.
+        if (action.type.isCall() && bindOf(gui.get(), elementToRun) != null) {
+            session.lastSent.remove(elementId);
+            session.refreshMarked = true;
+        }
         long now = now();
         String clickKey = guiId + "\0" + elementId;
         Long previous = session.lastAttempt.get(clickKey);
         if (previous != null && now - previous < Limits.MIN_CLICK_GAP_MS) return;
         session.lastAttempt.put(clickKey, now);
+        // A handler usually changes what the GUI shows
+        if (action.type.isCall()) session.refreshMarked = true;
         savePersisted(session, gui.get(), env.obj("persist"));
         if (action.cooldown != null && action.cooldown > 0) {
             Long ran = session.lastRun.get(clickKey);
@@ -476,6 +750,12 @@ public final class MyGuiServer {
             }
         }
 
+        // A hand-edited file skips the validator. Such a value must not reach a command, whatever it holds.
+        if (action.type.isRun() && action.commands().stream().anyMatch(Placeholders::hasContextToken)) {
+            logClick(session, elementToRun, "command", action.command, "refused");
+            brokenButton(session, env, "mygui.error.command_context", CommandText.firstToken(action.command));
+            return;
+        }
         if (action.type.isRun()) {
             action = withInputs(session, env, gui.get(), action);
             if (action == null) return;
@@ -486,11 +766,8 @@ public final class MyGuiServer {
                 closeGui(session.player);
             }
             case OPEN_GUI -> {
-                OpenResult result = openGui(session.player, action.ref, true);
-                if (result == OpenResult.NO_PERMISSION) error(session.player, env, "mygui.error.no_permission");
-                else if (result == OpenResult.NOT_RELEASED) error(session.player, env, "mygui.error.gui_not_released", action.ref);
-                else if (result == OpenResult.NOT_FOUND) error(session.player, env, "mygui.error.gui_not_found", String.valueOf(action.ref));
-                else if (result == OpenResult.OK) session.lastRun.put(clickKey, now);
+                // Parameters stay, so tabs of one object just work
+                if (openFromClick(session, env, action.ref, session.params)) session.lastRun.put(clickKey, now);
             }
             case OPEN_URL -> {
                 if (!CommandText.isWebUrl(action.url)) return;
@@ -501,7 +778,127 @@ public final class MyGuiServer {
                 send(session.player, Envelope.of(Protocol.GUI_OPEN_URL, body));
             }
             case RUN_PLAYER, RUN_CONSOLE -> runClick(session, env, elementToRun, action, clickKey, now);
+            case CALL -> callClick(session, env, gui.get(), clicked, clickKey, now);
         }
+    }
+
+    /** A view element lost its bind, so it comes from the stored element or row template. */
+    private static Element.Bindings bindOf(GuiDefinition gui, Element shown) {
+        String id = shown.rowTemplate != null ? shown.rowTemplate : shown.id;
+        return gui.find(id).map(e -> e.bind).orElse(null);
+    }
+
+    /** Opens a GUI for a click and tells the player when that fails. */
+    private boolean openFromClick(Session session, Envelope env, String target, Map<String, String> params) {
+        OpenResult result = openGui(session.player, target, true, params);
+        if (result == OpenResult.NO_PERMISSION) error(session.player, env, "mygui.error.no_permission");
+        else if (result == OpenResult.NOT_RELEASED) error(session.player, env, "mygui.error.gui_not_released", target);
+        else if (result == OpenResult.NOT_FOUND) error(session.player, env, "mygui.error.gui_not_found", String.valueOf(target));
+        return result == OpenResult.OK;
+    }
+
+    /** A plugin function. Everything the click path checks has passed already, the handler still checks its own objects. */
+    private void callClick(Session session, Envelope env, GuiDefinition gui, Clicked clicked, String clickKey, long now) {
+        Element element = clicked.element();
+        Action action = clicked.action();
+        String ref = String.valueOf(action.ref);
+        ExtensionRegistry.RegisteredAction target = extensions.action(action.ref).orElse(null);
+        if (target == null) {
+            logClick(session, element, "call", ref, "missing");
+            brokenButton(session, env, "mygui.error.call_missing", ref);
+            return;
+        }
+        if (!mayCall(session.player, action, target)) {
+            denyClick(session, env, element, "call", ref);
+            return;
+        }
+        Map<String, String> inputs = readInputs(session, env, gui, action);
+        if (inputs == null) return;
+        Map<String, String> row = clicked.row();
+        Map<String, String> params = session.params;
+        Function<String, String> data = key -> Placeholders.isRow(key) ? row.get(key.substring(4))
+                : Placeholders.isParam(key) ? params.get(Placeholders.paramKey(key))
+                : Placeholders.isInput(key) ? inputs.get(Placeholders.inputId(key)) : null;
+
+        Map<String, String> args = new LinkedHashMap<>();
+        if (action.args != null) {
+            for (var arg : action.args.entrySet()) {
+                if (arg.getValue() == null) continue;
+                if (hasBrokenInput(arg.getValue(), inputs)) {
+                    brokenButton(session, env, "mygui.error.input_broken", "?");
+                    return;
+                }
+                args.put(arg.getKey(), Placeholders.fillData(arg.getValue(), data));
+            }
+        }
+        if (hasBrokenInput(action.feedback, inputs)) {
+            brokenButton(session, env, "mygui.error.input_broken", "?");
+            return;
+        }
+        ClickResult result;
+        long start = System.nanoTime();
+        try {
+            result = target.handler().handle(new ClickContext(session.player, gui.id, element.id, params, Map.copyOf(row), Map.copyOf(inputs), java.util.Collections.unmodifiableMap(args)));
+        } catch (RuntimeException | LinkageError e) {
+            // Plugin code: it must not take the packet handling down with it
+            platform.logger().log(Level.WARNING, "Action " + ref + " of " + target.owner() + " failed on " + gui.id + "/" + element.id + " for " + platform.name(session.player), e);
+            logClick(session, element, "call", ref, "error");
+            error(session.player, env, "mygui.error.command_failed");
+            return;
+        } finally {
+            long ms = (System.nanoTime() - start) / 1_000_000;
+            if (ms > ExtensionRegistry.SLOW_MS)
+                platform.logger().warning("Action " + ref + " of " + target.owner() + " took " + ms + " ms on the main thread. Long work belongs on another thread.");
+        }
+        if (!applyResult(session, env, element, ref, target, result)) return;
+        session.lastRun.put(clickKey, now);
+        if (action.feedback != null && !action.feedback.isBlank()) {
+            // The name goes in first: a value inserted after it is never read again
+            String named = ActionWhitelist.expand(action.feedback, platform.name(session.player));
+            toast(session.player, "mygui.action.feedback", Placeholders.fillData(named, key -> Placeholders.clean(data.apply(key))));
+        }
+        boolean stillOpen = gui.id.equals(session.openGui);
+        if (Boolean.TRUE.equals(action.closeAfter) && stillOpen && !(result instanceof ClickResult.Open)) closeGui(session.player);
+    }
+
+    /** A reference no value was read for, or an unclosed one. Must not reach the handler as literal text. */
+    private static boolean hasBrokenInput(String text, Map<String, String> inputs) {
+        return Placeholders.hasInputToken(Placeholders.fillInputs(text, id -> inputs.containsKey(id) ? "" : null));
+    }
+
+    /** @return false when the action did not happen, so no cooldown or feedback follows */
+    private boolean applyResult(Session session, Envelope env, Element element, String ref, ExtensionRegistry.RegisteredAction target, ClickResult result) {
+        logClick(session, element, "call", ref, result instanceof ClickResult.Error ? "refused" : "ok");
+        switch (result) {
+            case null -> { }
+            case ClickResult.Ok _ -> { }
+            case ClickResult.Toast toast -> pluginToast(session.player, toast.text());
+            case ClickResult.Error failed -> {
+                error(session.player, env, "mygui.error.plugin", failed.text() == null ? "" : shownText(failed.text()));
+                return false;
+            }
+            case ClickResult.Close _ -> closeGui(session.player);
+            case ClickResult.Open open -> {
+                Map<String, String> checked;
+                try {
+                    checked = checkedParams(open.params());
+                } catch (IllegalArgumentException e) {
+                    platform.logger().warning("Action " + ref + " of " + target.owner() + " returned bad params: " + e.getMessage());
+                    error(session.player, env, "mygui.error.command_failed");
+                    return false;
+                }
+                return openFromClick(session, env, open.guiId(), checked);
+            }
+        }
+        return true;
+    }
+
+    private boolean mayCall(UUID player, Action action, ExtensionRegistry.RegisteredAction target) {
+        return mayClick(player, target.permission()) && mayClick(player, action.permission);
+    }
+
+    private boolean mayClick(UUID player, String permission) {
+        return permission == null || permission.isBlank() || platform.hasPermission(player, permission);
     }
 
     /**
@@ -509,12 +906,31 @@ public final class MyGuiServer {
      * Rules come from the stored GUI and are checked here as well, because a hand-edited file can skip the validator.
      */
     private Action withInputs(Session session, Envelope env, GuiDefinition gui, Action action) {
-        List<String> ids = action.inputIds();
+        Map<String, String> filled = readInputs(session, env, gui, action);
+        if (filled == null) return null;
+        Action copy = GuiCodec.GSON.fromJson(GuiCodec.GSON.toJsonTree(action), Action.class);
+        copy.command = Placeholders.fillInputs(copy.command, filled::get);
+        if (copy.more != null) copy.more = copy.more.stream().map(next -> Placeholders.fillInputs(next, filled::get)).toList();
+        copy.feedback = Placeholders.fillInputs(copy.feedback, filled::get);
+        // Anything left is a broken reference, and it must not run as literal text
+        boolean left = Placeholders.hasInputToken(copy.feedback) || copy.commands().stream().anyMatch(Placeholders::hasInputToken);
+        if (left) {
+            brokenButton(session, env, "mygui.error.input_broken", "?");
+            return null;
+        }
+        return copy;
+    }
+
+    /** The checked values of the fields an action reads, or null after telling the player why not. Free text only ever goes to a plugin call. */
+    private Map<String, String> readInputs(Session session, Envelope env, GuiDefinition gui, Action action) {
         Map<String, String> filled = new HashMap<>();
         JsonObject values = env.obj("values");
-        for (String id : ids) {
+        for (String id : action.inputIds()) {
             Element input = gui.find(id).orElse(null);
-            if (!InputRules.usableInCommand(input) || GuiValidator.inList(input, gui)) {
+            boolean usable = action.type.isCall() ? InputRules.isInput(input) : InputRules.usableInCommand(input);
+            // A field the player can't see holds no value of theirs, whatever a modified client sends
+            boolean shown = session.currentView != null && session.currentView.find(id).isPresent();
+            if (!usable || !shown || GuiValidator.inList(input, gui)) {
                 brokenButton(session, env, "mygui.error.input_broken", id);
                 return null;
             }
@@ -529,17 +945,7 @@ public final class MyGuiServer {
             }
             filled.put(id, result.value());
         }
-        Action copy = GuiCodec.GSON.fromJson(GuiCodec.GSON.toJsonTree(action), Action.class);
-        copy.command = Placeholders.fillInputs(copy.command, filled::get);
-        if (copy.more != null) copy.more = copy.more.stream().map(next -> Placeholders.fillInputs(next, filled::get)).toList();
-        copy.feedback = Placeholders.fillInputs(copy.feedback, filled::get);
-        // Anything left is a broken reference, and it must not run as literal text
-        boolean left = Placeholders.hasInputToken(copy.feedback) || copy.commands().stream().anyMatch(Placeholders::hasInputToken);
-        if (left) {
-            brokenButton(session, env, "mygui.error.input_broken", "?");
-            return null;
-        }
-        return copy;
+        return filled;
     }
 
     /** Stores what the player set in fields marked for it. Only their own file, and only values that pass the field's rules. */
@@ -560,29 +966,32 @@ public final class MyGuiServer {
         }
     }
 
-    /** What a click refers to: the element and the action to run, with row data already filled in. */
-    private record Clicked(Element element, Action action) {}
+    /** What a click refers to: the element, the action with row data in its commands, and the row a call receives. */
+    private record Clicked(Element element, Action action, Map<String, String> row) {}
 
     /**
      * Finds the target of a click. A row template is never clickable by its own id: only the row copy
      * the player was shown, and its data from the snapshot that view was built from.
      */
     private Clicked resolveClick(Session session, GuiDefinition gui, String elementId) {
+        Set<String> hidden = ListExpander.hiddenIds(gui.elements);
         Optional<Element> stored = gui.find(elementId);
         if (stored.isPresent()) {
             Element element = stored.get();
-            if (isRowTemplate(gui, element) || hasRowPlaceholder(element.action)) return null;
-            return new Clicked(element, element.action);
+            if (isRowTemplate(gui, element) || hasRowPlaceholder(element.action) || hidden.contains(element.id)) return null;
+            // bind.visible and whenDenied decide per player, so only what this player was shown counts
+            if (session.currentView == null || session.currentView.find(elementId).isEmpty()) return null;
+            return new Clicked(element, element.action, Map.of());
         }
         if (session.currentView == null) return null;
         Optional<Element> row = session.currentView.find(elementId);
         if (row.isEmpty() || row.get().rowIndex == null || row.get().rowTemplate == null) return null;
         Optional<Element> template = gui.find(row.get().rowTemplate);
-        if (template.isEmpty() || template.get().action == null) return null;
+        if (template.isEmpty() || template.get().action == null || hidden.contains(template.get().id)) return null;
         Map<String, String> data = rowData(session, template.get().parent, row.get().rowIndex);
         if (data == null) return null;
         Action action = rowAction(template.get().action, data);
-        return action == null ? null : new Clicked(row.get(), action);
+        return action == null ? null : new Clicked(row.get(), action, data);
     }
 
     private static boolean isRowTemplate(GuiDefinition gui, Element element) {
@@ -592,6 +1001,7 @@ public final class MyGuiServer {
     private static boolean hasRowPlaceholder(Action action) {
         if (action == null) return false;
         if (action.command != null && action.command.contains("{row.")) return true;
+        if (action.args != null && action.args.values().stream().anyMatch(v -> v != null && v.contains("{row."))) return true;
         return action.more != null && action.more.stream().anyMatch(c -> c != null && c.contains("{row."));
     }
 
@@ -783,8 +1193,9 @@ public final class MyGuiServer {
             case Protocol.EDITOR_LOAD -> loadEditor(session, env);
             case Protocol.EDITOR_DELETE -> {
                 String id = env.str("gui");
-                if (!deleteGui(session.player, id)) {
-                    reject(session.player, env, "mygui.error.gui_not_found", List.of(), id);
+                CallResult refused = removeGui(session.player, id);
+                if (refused != null) {
+                    reject(session.player, env, refused.key, refused.issues, refused.args);
                     return;
                 }
                 saved(session, env, "delete", id, null);
@@ -804,8 +1215,27 @@ public final class MyGuiServer {
             case Protocol.EDITOR_SUGGEST -> onSuggest(session, env);
             case Protocol.EDITOR_RESOLVE -> onResolve(session, env);
             case Protocol.EDITOR_TEST -> onTest(session, env);
+            case Protocol.EDITOR_RESET -> onReset(session, env);
             default -> { }
         }
+    }
+
+    private void onReset(Session session, Envelope env) throws IOException {
+        String id = env.str("gui");
+        CallResult result = resetGui(session.player, id);
+        if (result != null) {
+            reject(session.player, env, result.key, result.issues, result.args);
+            return;
+        }
+        send(session.player, Envelope.reply(env, Protocol.EDITOR_SAVED, savedBody(Protocol.KIND_RESET, id, versions.latestNumber(id), true, false)));
+    }
+
+    /** Absent on a GUI no plugin ships. */
+    private void addProvider(JsonObject body, String id) {
+        if (!providers.known(id)) return;
+        String owner = providers.owner(id);
+        body.addProperty("provider", owner == null ? "?" : owner);
+        body.addProperty("providerActive", owner != null && ownerActive(owner));
     }
 
     private void sendList(Session session, Envelope env) {
@@ -825,7 +1255,7 @@ public final class MyGuiServer {
             info.add(row);
         }
         body.add("actionInfo", info);
-        body.add("catalog", catalog());
+        body.add("catalog", catalog(session.player));
         if (isCreator(session.player)) {
             JsonArray commands = new JsonArray();
             platform.runnableCommands(session.player).forEach(commands::add);
@@ -835,7 +1265,7 @@ public final class MyGuiServer {
     }
 
     /** What only the server knows about insertable values. Part of the list reply, so it is current whenever the editor opens. */
-    private JsonObject catalog() {
+    private JsonObject catalog(UUID viewer) {
         JsonObject sources = new JsonObject();
         for (String name : dataSources.names()) {
             JsonArray columns = new JsonArray();
@@ -855,7 +1285,49 @@ public final class MyGuiServer {
         catalog.add("sources", sources);
         catalog.add("papi", papi);
         catalog.addProperty("papiEnabled", platform.isPapiAvailable());
+        catalog.add("actions", catalogActions(viewer));
+        catalog.add("values", catalogValues());
         return catalog;
+    }
+
+    /** {@code hasPermission} uses the same rule as saving, so the editor only offers what the save would accept. */
+    private JsonArray catalogActions(UUID viewer) {
+        JsonArray out = new JsonArray();
+        for (ExtensionRegistry.Extension extension : extensions.all()) {
+            for (ExtensionRegistry.RegisteredAction action : extension.actions()) {
+                JsonObject row = new JsonObject();
+                row.addProperty("ref", action.ref());
+                row.addProperty("label", action.info().label() == null ? action.ref() : action.info().label());
+                if (action.info().description() != null) row.addProperty("description", action.info().description());
+                String needed = action.permission() == null ? Permissions.COMMAND_CONSOLE : action.permission();
+                row.addProperty("hasPermission", platform.hasPermission(viewer, needed));
+                out.add(row);
+            }
+        }
+        return out;
+    }
+
+    private JsonArray catalogValues() {
+        JsonArray out = new JsonArray();
+        for (ExtensionRegistry.Extension extension : extensions.all()) {
+            if (extension.values() == null) continue;
+            try {
+                for (ValueInfo info : extension.values().catalog()) {
+                    if (info == null || info.key() == null) continue;
+                    String key = info.key().startsWith("ext:") ? info.key() : "ext:" + extension.namespace() + "." + info.key();
+                    if (!Placeholders.isExt(key) || !Placeholders.isValidSyntax(key) || !extension.namespace().equals(Placeholders.extNamespace(key))) continue;
+                    JsonObject row = new JsonObject();
+                    row.addProperty("key", key);
+                    row.addProperty("label", info.label() == null ? key : info.label());
+                    if (info.sample() != null) row.addProperty("sample", info.sample());
+                    out.add(row);
+                }
+            } catch (RuntimeException | LinkageError e) {
+                // A foreign source must not take the editor down
+                platform.logger().warning("Value source of " + extension.owner() + " failed to list its values: " + e);
+            }
+        }
+        return out;
     }
 
     private JsonObject guiSummary(UUID viewer, String id) {
@@ -879,6 +1351,7 @@ public final class MyGuiServer {
         if (released != null) row.addProperty("released", released);
         row.addProperty("versionCount", versions.versionCount(id));
         row.add("warnings", warnings(viewer, latest));
+        addProvider(row, id);
         return row;
     }
 
@@ -891,6 +1364,8 @@ public final class MyGuiServer {
             if (action.type == ActionType.OPEN_GUI && action.ref != null) {
                 if (!exists(action.ref)) warn(out, element.id, "mygui.validation.gui_missing", action.ref);
                 else if (meta.access(action.ref).mode() == GuiAccess.Mode.ADMIN) warn(out, element.id, "mygui.validation.admin_gui", action.ref);
+            } else if (action.type.isCall()) {
+                if (!extensions.hasAction(action.ref)) warn(out, element.id, "mygui.validation.call_missing", String.valueOf(action.ref));
             } else if (action.type.isRun() && action.command != null && !action.command.isBlank()) {
                 for (String next : action.commands()) {
                     if (platform.checkCommand(viewer, next) == CommandAccess.UNKNOWN)
@@ -924,13 +1399,24 @@ public final class MyGuiServer {
             reject(session.player, env, "mygui.error.gui_not_found", List.of(), id);
             return;
         }
+        // Only the plugin's file says what is released, whatever a stored version or a hand edit holds
+        ProviderStore.Entry provider = providers.get(id).orElse(null);
+        if (provider != null) gui.get().editPolicy = provider.base().editPolicy;
+        else if (!providers.known(id)) gui.get().editPolicy = null;
         JsonObject body = new JsonObject();
         body.add("gui", GuiCodec.toTree(gui.get()));
+        addProvider(body, id);
+        if (provider != null && version > 0) body.addProperty("oldBase", isOldBase(provider, id, version));
         body.addProperty("version", version);
         body.addProperty("latest", versions.latestNumber(id));
         Integer released = versions.releasedNumber(id);
         body.addProperty("released", released == null ? 0 : released);
         send(session.player, Envelope.reply(env, Protocol.EDITOR_LOAD_RESULT, body));
+    }
+
+    private boolean isOldBase(ProviderStore.Entry provider, String id, int version) {
+        VersionStore.VersionMeta row = versions.meta(id, version);
+        return row == null || !provider.sha256().equals(row.baseHash);
     }
 
     private void onCommit(Session session, Envelope env) throws IOException {
@@ -984,6 +1470,13 @@ public final class MyGuiServer {
             reject(session.player, env, "mygui.error.validation_failed", List.of(new ValidationIssue(null, "mygui.validation.gui_id")), 1);
             return;
         }
+        if (providers.isBroken(gui.id)) {
+            // Without the file there is no saying what the plugin allows
+            reject(session.player, env, "mygui.error.provider_broken", List.of(), gui.id);
+            return;
+        }
+        ProviderStore.Entry provider = providers.get(gui.id).orElse(null);
+        if (provider != null) gui.editPolicy = provider.base().editPolicy;
         boolean isNew = !exists(gui.id);
         if (isNew && guiIds().size() >= Limits.MAX_GUIS) {
             reject(session.player, env, "mygui.error.too_many_guis", List.of(), Limits.MAX_GUIS);
@@ -1009,20 +1502,22 @@ public final class MyGuiServer {
             return;
         }
         List<ValidationIssue> issues = validate(gui);
+        if (locked(gui.id)) issues.addAll(ProvidedGuiMerge.violations(baseOf(provider), provider.base().editPolicy, gui));
         if (!issues.isEmpty()) {
             reject(session.player, env, "mygui.error.validation_failed", issues, issues.size());
             return;
         }
-        Set<String> known = versions.knownTuples(gui.id);
+        Set<String> known = knownTuples(gui.id, false);
         if (!versions.has(gui.id)) guis.get(gui.id).ifPresent(stored -> collectTuples(known, stored));
         List<ValidationIssue> rights = checkRights(session.player, gui, known);
-        if (release) rights.addAll(checkRights(session.player, gui, versions.releasedTuples(gui.id)));
+        if (release) rights.addAll(checkRights(session.player, gui, knownTuples(gui.id, true)));
         if (!rights.isEmpty()) {
             reject(session.player, env, "mygui.error.validation_failed", rights, rights.size());
             return;
         }
         GuiDefinition before = versions.latest(gui.id).orElse(guis.get(gui.id).orElse(null));
-        VersionStore.Outcome outcome = versions.save(gui, message, session.player.toString(), platform.name(session.player), release, before, guis::save);
+        VersionStore.Outcome outcome = versions.save(gui, message, session.player.toString(), platform.name(session.player), release, before,
+                provider == null ? null : provider.sha256(), guis::save);
         if (outcome.status() == VersionStore.Status.TOO_MANY) {
             reject(session.player, env, "mygui.error.too_many_versions", List.of(), Limits.MAX_VERSIONS_PER_GUI);
             return;
@@ -1060,6 +1555,7 @@ public final class MyGuiServer {
         body.addProperty("latest", versions.latestNumber(id));
         Integer released = versions.releasedNumber(id);
         if (released != null) body.addProperty("released", released);
+        ProviderStore.Entry provider = providers.get(id).orElse(null);
         JsonArray rows = new JsonArray();
         for (VersionStore.VersionMeta metaRow : versions.history(id)) {
             JsonObject row = new JsonObject();
@@ -1077,6 +1573,7 @@ public final class MyGuiServer {
             row.addProperty("commandCount", metaRow.commandCount);
             row.addProperty("consoleCount", metaRow.consoleCount);
             row.addProperty("released", released != null && released == metaRow.v);
+            if (provider != null) row.addProperty("oldBase", !provider.sha256().equals(metaRow.baseHash));
             rows.add(row);
         }
         body.add("versions", rows);
@@ -1125,7 +1622,9 @@ public final class MyGuiServer {
             if (!raw.isJsonPrimitive()) continue;
             String key = raw.getAsString();
             if (!Placeholders.isValidSyntax(key)) continue;
-            String value = PlayerView.resolveScalar(session.player, key, platform);
+            // Parameters only exist in an open GUI, so the editor keeps its sample for them
+            if (Placeholders.isParam(key)) continue;
+            String value = PlayerView.resolveScalar(session.player, key, platform, Map.of(), extensions);
             if (value == null) continue;
             String clean = Placeholders.clean(value);
             values.addProperty(key, clean.length() > Limits.MAX_TEXT_LENGTH ? clean.substring(0, Limits.MAX_TEXT_LENGTH) : clean);
@@ -1204,7 +1703,7 @@ public final class MyGuiServer {
             case Protocol.EDITOR_LIST -> isCreator(player) || isManage(player);
             case Protocol.EDITOR_LOAD, Protocol.EDITOR_CHUNK, Protocol.EDITOR_COMMIT,
                  Protocol.EDITOR_SUGGEST, Protocol.EDITOR_TEST, Protocol.EDITOR_RESOLVE, Protocol.EDITOR_RELEASE -> isCreator(player);
-            case Protocol.EDITOR_DELETE, Protocol.EDITOR_VERSION_DELETE -> isCreator(player) || isManage(player);
+            case Protocol.EDITOR_DELETE, Protocol.EDITOR_VERSION_DELETE, Protocol.EDITOR_RESET -> isCreator(player) || isManage(player);
             case Protocol.EDITOR_ACCESS -> isManage(player);
             case Protocol.EDITOR_VERSIONS -> canVersions(player);
             default -> false;
@@ -1212,6 +1711,12 @@ public final class MyGuiServer {
     }
 
     private void normalize(GuiDefinition gui) {
+        // Only a plugin's file can set this, and storeGui puts that one back
+        if (!providers.known(gui.id)) gui.editPolicy = null;
+        normalizeElements(gui);
+    }
+
+    private void normalizeElements(GuiDefinition gui) {
         if (gui.elements == null) return;
         for (Element element : gui.elements) {
             if (element == null) continue;
@@ -1234,6 +1739,7 @@ public final class MyGuiServer {
                 action.more = chain.isEmpty() ? null : chain;
             }
             if (action.ref != null && action.ref.isBlank()) action.ref = null;
+            if (action.args != null && action.args.isEmpty()) action.args = null;
             action.permission = CommandText.permission(action.permission);
             String denied = CommandText.whenDenied(action.whenDenied);
             action.whenDenied = CommandText.whenDeniedOk(action.whenDenied) ? denied : action.whenDenied;
@@ -1246,8 +1752,8 @@ public final class MyGuiServer {
 
     private List<ValidationIssue> validate(GuiDefinition gui) {
         String self = gui.id;
-        List<ValidationIssue> issues = new ArrayList<>(GuiValidator.validate(gui, actions::has, id -> exists(id) || id.equals(self),
-                platform::isPapiAvailable, platform::isPapiAllowed, dataSources::has));
+        List<ValidationIssue> issues = new ArrayList<>(GuiValidator.validate(gui, new ValidationContext(actions::has, id -> exists(id) || id.equals(self),
+                platform::isPapiAvailable, platform::isPapiAllowed, dataSources::has, extensions::hasAction, extensions::hasValues)));
         Set<String> missing = new HashSet<>();
         if (gui.background != null && gui.background.texture != null && !textures.has(gui.background.texture)) missing.add(null);
         if (gui.elements != null) {
@@ -1261,13 +1767,47 @@ public final class MyGuiServer {
         return issues;
     }
 
+    /**
+     * Tuples that skip the rights check. On a plugin's running GUI only the admin's own elements count:
+     * copying a plugin's button into a zone must not hand out what that button can do.
+     */
+    private Set<String> knownTuples(String id, boolean releasedOnly) {
+        if (!locked(id)) return releasedOnly ? versions.releasedTuples(id) : versions.knownTuples(id);
+        Set<String> out = new HashSet<>();
+        if (!releasedOnly) versions.latest(id).ifPresent(gui -> collectCustomTuples(out, gui));
+        versions.released(id).ifPresent(gui -> collectCustomTuples(out, gui));
+        return out;
+    }
+
+    private static void collectCustomTuples(Set<String> into, GuiDefinition gui) {
+        if (gui.elements == null) return;
+        for (Element element : gui.elements) {
+            if (!isCustom(element)) continue;
+            String tuple = GuiDiff.tuple(gui, element);
+            if (tuple != null) into.add(tuple);
+        }
+    }
+
+    private static boolean isCustom(Element element) {
+        return element != null && element.id != null && element.id.startsWith(EditPolicy.CUSTOM_PREFIX);
+    }
+
     private List<ValidationIssue> checkRights(UUID creator, GuiDefinition gui, Set<String> known) {
         List<ValidationIssue> out = new ArrayList<>();
         if (gui.elements == null) return out;
+        // The plugin's own elements can't differ from its file here, violations made sure of that. Its tuples count as known.
+        boolean onlyCustom = locked(gui.id);
         for (Element element : gui.elements) {
+            if (onlyCustom && !isCustom(element)) continue;
             String tuple = GuiDiff.tuple(gui, element);
             if (tuple == null || known.contains(tuple)) continue;
             Action action = element.action;
+            if (action.type.isCall()) {
+                // An unknown handler is a validation issue already. Without an own permission the call can do anything, like the console.
+                String needed = extensions.action(action.ref).map(ExtensionRegistry.RegisteredAction::permission).orElse(Permissions.COMMAND_CONSOLE);
+                if (!platform.hasPermission(creator, needed)) out.add(new ValidationIssue(element.id, "mygui.validation.call_no_permission", String.valueOf(action.ref)));
+                continue;
+            }
             if (action.command == null || action.command.isBlank()) continue;
             for (String next : action.commands()) {
                 String token = CommandText.firstToken(next);
@@ -1317,6 +1857,8 @@ public final class MyGuiServer {
     }
 
     private boolean allowedToRun(UUID player, Action action) {
+        if (action != null && action.type != null && action.type.isCall())
+            return extensions.action(action.ref).filter(target -> mayCall(player, action, target)).isPresent();
         if (action == null || action.type == null || !action.type.isRun()) return true;
         if (action.command != null && !action.command.isBlank()) {
             if (action.type == ActionType.RUN_CONSOLE)
@@ -1336,7 +1878,7 @@ public final class MyGuiServer {
         return switch (action.type) {
             case CLOSE, OPEN_URL -> false;
             case OPEN_GUI -> action.ref != null && !mayOpen(player, action.ref);
-            case RUN_PLAYER, RUN_CONSOLE -> !allowedToRun(player, action);
+            case RUN_PLAYER, RUN_CONSOLE, CALL -> !allowedToRun(player, action);
         };
     }
 
@@ -1350,11 +1892,11 @@ public final class MyGuiServer {
         return guis.get(guiId).orElse(null);
     }
 
-    private void sendOpen(Session session, GuiDefinition full, boolean assign, boolean byServer, boolean preview, int version) {
+    private void sendOpen(Session session, GuiDefinition full, boolean assign, boolean byServer, boolean preview, int version, Map<String, String> params) {
         Map<String, List<Map<String, String>>> listData = new HashMap<>();
         GuiDefinition view = preview
                 ? PreviewView.sample(full)
-                : PlayerView.of(full, session.player, element -> blocked(session.player, element), platform, dataSources, listData);
+                : PlayerView.of(full, session.player, element -> blocked(session.player, element), platform, dataSources, extensions, params, listData);
         JsonObject body = new JsonObject();
         body.add("gui", GuiCodec.toTree(view));
         body.add("player", playerData.forGui(session.player, full.id));
@@ -1365,6 +1907,8 @@ public final class MyGuiServer {
         }
         if (assign) {
             session.openGui = full.id;
+            session.params = params;
+            session.refreshMarked = false;
             session.openedByServer = byServer;
             session.currentView = view;
             session.lastListData.clear();
@@ -1383,14 +1927,16 @@ public final class MyGuiServer {
     }
 
     /**
-     * Periodic tick (called every second by the platform bridge).
-     * Evaluates open GUIs with active refresh intervals and sends diffs.
+     * Called every server tick by the platform. Rebuilds only GUIs a plugin marked for refresh or due by their interval, and sends diffs.
      */
     public void tick() {
         long currentNow = now();
         for (Session session : sessions.values()) {
-            if (session.openGui == null || session.refreshInterval <= 0 || currentNow < session.nextRefreshTime) continue;
-            session.nextRefreshTime = currentNow + (session.refreshInterval * 1000L);
+            boolean due = session.openGui != null && session.refreshInterval > 0 && currentNow >= session.nextRefreshTime;
+            boolean marked = session.refreshMarked;
+            session.refreshMarked = false;
+            if (session.openGui == null || (!due && !marked)) continue;
+            if (due) session.nextRefreshTime = currentNow + (session.refreshInterval * 1000L);
             // One broken GUI or data source must not stop the refresh for every other player
             try {
                 refreshSession(session);
@@ -1400,13 +1946,13 @@ public final class MyGuiServer {
         }
     }
 
-    /** Sends only what changed since the last packet: element texts, tooltips, disabled state, title, or the element list. */
+    /** Sends only what changed since the last packet: element texts, tooltips, disabled state, bound fields, title, or the element list. */
     private void refreshSession(Session session) {
         GuiDefinition live = liveGui(session.openGui);
         if (live == null) return;
 
         Map<String, List<Map<String, String>>> newListData = new HashMap<>();
-        GuiDefinition newView = PlayerView.of(live, session.player, element -> blocked(session.player, element), platform, dataSources, newListData);
+        GuiDefinition newView = PlayerView.of(live, session.player, element -> blocked(session.player, element), platform, dataSources, extensions, session.params, newListData);
 
         JsonObject values = new JsonObject();
         for (Element e : newView.elements) {
@@ -1416,6 +1962,7 @@ public final class MyGuiServer {
             elObj.addProperty("text", e.text != null ? e.text : "");
             if (e.tooltip != null) elObj.addProperty("tooltip", e.tooltip);
             elObj.addProperty("disabled", Boolean.TRUE.equals(e.disabled));
+            addLiveFields(elObj, e, bindOf(live, e));
             values.add(e.id, elObj);
         }
 
@@ -1438,6 +1985,24 @@ public final class MyGuiServer {
         send(session.player, Envelope.of(Protocol.GUI_UPDATE, body));
     }
 
+    /** Only bound fields: anything else on a slider or toggle is the player's own input, and an update must not reset it. */
+    private static void addLiveFields(JsonObject out, Element e, Element.Bindings bind) {
+        if (e.type == ElementType.ITEM) out.addProperty("item", e.item == null ? "" : e.item);
+        if (bind == null) return;
+        if (bind.icon != null) out.addProperty("icon", e.style == null || e.style.icon == null ? "" : e.style.icon);
+        if (bind.min != null && e.min != null) out.addProperty("min", e.min);
+        if (bind.max != null && e.max != null) out.addProperty("max", e.max);
+        if (bind.value == null) return;
+        switch (e.type) {
+            case SLIDER -> {
+                if (e.value != null) out.addProperty("value", e.value);
+            }
+            case TOGGLE -> out.addProperty("checked", Boolean.TRUE.equals(e.checked));
+            case TEXT_INPUT -> out.addProperty("input", e.text == null ? "" : e.text);
+            default -> { }
+        }
+    }
+
     private static boolean sameIds(GuiDefinition a, GuiDefinition b) {
         if (a.elements.size() != b.elements.size()) return false;
         for (int i = 0; i < a.elements.size(); i++) {
@@ -1454,7 +2019,8 @@ public final class MyGuiServer {
     }
 
     private static String signature(Element e) {
-        return (e.text == null ? "" : e.text) + '\0' + (e.tooltip == null ? "" : e.tooltip) + '\0' + Boolean.TRUE.equals(e.disabled);
+        return (e.text == null ? "" : e.text) + '\0' + (e.tooltip == null ? "" : e.tooltip) + '\0' + Boolean.TRUE.equals(e.disabled)
+                + '\0' + e.item + '\0' + e.value + '\0' + e.checked + '\0' + e.min + '\0' + e.max + '\0' + (e.style == null ? null : e.style.icon);
     }
 
     private void refreshOpen(String guiId) {
@@ -1464,7 +2030,7 @@ public final class MyGuiServer {
             if (live == null || (!session.openedByServer && !mayOpen(session.player, guiId))) {
                 closeGui(session.player);
             } else {
-                sendOpen(session, live, true, session.openedByServer, false, 0);
+                sendOpen(session, live, true, session.openedByServer, false, 0, session.params);
             }
         }
     }

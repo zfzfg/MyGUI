@@ -1,0 +1,14 @@
+name: MyGuiSample
+version: '${version}'
+main: io.zfzfg.mygui.sample.SamplePlugin
+api-version: '26.3'
+description: Shows the MyGUI plugin API, not meant for real servers
+softdepend: [MyGUI]
+commands:
+  demo:
+    description: Opens the demo GUI
+    usage: /demo <open <crate>|disable>
+permissions:
+  demo.admin:
+    description: Run the test command /demo disable
+    default: op

@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.server;
 
+import io.zfzfg.mygui.api.OpenResult;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.model.Element;
@@ -72,7 +73,7 @@ class PayloadSafetyTest {
                 + "null,{" + panel + "},{\"id\":\"norect\",\"type\":\"panel\",\"rect\":null},{\"id\":\"notype\",\"type\":\"nope\",\"rect\":{\"w\":5,\"h\":5}},{\"id\":\"good\"," + panel + "}]}");
         t.server.reload(Map.of());
 
-        assertEquals(MyGuiServer.OpenResult.OK, t.server.openGui(TestServer.PLAYER, "shop", false));
+        assertEquals(OpenResult.OK, t.server.openGui(TestServer.PLAYER, "shop", false));
 
         GuiDefinition seen = GuiCodec.fromTree(t.last().body().getAsJsonObject("gui"));
         assertEquals(List.of("norect", "notype", "good"), seen.elements.stream().map(e -> e.id).toList());

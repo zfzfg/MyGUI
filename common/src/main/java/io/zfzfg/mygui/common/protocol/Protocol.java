@@ -2,7 +2,7 @@ package io.zfzfg.mygui.common.protocol;
 
 /** Kanal, Version und Nachrichtentypen. Siehe docs/ARCHITEKTUR.md, Abschnitt Protokoll. */
 public final class Protocol {
-    public static final int VERSION = 5;
+    public static final int VERSION = 6;
     public static final String NAMESPACE = "mygui";
     public static final String CHANNEL = NAMESPACE + ":main";
 
@@ -52,6 +52,8 @@ public final class Protocol {
     /** Real values of placeholders for the creator asking, for a preview with their own numbers. */
     public static final String EDITOR_RESOLVE = "editor.resolve";
     public static final String EDITOR_RESOLVE_RESULT = "editor.resolve.result";
+    /** Puts a plugin's GUI back to what the plugin ships, as a new released version. */
+    public static final String EDITOR_RESET = "editor.reset";
 
     /** Upload kinds for {@link #EDITOR_COMMIT}, plus {@link #EDITOR_SAVED} kinds that are not uploads. */
     public static final String KIND_GUI = "gui";
@@ -60,6 +62,7 @@ public final class Protocol {
     public static final String KIND_RELEASE = "release";
     public static final String KIND_VERSION_DELETE = "version_delete";
     public static final String KIND_TEST = "test";
+    public static final String KIND_RESET = "reset";
 
     public static final String SERVER_PAPER = "paper";
     public static final String SERVER_FABRIC = "fabric";

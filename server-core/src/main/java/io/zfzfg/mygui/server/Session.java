@@ -28,6 +28,10 @@ final class Session {
     /** The GUI was opened with the permission check skipped, so clicks stay allowed. */
     boolean openedByServer;
     int droppedPackets;
+    /** Context of the open GUI, for {@code {param.x}} and {@code call} buttons. Only {@code open} and a handler's result set it, no packet can. */
+    Map<String, String> params = Map.of();
+    /** A plugin asked for a rebuild. Several requests in one tick count once. */
+    boolean refreshMarked;
 
     /** Live refresh interval in seconds, or 0 if disabled. */
     int refreshInterval;
@@ -42,6 +46,8 @@ final class Session {
 
     void clearOpenGui() {
         openGui = null;
+        params = Map.of();
+        refreshMarked = false;
         openedByServer = false;
         refreshInterval = 0;
         nextRefreshTime = 0;

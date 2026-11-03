@@ -64,8 +64,19 @@ GUIs können dynamische Inhalte und Platzhalter anzeigen (`{...}`-Syntax), die s
 - **Eingebaute Platzhalter:** `{online}`, `{max_players}`, `{player}`, `{world}`, `{tps}`, `{ping}` und die Statistiken `{stat:deaths}`, `{stat:mob_kills}`, `{stat:player_kills}`, `{stat:play_time}` und `{stat:jump}`. Andere `{stat:…}`-Namen lehnt das Speichern ab. Unbekannte `{…}`-Schlüssel bleiben im Text stehen, damit Tippfehler sichtbar sind.
 - **PlaceholderAPI (optional):** Beliebige PAPI-Werte über `{papi:<identifier>}` (z. B. `{papi:vault_eco_balance}`). Standardmäßig sind alle Platzhalter für Creator erlaubt; in `plugins/MyGUI/config.yml` kann über `papi.allow` bei Bedarf eine einschränkende Erlaubnisliste definiert werden.
 - **Live-Aktualisierung:** Über die GUI-Eigenschaft `refresh` (1–3600 Sekunden) werden offene GUIs automatisch via diff-basiertem `gui.update` aktualisiert, ohne dass Scrollposition, Fokus oder Eingaben verloren gehen.
-- **Dynamische Listen:** Scroll-Bereiche unterstützen das Attribut `list` (`source`, `limit`, `rowHeight`). Die enthaltenen Kind-Elemente dienen als Zeilenvorlage und nutzen Platzhalter wie `{row.rank}`, `{row.name}` und `{row.value}`. Wählst du eine Quelle, legt der Editor pro Spalte ein Label an; Tippe `{` in einem Textfeld oder nutze „Platzhalter einfügen“, um Werte aus einer durchsuchbaren Liste zu wählen. Über das Befehlsmenü (Strg+K) gibt es eine Vorschau mit deinen echten Werten und Bausteine: gespeicherte Element-Gruppen für andere GUIs. Eingebaute Quellen umfassen `online_players`, `top_kills`, `top_deaths`, `top_play_time` und `top_jumps`. Weitere Datenquellen können über die `DataSource`-API anderer Plugins registriert werden.
+- **Dynamische Listen:** Scroll-Bereiche unterstützen das Attribut `list` (`source`, `limit`, `rowHeight`). Die enthaltenen Kind-Elemente dienen als Zeilenvorlage und nutzen Platzhalter wie `{row.rank}`, `{row.name}` und `{row.value}`. Wählst du eine Quelle, legt der Editor pro Spalte ein Label an; Tippe `{` in einem Textfeld oder nutze „Platzhalter einfügen“, um Werte aus einer durchsuchbaren Liste zu wählen. Über das Befehlsmenü (Strg+K) gibt es eine Vorschau mit deinen echten Werten und Bausteine: gespeicherte Element-Gruppen für andere GUIs. Eingebaute Quellen umfassen `online_players`, `top_kills`, `top_deaths`, `top_play_time` und `top_jumps`. Weitere Datenquellen können andere Plugins über die Plugin-API registrieren.
 - **Sichere Interaktion:** Klickbare Buttons in dynamischen Zeilen (z. B. zur Spieler-Interaktion mit `{row.name}`) werden serverseitig validiert, um Command-Injection zuverlässig auszuschließen. In Befehlen sind nur `{row.name}` und `{row.rank}` erlaubt. Die Vorlage selbst lässt sich nicht auslösen, nur ihre Zeilen.
+
+### GUIs und Funktionen aus anderen Plugins
+
+Andere Plugins können fertige GUIs mitbringen und eigene Werte, Listen und Button-Funktionen ergänzen. Wie das geht, steht in [docs/PLUGIN_API.md](docs/PLUGIN_API.md).
+
+- **`{param.x}`:** Ein Wert, den das Plugin beim Öffnen der GUI setzt, zum Beispiel das gewählte Objekt. Er liegt nur auf dem Server, und `open_gui`-Buttons geben ihn weiter.
+- **`{ext:namensraum.schlüssel}`:** Ein Wert aus einem Plugin. Bei offener GUI aktualisiert er sich, sobald das Plugin es auslöst.
+- **Plugin-Aktion:** Eine Aktionsart für Buttons. Das Plugin führt dann seine eigene Funktion aus. Der Editor zeigt verfügbare Aktionen und Werte zur Auswahl. Dafür brauchst du das Recht der Aktion oder, wenn sie keines nennt, `mygui.command.console`.
+- **`{param.…}` und `{ext:…}` in Befehlen:** Das geht nicht, Speichern lehnt es ab. Für Plugin-Aktionen liest ein Wert in `args` nur `{row.…}`, `{param.…}` und `{input.…}`.
+- **Plugin-GUIs bearbeiten:** Das Plugin legt fest, was du ändern darfst, und gesperrte Teile zeigen ein Schloss. In freigegebenen Bereichen kannst du eigene Elemente ergänzen. Ein Plugin-Update behält nur freigegebene Änderungen, die ältere Fassung bleibt im Verlauf. Solange das Plugin läuft, kannst du die GUI nicht löschen, aber auf den Stand des Plugins zurücksetzen.
+- **`providers.skip-install` in `plugins/MyGUI/config.yml`:** Plugin-Namen, deren GUIs nicht installiert oder aktualisiert werden. So kannst du beim Bauen dieselben IDs frei bearbeiten.
 
 ### Eingaben: Slider, Schalter und Textfelder
 
@@ -84,6 +95,7 @@ Bilder auf das Editor-Fenster ziehen oder in `.minecraft/mygui-images` ablegen. 
 
 | Modul | Inhalt |
 |---|---|
+| `api` | Schnittstelle für andere Plugins, ohne Minecraft |
 | `common` | Datenmodell, JSON-Codec, Validator, Protokoll (ohne Minecraft) |
 | `server-core` | Server-Logik ohne Plattform-Abhängigkeit |
 | `server-paper` | Paper-Adapter |

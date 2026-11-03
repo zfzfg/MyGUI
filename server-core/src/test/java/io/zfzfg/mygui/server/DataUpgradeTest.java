@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.server;
 
+import io.zfzfg.mygui.api.OpenResult;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.model.GuiDefinition;
@@ -52,7 +53,7 @@ class DataUpgradeTest {
             assertEquals(1, t.server.versions().versionCount(id), id);
             assertEquals(Integer.valueOf(1), t.server.versions().releasedNumber(id), id);
             assertEquals(GuiCodec.toJson(before), GuiCodec.toJson(t.server.guis().get(id).orElseThrow()), id);
-            assertEquals(MyGuiServer.OpenResult.OK, t.server.openGui(TestServer.PLAYER, id, true), id);
+            assertEquals(OpenResult.OK, t.server.openGui(TestServer.PLAYER, id, true), id);
             assertEquals(Protocol.GUI_OPEN, t.last().type(), id);
         }
         assertEquals(List.of(), t.platform.severe);

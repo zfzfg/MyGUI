@@ -1,18 +1,25 @@
 package io.zfzfg.mygui.server;
 
+import io.zfzfg.mygui.api.DataSource;
+import io.zfzfg.mygui.api.ValueContext;
 import io.zfzfg.mygui.common.GuiCodec;
+import io.zfzfg.mygui.common.Ids;
+import io.zfzfg.mygui.common.InputRules;
 import io.zfzfg.mygui.common.ListExpander;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.Placeholders;
 import io.zfzfg.mygui.common.model.Element;
+import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -37,34 +44,62 @@ public final class PlayerView {
     public static GuiDefinition of(GuiDefinition gui, UUID player, Predicate<Element> denied,
                                    PlatformBridge bridge, DataSourceRegistry dataSources,
                                    Map<String, List<Map<String, String>>> outListData) {
+        return of(gui, player, denied, bridge, dataSources, null, Map.of(), outListData);
+    }
+
+    /**
+     * @param extensions answers {@code {ext:…}}, may be null
+     * @param params     the open GUI's parameters, for {@code {param.…}} and list sources
+     */
+    public static GuiDefinition of(GuiDefinition gui, UUID player, Predicate<Element> denied,
+                                   PlatformBridge bridge, DataSourceRegistry dataSources, ExtensionRegistry extensions,
+                                   Map<String, String> params, Map<String, List<Map<String, String>>> outListData) {
         GuiDefinition copy = GuiCodec.copy(gui);
+        copy.editPolicy = null;
         if (copy.elements == null) return copy;
+        Function<String, String> scalar = key -> resolveScalar(player, key, bridge, params, extensions);
+        Map<String, List<Map<String, String>>> listData = outListData != null ? outListData : new HashMap<>();
 
         if (bridge != null && copy.title != null) {
-            copy.title = Placeholders.replace(copy.title, key -> resolveScalar(player, key, bridge));
+            copy.title = Placeholders.replace(copy.title, scalar);
         }
 
-        List<Element> expanded = ListExpander.expand(copy.elements,
+        // Before expanding: a list bound away has no rows and its source isn't asked. Row copies decide per row below.
+        for (Element element : copy.elements) {
+            if (element == null || element.bind == null || element.bind.visible == null) continue;
+            if (ListExpander.isList(copy.find(element.parent).orElse(null))) continue;
+            if (!isVisible(scalar.apply(element.bind.visible))) element.hidden = true;
+        }
+
+        List<Element> expanded = ListExpander.expand(ListExpander.withoutHidden(copy.elements),
                 scroll -> {
-                    List<Map<String, String>> rows = fetchRows(player, scroll, dataSources, bridge);
-                    if (outListData != null) outListData.put(scroll.id, rows);
+                    List<Map<String, String>> rows = fetchRows(new ValueContext(player, params), scroll, dataSources, bridge);
+                    listData.put(scroll.id, rows);
                     return rows;
                 },
-                key -> resolveScalar(player, key, bridge));
+                scalar);
 
         // Filter and sanitize elements for player
         List<Element> kept = new ArrayList<>();
         for (Element element : expanded) {
             // A hand-edited file can get here with holes. The copy above already filled in rect and type.
-            if (element == null || element.id == null) continue;
+            if (element == null || element.id == null || Boolean.TRUE.equals(element.hidden)) continue;
             element.group = null;
+            Element.Bindings bind = element.bind;
+            element.bind = null;
+            element.hidden = null;
+            Function<String, String> bound = element.rowIndex == null ? scalar : rowResolver(element, listData, scalar);
+            if (element.rowIndex != null && bind != null && bind.visible != null && !isVisible(bound.apply(bind.visible))) continue;
 
             // Row copies are already resolved during expansion
             if (element.rowIndex == null && bridge != null) {
-                if (element.text != null) element.text = Placeholders.replace(element.text, key -> resolveScalar(player, key, bridge));
-                if (element.tooltip != null) element.tooltip = Placeholders.replace(element.tooltip, key -> resolveScalar(player, key, bridge));
-                if (element.placeholder != null) element.placeholder = Placeholders.replace(element.placeholder, key -> resolveScalar(player, key, bridge));
+                if (element.text != null) element.text = Placeholders.replace(element.text, scalar);
+                if (element.tooltip != null) element.tooltip = Placeholders.replaceTooltip(element.tooltip, scalar);
+                if (element.placeholder != null) element.placeholder = Placeholders.replace(element.placeholder, scalar);
             }
+
+            // After the placeholders, so a value is data and never read again
+            if (bind != null) applyBind(element, bind, bound);
 
             boolean blocked = denied != null && denied.test(element);
             String mode = element.action == null ? null : element.action.whenDenied;
@@ -78,24 +113,118 @@ public final class PlayerView {
         return copy;
     }
 
-    /** Rows of a list scroll. A failing data source shows an empty list instead of breaking the GUI. */
-    private static List<Map<String, String>> fetchRows(UUID player, Element scroll, DataSourceRegistry dataSources, PlatformBridge bridge) {
+    /** Fails closed, because a missing value must not reveal or enable anything. */
+    private static boolean isVisible(String value) {
+        return "true".equalsIgnoreCase(value);
+    }
+
+    private static Function<String, String> rowResolver(Element element, Map<String, List<Map<String, String>>> listData, Function<String, String> scalar) {
+        List<Map<String, String>> rows = listData.get(element.parent);
+        Map<String, String> row = rows != null && element.rowIndex >= 0 && element.rowIndex < rows.size() ? rows.get(element.rowIndex) : Map.of();
+        return key -> Placeholders.isRow(key) ? row.getOrDefault(key.substring(4), "") : scalar.apply(key);
+    }
+
+    /** Null means no answer: the authored value stays. A field type that doesn't fit is ignored, a hand-edited file can hold one. */
+    private static void applyBind(Element e, Element.Bindings bind, Function<String, String> values) {
+        boolean slider = e.type == ElementType.SLIDER;
+        if (slider || (e.type == ElementType.TEXT_INPUT && InputRules.INTEGER.equals(e.inputType))) {
+            Double min = bind.min == null ? null : number(values.apply(bind.min));
+            Double max = bind.max == null ? null : number(values.apply(bind.max));
+            double newMin = min != null ? min : InputRules.min(e), newMax = max != null ? max : InputRules.max(e);
+            // An empty range would break the slider, so both stay as authored
+            if ((min != null || max != null) && newMin < newMax) {
+                e.min = newMin;
+                e.max = newMax;
+            }
+        }
+        if (bind.value != null) {
+            String value = values.apply(bind.value);
+            switch (e.type) {
+                case SLIDER -> {
+                    Double number = number(value);
+                    if (number != null) e.value = number;
+                }
+                case TOGGLE -> {
+                    if ("true".equalsIgnoreCase(value) || "false".equalsIgnoreCase(value)) e.checked = Boolean.parseBoolean(value);
+                }
+                case TEXT_INPUT -> {
+                    if (value != null) e.text = shortened(Placeholders.clean(value));
+                }
+                default -> { }
+            }
+            // The client applies what the server kept for this player to persist fields only, and the bound value wins
+            if (e.type == ElementType.SLIDER || e.type == ElementType.TOGGLE || e.type == ElementType.TEXT_INPUT) e.persist = null;
+        }
+        if (bind.item != null && e.type == ElementType.ITEM) {
+            String item = values.apply(bind.item);
+            if (item != null) e.item = Ids.isResource(item) ? item : null;
+        }
+        if (bind.icon != null && (e.type == ElementType.BUTTON || e.type == ElementType.IMAGE)) {
+            String icon = values.apply(bind.icon);
+            if (Ids.isHash(icon)) e.style().icon = icon;
+        }
+    }
+
+    private static String shortened(String text) {
+        return text.length() > Limits.MAX_TEXT_LENGTH ? text.substring(0, Limits.MAX_TEXT_LENGTH) : text;
+    }
+
+    private static Double number(String text) {
+        if (text == null) return null;
+        try {
+            double parsed = Double.parseDouble(text.trim());
+            return Double.isNaN(parsed) || Math.abs(parsed) > InputRules.MAX_BOUND ? null : parsed;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Rows of a list scroll. A failing source shows an empty list instead of breaking the GUI. The copy is what clicks
+     * read later, so it holds no holes and a plugin can't change it afterwards.
+     */
+    private static List<Map<String, String>> fetchRows(ValueContext context, Element scroll, DataSourceRegistry dataSources, PlatformBridge bridge) {
         if (dataSources == null || scroll.list.source == null) return List.of();
         Optional<DataSource> source = dataSources.get(scroll.list.source);
         if (source.isEmpty()) return List.of();
         int limit = scroll.list.limit != null ? Math.clamp(scroll.list.limit, 1, Limits.MAX_LIST_LIMIT) : 10;
+        long start = System.nanoTime();
         try {
-            List<Map<String, String>> rows = source.get().fetch(player, limit);
-            return rows == null ? List.of() : rows;
-        } catch (RuntimeException e) {
+            List<Map<String, String>> rows = source.get().fetch(context, limit);
+            if (rows == null) return List.of();
+            List<Map<String, String>> copy = new ArrayList<>();
+            for (Map<String, String> row : rows) {
+                if (copy.size() >= Limits.MAX_LIST_LIMIT) break;
+                if (row == null) continue;
+                Map<String, String> clean = new HashMap<>();
+                row.forEach((key, value) -> {
+                    if (key != null && value != null) clean.put(key, value);
+                });
+                copy.add(Map.copyOf(clean));
+            }
+            return copy;
+        } catch (RuntimeException | LinkageError e) {
             if (bridge != null) bridge.logger().warning("Data source " + scroll.list.source + " failed: " + e);
             return List.of();
+        } finally {
+            long ms = (System.nanoTime() - start) / 1_000_000;
+            if (ms > ExtensionRegistry.SLOW_MS && bridge != null)
+                bridge.logger().warning("Data source " + scroll.list.source + " took " + ms + " ms on the main thread.");
         }
     }
 
     /** Every action kind, because a hand-edited file can put a command on a close button too. */
     private static void stripCommands(Element element) {
         if (element.action != null) element.action = element.action.forPlayer();
+    }
+
+    /** Like {@link #resolveScalar(UUID, String, PlatformBridge)}, also for {@code {param.x}} and {@code {ext:ns.key}}. An unknown parameter is empty text. */
+    public static String resolveScalar(UUID player, String key, PlatformBridge bridge, Map<String, String> params, ExtensionRegistry extensions) {
+        if (key == null || bridge == null) return null;
+        Map<String, String> known = params == null ? Map.of() : params;
+        if (Placeholders.isParam(key)) return known.getOrDefault(Placeholders.paramKey(key), "");
+        if (Placeholders.isExt(key)) return extensions == null ? null : extensions.value(key, new ValueContext(player, known));
+        return resolveScalar(player, key, bridge);
     }
 
     /**

@@ -28,6 +28,7 @@ errors shown on the element, clear German and English texts.
 
 | Path | Contents |
 |---|---|
+| `api/` | What other plugins compile against (`MyGuiApi`, `GuiExtension`, `DataSource`, `ClickResult`…), published with `publishToMavenLocal`. No Minecraft, Bukkit or Gson types. Bundled in the Paper jar. |
 | `common/` | Data model (`model/`), JSON codec, schema migration, validator, protocol (envelope, chunks), limits. No Minecraft dependency. |
 | `server-core/` | Platform-independent server logic: `MyGuiServer` (message router), stores, action whitelist, rate limiter, `PlatformBridge` interface. |
 | `server-paper/` | Paper adapter: plugin class, `/mygui` command, `PaperBridge`, `plugin.yml`, `actions.yml`, `messages_de/en.properties`. |
@@ -35,7 +36,9 @@ errors shown on the element, clear German and English texts.
 | `client-mc26/` | Fabric mod for MC 26.3: `net/` (payload, `ClientSession`), `render/` (`GuiPainter`, `TextureLoader`), `screen/` (player view, editor, converter), `ui/` (small immediate-mode UI, popups, toasts), lang files. |
 | `docs/ARCHITEKTUR.md` | Architecture, protocol with examples, security concept, risks, roadmap. Keep it in sync. |
 | `docs/TESTING.md` | Quality promise, kinds of tests, release steps, manual checklist. |
+| `docs/PLUGIN_API.md` | Guide for plugin authors, in English. Keep it in sync with `api/`. |
 | `test-env/` | Throwaway Purpur server and dev client, smoke and end-to-end runs. |
+| `test-env/sample-plugin` | Gradle module `:sample-plugin`: example plugin and fixture for those runs. Only `run.ps1` deploys it, `build_all.bat` and `dist/` don't ship it. |
 | `item-texture-studio.html` | Reference for the image converter (sizes, palette, steps). `ImageConverter` is its Java port. |
 | `docs/Future_Plans/` | Task descriptions for deferred work, e.g. `PROMPT_FABRIC_SERVER.md` (Fabric server adapter). Only on request. |
 
@@ -71,6 +74,8 @@ errors shown on the element, clear German and English texts.
   passes the rights check again. In display texts the client fills `{input.<id>}` itself. See "Eingaben" in `docs/ARCHITEKTUR.md`.
 - **Value catalog**: what the editor offers to insert comes from `ValueCatalog` plus `catalog` in `editor.list.result`. It only offers: saving is checked as before. Built-in names are translated in the client,
   so the catalog carries only list columns (`DataSource.columns`) and `papi.allow` entries. See "Einfügbare Werte im Editor" in `docs/ARCHITEKTUR.md`.
+- **Plugin API**: plugins get `MyGuiApi` from the Bukkit `ServicesManager` (`softdepend: [MyGUI]`) and register a namespace (`ExtensionRegistry`, `ServerApi`, main thread only). They add `call` actions, `{ext:ns.key}` values and lists, and open GUIs with `{param.x}` values that only the server holds. Commands never read params or plugin values, and `bind.visible` fails closed and is checked on the click too.
+  Plugins ship GUIs through `installGui`: `editPolicy` decides what an admin may change, `ProvidedGuiMerge` keeps only released changes on an update, and `violations` checks each save. The policy always comes from the plugin's file, never from a client. A zone can't release `layout`, and `custom_` is reserved for admin elements. `PluginDisableEvent` removes everything of that owner. See [docs/PLUGIN_API.md](docs/PLUGIN_API.md).
 - **GUI access**: who may open a GUI is stored server-side in `guis/<id>.meta.json` and changed through
   `editor.access` or `/mygui access`. Both need `mygui.manage`. Saving a GUI's design never changes its access.
 - **Versions**: saving creates a new version under `versions/<id>/` and does not change what players see.
@@ -170,7 +175,7 @@ build_all.bat            # Windows: same build, then copies the jars to JARS/Cli
 - Don't commit build output (`build/`, `dist/`, `JARS/`), `run/` folders, logs or server files.
 - The client writes `.minecraft/mygui-cache`, `mygui-drafts`, `mygui-exports`, `mygui-images`, `mygui-blocks` and `config/mygui-editor.json`. The server writes
   `plugins/MyGUI/guis` (released GUI JSON plus `<id>.meta.json` with access rules), `versions/<id>/`
-  (history; saving is not releasing), `textures`, `players` and `actions.yml`. Don't commit any of them.
+  (history; saving is not releasing), `providers` (`<id>.base.json` and `<id>.meta.json` for GUIs a plugin ships), `textures`, `players` and `actions.yml`. Don't commit any of them.
 
 ## Git
 

@@ -16,7 +16,7 @@ import java.util.Set;
  */
 public class Action {
     public ActionType type = ActionType.CLOSE;
-    /** Template name, or the target GUI for {@link ActionType#OPEN_GUI}. */
+    /** Template name, the target GUI for {@link ActionType#OPEN_GUI}, or {@code namespace:action} for {@link ActionType#CALL}. */
     public String ref;
     /** Free-text command without a leading slash. Exactly one of {@link #command} and {@link #ref} for {@code run_*}. */
     public String command;
@@ -39,6 +39,8 @@ public class Action {
      * {@code null} or {@code normal}, {@code disabled}, {@code hidden}.
      */
     public String whenDenied;
+    /** {@link ActionType#CALL}: values for the handler, may hold {row.x}, {param.x} and {input.x}. Stripped from the player view. */
+    public java.util.Map<String, String> args;
     /** Set by the server on the player view: the fields the client sends with a click. Not authored. */
     public List<String> inputs;
 
@@ -59,6 +61,7 @@ public class Action {
         Set<String> ids = new LinkedHashSet<>();
         for (String text : commands()) ids.addAll(Placeholders.inputIds(text));
         if (feedback != null) ids.addAll(Placeholders.inputIds(feedback));
+        if (type == ActionType.CALL && args != null) for (String value : args.values()) ids.addAll(Placeholders.inputIds(value));
         return ids.stream().limit(Limits.MAX_INPUTS_PER_ACTION).toList();
     }
 

@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * raise {@link Protocol#VERSION} and update docs/ARCHITEKTUR.md. Either way, update the lists here on purpose.
  */
 class ProtocolContractTest {
-    private static final int VERSION = 5;
+    private static final int VERSION = 6;
 
     private static final Map<String, String> CONSTANTS = Map.ofEntries(
             Map.entry("NAMESPACE", "mygui"), Map.entry("CHANNEL", "mygui:main"),
@@ -37,9 +37,9 @@ class ProtocolContractTest {
             Map.entry("EDITOR_VERSIONS_RESULT", "editor.versions.result"), Map.entry("EDITOR_RELEASE", "editor.release"),
             Map.entry("EDITOR_VERSION_DELETE", "editor.version.delete"), Map.entry("EDITOR_SUGGEST", "editor.suggest"),
             Map.entry("EDITOR_SUGGEST_RESULT", "editor.suggest.result"), Map.entry("EDITOR_TEST", "editor.test"),
-            Map.entry("EDITOR_RESOLVE", "editor.resolve"), Map.entry("EDITOR_RESOLVE_RESULT", "editor.resolve.result"),
+            Map.entry("EDITOR_RESOLVE", "editor.resolve"), Map.entry("EDITOR_RESET", "editor.reset"), Map.entry("EDITOR_RESOLVE_RESULT", "editor.resolve.result"),
             Map.entry("KIND_GUI", "gui"), Map.entry("KIND_TEXTURE", "texture"), Map.entry("KIND_ACCESS", "access"), Map.entry("KIND_RELEASE", "release"),
-            Map.entry("KIND_VERSION_DELETE", "version_delete"), Map.entry("KIND_TEST", "test"),
+            Map.entry("KIND_VERSION_DELETE", "version_delete"), Map.entry("KIND_TEST", "test"), Map.entry("KIND_RESET", "reset"),
             Map.entry("SERVER_PAPER", "paper"), Map.entry("SERVER_FABRIC", "fabric"));
 
     @Test
@@ -73,7 +73,7 @@ class ProtocolContractTest {
         body.addProperty("locale", "de_de");
         byte[] packet = EnvelopeCodec.encode(new Envelope(VERSION, "hello", "r1", body));
         assertEquals(0, packet[0]);
-        assertEquals("{\"p\":5,\"t\":\"hello\",\"id\":\"r1\",\"body\":{\"protocol\":5,\"locale\":\"de_de\"}}",
+        assertEquals("{\"p\":6,\"t\":\"hello\",\"id\":\"r1\",\"body\":{\"protocol\":6,\"locale\":\"de_de\"}}",
                 new String(packet, 1, packet.length - 1, StandardCharsets.UTF_8));
     }
 

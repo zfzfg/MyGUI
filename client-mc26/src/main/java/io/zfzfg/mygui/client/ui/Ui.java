@@ -122,7 +122,8 @@ public final class Ui {
         if (border != 0) g.outline(x, y, w, h, border);
         String s = clip(label.getString(), w - 6);
         g.text(font, s, x + (w - font.width(s)) / 2, y + (h - 8) / 2 + press, text, false);
-        if (hov) {
+        // Also while disabled: that's when a hint saying why matters most
+        if (hover(x, y, w, h)) {
             if (tip != null) tooltip(tip);
             else if (!s.equals(label.getString())) tooltip(label);
         }
@@ -144,6 +145,22 @@ public final class Ui {
         g.text(font, s, x + 13, y + 2, Theme.TEXT, false);
         if (hov && !s.equals(label.getString())) tooltip(label);
         region(x, y, w, 11, e -> onToggle.run());
+    }
+
+    /** Read-only checkbox: same layout, no click. */
+    public void checkboxLocked(int x, int y, int w, Component label, boolean checked) {
+        g.fill(x, y + 1, x + 9, y + 10, Theme.SURFACE_SUNKEN);
+        g.outline(x, y + 1, 9, 9, Theme.LINE);
+        if (checked) g.fill(x + 2, y + 3, x + 7, y + 8, Theme.TEXT_DISABLED);
+        g.text(font, clip(label.getString(), w - 13), x + 13, y + 2, Theme.TEXT_DISABLED, false);
+    }
+
+    /** A small padlock built from fills, 7 wide and 8 high, because the editor has no icon set. */
+    public void lockMark(int x, int y, int color) {
+        g.fill(x + 1, y, x + 6, y + 1, color);
+        g.fill(x + 1, y, x + 2, y + 4, color);
+        g.fill(x + 5, y, x + 6, y + 4, color);
+        g.fill(x, y + 4, x + 7, y + 8, color);
     }
 
     /** Farbfeld; Schachbrett zeigt Transparenz. */
@@ -192,6 +209,18 @@ public final class Ui {
         tipY = my;
     }
 
+    /** Line breaks stay, each line then wraps on its own. */
+    private List<FormattedCharSequence> tooltipLines() {
+        String all = tooltip.getString();
+        if (all.indexOf('\n') < 0) return font.split(tooltip, 180);
+        List<FormattedCharSequence> lines = new java.util.ArrayList<>();
+        for (String part : all.split("\n", -1)) {
+            if (part.isEmpty()) lines.add(FormattedCharSequence.EMPTY);
+            else lines.addAll(font.split(Component.literal(part), 180));
+        }
+        return lines;
+    }
+
     private void drawTooltip() {
         long now = System.currentTimeMillis();
         if (tooltip == null) {
@@ -207,7 +236,7 @@ public final class Ui {
         if (now - hoverStart < 500) return;
         lastTooltipShown = now;
         g.nextStratum();
-        List<FormattedCharSequence> lines = font.split(tooltip, 180);
+        List<FormattedCharSequence> lines = tooltipLines();
         int w = 0;
         for (FormattedCharSequence l : lines) w = Math.max(w, font.width(l));
         int h = lines.size() * 10 + 4;

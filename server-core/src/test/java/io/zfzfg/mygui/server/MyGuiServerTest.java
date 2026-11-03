@@ -1,5 +1,7 @@
 package io.zfzfg.mygui.server;
 
+import io.zfzfg.mygui.api.DataSource;
+import io.zfzfg.mygui.api.OpenResult;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.common.GuiCodec;
@@ -119,7 +121,7 @@ class MyGuiServerTest {
     @Test
     void openWithoutModSendsChatMessage() throws Exception {
         server.guis().save(shop());
-        assertEquals(MyGuiServer.OpenResult.NO_MOD, server.openGui(P, "shop", false));
+        assertEquals(OpenResult.NO_MOD, server.openGui(P, "shop", false));
         assertEquals(List.of("no_mod"), platform.messages);
     }
 
@@ -137,7 +139,7 @@ class MyGuiServerTest {
         receive(Protocol.GUI_CLICK, click); // GUI nicht geöffnet → ignoriert
         assertTrue(platform.console.isEmpty());
 
-        assertEquals(MyGuiServer.OpenResult.OK, server.openGui(P, "shop", false));
+        assertEquals(OpenResult.OK, server.openGui(P, "shop", false));
         receive(Protocol.GUI_CLICK, click);
         assertEquals(List.of("eco take Tester 100"), platform.console);
 

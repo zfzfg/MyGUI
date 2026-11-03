@@ -1,0 +1,45 @@
+package io.zfzfg.mygui.api;
+
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Entry point for other plugins. On Paper it comes from the Bukkit {@code ServicesManager}.
+ * Every method must be called on the server main thread and throws {@link IllegalStateException} elsewhere.
+ */
+public interface MyGuiApi {
+    /** Raised when the API changes in a way plugins have to know about. */
+    int API_VERSION = 1;
+
+    /**
+     * Starts the registrations of one plugin. Everything is removed again when {@code owner} is disabled.
+     *
+     * @param owner     plugin name
+     * @param namespace {@code [a-z0-9_]{1,16}}. GUI ids must start with {@code <namespace>-}.
+     * @throws IllegalArgumentException when the namespace is malformed or taken by another owner
+     */
+    GuiExtension register(String owner, String namespace);
+
+    /** Whether the player's client has a compatible MyGUI mod. Without it no GUI can open. */
+    boolean hasMod(UUID player);
+
+    /**
+     * Opens the released version of a GUI after the normal access check.
+     *
+     * @param params server-side context such as a selected object, readable through {@code {param.<key>}}.
+     *               At most {@code Limits.MAX_PARAMS} entries. Never sent to or accepted from the client.
+     * @throws IllegalArgumentException when keys or values break the limits
+     */
+    OpenResult open(UUID player, String guiId, Map<String, String> params);
+
+    void close(UUID player);
+
+    /** Rebuilds this player's open GUI on the next tick and sends what changed. Several calls in one tick count once. */
+    void refresh(UUID player);
+
+    /** Same as {@link #refresh} for everyone who has this GUI open. */
+    void refreshGui(String guiId);
+
+    /** Short message on the player's screen. The text is shown as given, MyGUI does not translate it. */
+    void toast(UUID player, String text);
+}

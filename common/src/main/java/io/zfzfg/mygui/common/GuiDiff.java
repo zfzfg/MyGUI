@@ -47,7 +47,9 @@ public final class GuiDiff {
     public static String tuple(GuiDefinition gui, Element element) {
         if (element == null) return null;
         Action a = element.action;
-        if (a == null || a.type == null || !a.type.isRun()) return null;
+        if (a == null || a.type == null) return null;
+        if (a.type.isCall()) return callTuple(gui, a);
+        if (!a.type.isRun()) return null;
         String command = blank(a.command);
         String ref = blank(a.ref);
         if (command == null && ref == null) return null;
@@ -55,6 +57,14 @@ public final class GuiDiff {
         return a.type.name() + "\0" + n(command) + "\0" + n(ref) + "\0" + n(blank(a.permission))
                 + (a.more == null || a.more.isEmpty() ? "" : "\0" + String.join("\0", a.commands()))
                 + inputRules(gui, a);
+    }
+
+    /** Same idea for a plugin call. Sorted, because the order of the values says nothing. */
+    private static String callTuple(GuiDefinition gui, Action a) {
+        if (blank(a.ref) == null) return null;
+        StringBuilder out = new StringBuilder(a.type.name()).append('\0').append(blank(a.ref)).append('\0').append(n(blank(a.permission)));
+        if (a.args != null) new java.util.TreeMap<>(a.args).forEach((key, value) -> out.append('\0').append(key).append('=').append(value));
+        return out.append(inputRules(gui, a)).toString();
     }
 
     /** Empty without inputs, so tuples of older GUIs stay what they were. */
@@ -66,6 +76,8 @@ public final class GuiDiff {
             if (input == null) out.append('?');
             else out.append(input.type).append(' ').append(InputRules.inputType(input)).append(' ')
                     .append(InputRules.min(input)).append(' ').append(InputRules.max(input)).append(' ').append(InputRules.step(input));
+            // Only a call can read free text, so only there its length is part of what the button can do
+            if (input != null && a.type.isCall()) out.append(' ').append(InputRules.maxLength(input));
         }
         return out.toString();
     }

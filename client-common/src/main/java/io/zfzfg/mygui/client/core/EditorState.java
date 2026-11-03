@@ -6,12 +6,14 @@ import io.zfzfg.mygui.common.ListExpander;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.Placeholders;
 import io.zfzfg.mygui.common.model.ActionType;
+import io.zfzfg.mygui.common.model.EditPolicy;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.model.Rect;
 import io.zfzfg.mygui.common.model.Style;
 import io.zfzfg.mygui.common.validation.GuiValidator;
+import io.zfzfg.mygui.common.validation.ValidationContext;
 import io.zfzfg.mygui.common.validation.ValidationIssue;
 
 import java.util.ArrayDeque;
@@ -248,9 +250,50 @@ public final class EditorState {
         return gui.elements.size() < Limits.MAX_ELEMENTS;
     }
 
-    /** Legt ein Element mit Standardwerten an, zentriert auf (cx, cy), und wählt es aus. */
+    /** One of {@code EditPolicy.ELEMENT_GROUPS}. Always true on a GUI no plugin ships. */
+    public boolean allows(Element e, String group) {
+        return EditLocks.allows(gui, e, group);
+    }
+
+    /** Selected elements the plugin keeps from changing this group. The screen names them in a toast. */
+    public List<Element> blockedBy(String group) {
+        return selected().stream().filter(e -> !allows(e, group)).toList();
+    }
+
+    /** Selected elements that can't be deleted, duplicated or reordered. */
+    public List<Element> blockedStructure() {
+        return selected().stream().filter(e -> !EditLocks.structureEditable(gui, e)).toList();
+    }
+
+    private List<Element> selectedAllowing(String group) {
+        return selected().stream().filter(e -> allows(e, group)).toList();
+    }
+
+    private String newId(String base) {
+        return uniqueId(gui.editPolicy == null ? base : EditPolicy.CUSTOM_PREFIX + base);
+    }
+
+    /** A child of a plugin's list would become part of its row template, and the server refuses that. */
+    public boolean mayParent(Element parent) {
+        return gui.editPolicy == null || !ListExpander.isList(parent) || EditLocks.isCustom(parent);
+    }
+
+    /** Where a new element goes when it wasn't dropped anywhere in particular. */
+    public int[] defaultDropPoint() {
+        List<Rect> zones = EditLocks.zones(gui);
+        if (gui.editPolicy == null || zones.isEmpty()) return new int[]{gui.size.w / 2, gui.size.h / 2};
+        Rect zone = zones.getFirst();
+        return new int[]{zone.x + zone.w / 2, zone.y + zone.h / 2};
+    }
+
+    /**
+     * Legt ein Element mit Standardwerten an, zentriert auf (cx, cy), und wählt es aus.
+     *
+     * @return null on a plugin's GUI when the point lies outside every zone
+     */
     public Element add(ElementType type, int cx, int cy, String defaultText) {
-        Element e = new Element(uniqueId(type.id()), type, new Rect(cx - type.defaultWidth / 2, cy - type.defaultHeight / 2, type.defaultWidth, type.defaultHeight));
+        if (gui.editPolicy != null && !EditLocks.pointInZone(gui, cx, cy)) return null;
+        Element e = new Element(newId(type.id()), type, new Rect(cx - type.defaultWidth / 2, cy - type.defaultHeight / 2, type.defaultWidth, type.defaultHeight));
         if (type.hasText()) e.text = defaultText;
         if (type == ElementType.SLIDER) {
             e.min = 0.0;
@@ -263,11 +306,12 @@ public final class EditorState {
         // Dropped on a list, it becomes part of the row
         for (int i = gui.elements.size() - 1; i >= 0 && type != ElementType.SCROLL; i--) {
             Element o = gui.elements.get(i);
-            if (ListExpander.isList(o) && o.rect.contains(cx, cy)) {
+            if (ListExpander.isList(o) && mayParent(o) && o.rect.contains(cx, cy)) {
                 e.parent = o.id;
                 break;
             }
         }
+        clamp(e);
         gui.elements.add(e);
         selection.clear();
         selection.add(e.id);
@@ -275,21 +319,26 @@ public final class EditorState {
         return e;
     }
 
+    /** Leaves what a plugin keeps. */
     public void deleteSelected() {
-        gui.elements.removeIf(e -> selection.contains(e.id));
+        Set<String> gone = new HashSet<>();
+        for (Element e : selected()) if (EditLocks.structureEditable(gui, e)) gone.add(e.id);
+        gui.elements.removeIf(e -> gone.contains(e.id));
         for (Element e : gui.elements) {
-            if (e.parent != null && selection.contains(e.parent)) {
+            if (e.parent != null && gone.contains(e.parent)) {
                 e.parent = null;
                 clamp(e);
             }
         }
-        selection.clear();
+        selection.removeAll(gone);
         revalidate();
     }
 
-    public void duplicateSelected() {
-        copy();
-        paste();
+    /** Leaves what a plugin keeps. @return how many copies found no place */
+    public int duplicateSelected() {
+        List<Element> source = selected().stream().filter(e -> EditLocks.structureEditable(gui, e))
+                .map(e -> GuiCodec.GSON.fromJson(GuiCodec.GSON.toJsonTree(e), Element.class)).toList();
+        return insert(source);
     }
 
     public void copy() {
@@ -304,14 +353,21 @@ public final class EditorState {
         return !clipboard.isEmpty();
     }
 
-    public void paste() {
-        insert(clipboard);
+    /** @return how many elements found no place, see {@link #insert} */
+    public int paste() {
+        return insert(clipboard);
     }
 
-    /** Adds copies of elements, from the clipboard or a saved block, and selects them. */
-    public void insert(List<Element> source) {
-        if (source.isEmpty()) return;
+    /**
+     * Adds copies of elements, from the clipboard or a saved block, and selects them.
+     * On a plugin's GUI each copy gets the custom prefix and has to land in a zone.
+     *
+     * @return how many were left out for lying outside every zone
+     */
+    public int insert(List<Element> source) {
+        if (source.isEmpty()) return 0;
         selection.clear();
+        int outside = 0;
         // A pasted group is a new group, or the copy would select together with its original
         Map<String, String> groups = new HashMap<>();
         Map<String, String> ids = new HashMap<>();
@@ -319,7 +375,13 @@ public final class EditorState {
         for (Element src : source) {
             if (!canAdd()) break;
             Element e = GuiCodec.GSON.fromJson(GuiCodec.GSON.toJsonTree(src), Element.class);
-            e.id = uniqueId(baseOf(src.id));
+            if (gui.editPolicy != null && !EditLocks.pointInZone(gui, e.rect.x + e.rect.w / 2.0 + PASTE_OFFSET, e.rect.y + e.rect.h / 2.0 + PASTE_OFFSET)) {
+                outside++;
+                continue;
+            }
+            e.id = newId(baseOf(src.id));
+            // Only a plugin's own GUI can hide, and the copy starts out visible
+            e.hidden = null;
             ids.put(src.id, e.id);
             if (src.group != null) e.group = groups.computeIfAbsent(src.group, g -> uniqueGroup());
             e.rect.x += PASTE_OFFSET;
@@ -331,16 +393,17 @@ public final class EditorState {
         // Copied together, a button keeps reading its own copy of the field, and a row its own list
         for (Element e : added) {
             if (ids.containsKey(e.parent)) e.parent = ids.get(e.parent);
-            else if (e.parent != null && gui.find(e.parent).isEmpty()) e.parent = null;
+            else if (e.parent != null && gui.find(e.parent).filter(this::mayParent).isEmpty()) e.parent = null;
             rewriteInputReferences(e, ids);
             clamp(e);
         }
         revalidate();
+        return outside;
     }
 
     /** Verschiebt die Auswahl; bleibt innerhalb der GUI. */
     public void moveSelected(int dx, int dy) {
-        for (Element e : selected()) {
+        for (Element e : selectedAllowing(EditPolicy.LAYOUT)) {
             e.rect.x += dx;
             e.rect.y += dy;
             clamp(e);
@@ -351,18 +414,20 @@ public final class EditorState {
     /** Ebene ändern: +1 = nach vorne, -1 = nach hinten. */
     public void reorderSelected(int dir) {
         List<Element> list = gui.elements;
+        Set<String> moved = new HashSet<>();
+        for (Element e : selected()) if (EditLocks.structureEditable(gui, e)) moved.add(e.id);
         if (dir > 0) {
             for (int i = list.size() - 2; i >= 0; i--)
-                if (selection.contains(list.get(i).id) && !selection.contains(list.get(i + 1).id)) java.util.Collections.swap(list, i, i + 1);
+                if (moved.contains(list.get(i).id) && !moved.contains(list.get(i + 1).id)) java.util.Collections.swap(list, i, i + 1);
         } else {
             for (int i = 1; i < list.size(); i++)
-                if (selection.contains(list.get(i).id) && !selection.contains(list.get(i - 1).id)) java.util.Collections.swap(list, i, i - 1);
+                if (moved.contains(list.get(i).id) && !moved.contains(list.get(i - 1).id)) java.util.Collections.swap(list, i, i - 1);
         }
     }
 
     /** Moves the selection to the very front or back and keeps its order. */
     public void reorderToEdge(boolean front) {
-        List<Element> moved = selected();
+        List<Element> moved = selected().stream().filter(e -> EditLocks.structureEditable(gui, e)).toList();
         gui.elements.removeAll(moved);
         if (front) gui.elements.addAll(moved);
         else gui.elements.addAll(0, moved);
@@ -371,7 +436,7 @@ public final class EditorState {
     /** Moves one element to a list index (0 = back). */
     public void moveToIndex(String id, int index) {
         Element e = gui.find(id).orElse(null);
-        if (e == null) return;
+        if (e == null || !EditLocks.structureEditable(gui, e)) return;
         gui.elements.remove(e);
         gui.elements.add(Math.clamp(index, 0, gui.elements.size()), e);
     }
@@ -395,6 +460,7 @@ public final class EditorState {
             }
         }
         for (Element e : sel) {
+            if (!allows(e, EditPolicy.LAYOUT)) continue;
             Rect r = e.rect;
             switch (mode) {
                 case 0 -> r.x = minX;
@@ -421,9 +487,11 @@ public final class EditorState {
         int start = horizontal ? first.x : first.y, end = horizontal ? last.right() : last.bottom();
         double gap = (end - start - size) / (double) (sel.size() - 1), pos = start;
         for (Element e : sel) {
-            if (horizontal) e.rect.x = (int) Math.round(pos);
-            else e.rect.y = (int) Math.round(pos);
+            double at = pos;
             pos += (horizontal ? e.rect.w : e.rect.h) + gap;
+            if (!allows(e, EditPolicy.LAYOUT)) continue;
+            if (horizontal) e.rect.x = (int) Math.round(at);
+            else e.rect.y = (int) Math.round(at);
             // Overlapping elements make the gap negative, and that can push one out of the GUI
             clamp(e);
         }
@@ -442,7 +510,7 @@ public final class EditorState {
     /** Applies the copied look to the selection. Images and icons are content, so each element keeps its own. */
     public void pasteStyle() {
         if (styleClipboard == null) return;
-        for (Element e : selected()) {
+        for (Element e : selectedAllowing(EditPolicy.STYLE)) {
             Style copy = GuiCodec.GSON.fromJson(GuiCodec.GSON.toJsonTree(styleClipboard), Style.class);
             copy.icon = e.style().icon;
             e.style = copy;
@@ -467,6 +535,7 @@ public final class EditorState {
 
     /** Ändert die GUI-Größe und zieht Elemente mit, die sonst herausragen würden. */
     public void resizeGui(int w, int h) {
+        if (gui.editPolicy != null) return;
         gui.size.w = Math.max(Limits.MIN_GUI_SIZE, Math.min(Limits.MAX_GUI_WIDTH, w));
         gui.size.h = Math.max(Limits.MIN_GUI_SIZE, Math.min(Limits.MAX_GUI_HEIGHT, h));
         for (Element e : gui.elements) clamp(e);
@@ -475,6 +544,8 @@ public final class EditorState {
 
     /** Ändert die ID eines Elements. Gibt false zurück, wenn sie ungültig oder vergeben ist. */
     public boolean rename(Element e, String newId) {
+        // On a plugin's GUI only own elements have a free id, and the prefix is what makes them own
+        if (gui.editPolicy != null && (!EditLocks.isCustom(e) || newId == null || !newId.startsWith(EditPolicy.CUSTOM_PREFIX))) return false;
         if (!io.zfzfg.mygui.common.Ids.isValid(newId) || (gui.find(newId).isPresent() && !newId.equals(e.id))) return false;
         boolean wasSelected = selection.remove(e.id);
         if (locked.remove(e.id)) locked.add(newId);
@@ -497,6 +568,7 @@ public final class EditorState {
         o.action.confirm = rewrite.apply(o.action.confirm);
         o.action.feedback = rewrite.apply(o.action.feedback);
         if (o.action.more != null) o.action.more = new ArrayList<>(o.action.more.stream().map(rewrite).toList());
+        if (o.action.args != null) o.action.args.replaceAll((name, value) -> rewrite.apply(value));
     }
 
     /** Changes a field's format. Only a number has a range, only free text a length limit. */
@@ -535,10 +607,13 @@ public final class EditorState {
         r.h = Math.max(1, Math.min(maxBottom, r.h));
         r.x = Math.max(0, Math.min(gui.size.w - r.w, r.x));
         r.y = Math.max(0, Math.min(maxBottom - r.h, r.y));
+        // The server only takes an admin's element inside a zone, so it can't be dragged out and fail on save
+        if (gui.editPolicy != null && EditLocks.isCustom(e)) EditLocks.keepInZone(gui, r);
     }
 
     /** Puts an element into a scroll element, or back out with {@code null}. */
     public void setScrollParent(Element e, String parentId) {
+        if (!EditLocks.functionEditable(gui, e)) return;
         e.parent = parentId;
         Element scroll = gui.find(parentId).orElse(null);
         // Players only see what lies inside the area, so an element elsewhere would just vanish
@@ -562,7 +637,7 @@ public final class EditorState {
         boolean hasRow = gui.elements.stream().anyMatch(o -> scroll.id.equals(o.parent));
         if (!hasRow && canAdd()) {
             Rect r = scroll.rect;
-            Element row = new Element(uniqueId(ElementType.LABEL.id()), ElementType.LABEL, new Rect(r.x + 3, r.y + 3, Math.max(1, r.w - 6), 10));
+            Element row = new Element(newId(ElementType.LABEL.id()), ElementType.LABEL, new Rect(r.x + 3, r.y + 3, Math.max(1, r.w - 6), 10));
             row.text = STARTER_ROW;
             row.parent = scroll.id;
             clamp(row);
@@ -592,7 +667,7 @@ public final class EditorState {
         int x = r.x + 3;
         for (int i = 0; i < shown.size(); i++) {
             int w = Math.max(1, i == 0 ? first : rest);
-            Element cell = new Element(uniqueId(ElementType.LABEL.id()), ElementType.LABEL, new Rect(x, r.y + 3, w, 10));
+            Element cell = new Element(newId(ElementType.LABEL.id()), ElementType.LABEL, new Rect(x, r.y + 3, w, 10));
             cell.text = "{row." + shown.get(i) + "}";
             cell.parent = scroll.id;
             clamp(cell);
@@ -625,7 +700,7 @@ public final class EditorState {
     public void revalidate() {
         Map<String, List<ValidationIssue>> map = new HashMap<>();
         List<ValidationIssue> global = new ArrayList<>();
-        for (ValidationIssue i : GuiValidator.validate(gui, null, null, papiAvailable, papiValidator, sourceValidator)) {
+        for (ValidationIssue i : GuiValidator.validate(gui, new ValidationContext(null, null, papiAvailable, papiValidator, sourceValidator, null, null))) {
             if (i.elementId() == null) global.add(i);
             else map.computeIfAbsent(i.elementId(), k -> new ArrayList<>()).add(i);
         }

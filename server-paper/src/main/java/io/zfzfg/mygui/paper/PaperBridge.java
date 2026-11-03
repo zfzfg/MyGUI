@@ -231,6 +231,11 @@ final class PaperBridge implements PlatformBridge {
     }
 
     @Override
+    public boolean isMainThread() {
+        return Bukkit.isPrimaryThread();
+    }
+
+    @Override
     public Logger logger() {
         return plugin.getLogger();
     }

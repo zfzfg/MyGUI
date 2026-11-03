@@ -367,6 +367,8 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             case "mygui.error.validation_failed" -> "validation_failed";
             case "mygui.validation.permission" -> "access_usage";
             case "mygui.error.no_mod" -> "no_mod";
+            case "mygui.error.version_old_base" -> "version_old_base";
+            case "mygui.error.provider_broken" -> "provider_broken";
             default -> "no_permission";
         };
     }

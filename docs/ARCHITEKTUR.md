@@ -78,7 +78,7 @@ Ein Kanal: `mygui:main`. Jedes Paket ist ein Umschlag:
 
 Das letzte Paket `editor.commit{upload, kind, sha256, message, release, baseVersion, force}` schließt den Upload ab. Der Server setzt die Teile zusammen, prüft den Hash und verarbeitet erst danach.
 
-**Nachrichtentypen (Protokoll 5):**
+**Nachrichtentypen (Protokoll 6):**
 
 | Richtung | Typ | Zweck |
 |---|---|---|
@@ -86,7 +86,7 @@ Das letzte Paket `editor.commit{upload, kind, sha256, message, release, baseVers
 | S→C | `welcome` | Protokoll, `serverType`, `creator`, `manage`, `console`, `versions`, Limits, `papiEnabled`. Nur an Creator und Verwalter: `allowedPapi`, `dataSources` |
 | S→C | `error` / `toast` | Übersetzungsschlüssel + Argumente |
 | S→C | `gui.open` / `gui.close` | Spielersicht anzeigen / schließen. `preview` markiert eine alte Version |
-| S→C | `gui.update` | Live-Aktualisierung geänderter Textwerte oder Listen-Elemente bei offener GUI |
+| S→C | `gui.update` | Live-Aktualisierung bei offener GUI: pro Element `text`, `tooltip`, `disabled`, `item` und aus `bind` `icon`, `min`, `max`, `value`, `checked`, `input`, außerdem `title` und die Element-Liste. Ein Regler, den der Spieler gerade zieht, wird nicht überschrieben |
 | C→S | `gui.click` | Element angeklickt. `values` trägt die Felder aus `action.inputs`, `persist` die Felder, die der Server behalten soll |
 | C→S | `gui.closed` | GUI geschlossen, optional mit `persist` |
 | C→S | `gui.view` | Alte Version nur ansehen, führt nichts aus |
@@ -94,9 +94,10 @@ Das letzte Paket `editor.commit{upload, kind, sha256, message, release, baseVers
 | C→S | `texture.request` | fehlende Hashes |
 | S→C | `texture.chunk` | Texturdaten |
 | C→S | `editor.list` / `editor.load` / `editor.delete` | Editor-Verwaltung. `load` kann eine Version nennen |
-| S→C | `editor.list.result` / `editor.load.result` / `editor.saved` | Antworten, inklusive Rechte-Flags und Versionsstand. `editor.list.result` trägt `catalog`: Spalten pro Datenquelle, Einträge aus `papi.allow`, `papiEnabled` |
+| S→C | `editor.list.result` / `editor.load.result` / `editor.saved` | Antworten, inklusive Rechte-Flags und Versionsstand. `editor.list.result` trägt `catalog`: Spalten pro Datenquelle, Einträge aus `papi.allow`, `papiEnabled`, `actions` und `values` aus Plugins. Zeilen in `guis` und `editor.load.result` tragen bei Plugin-GUIs `provider` und `providerActive`, Verlauf und geladene Versionen `oldBase` |
 | C→S | `editor.chunk` / `editor.commit` | Upload von GUI-JSON oder PNG |
 | C→S | `editor.access` | Öffnen-Regel ändern (`mygui.manage`) |
+| C→S | `editor.reset` | Plugin-GUI auf den Stand des Plugins zurücksetzen, als neue freigegebene Version (`mygui.creator` oder `mygui.manage`) |
 | C→S | `editor.versions` / `editor.release` / `editor.version.delete` | Verlauf, Freigeben, Löschen |
 | C→S | `editor.suggest` / `editor.test` | Befehlsvorschläge und ein echter Testlauf |
 | C→S | `editor.resolve` | Echte Werte von bis zu 64 Platzhaltern für den fragenden Creator, Antwort `editor.resolve.result` |
@@ -147,11 +148,11 @@ MyGUI/
 
 ## 3. Datenmodell
 
-### GUI-Definition (Schema 7)
+### GUI-Definition (Schema 8)
 
 ```json
 {
-  "schema": 7,
+  "schema": 8,
   "id": "shop",
   "title": "Shop ({online}/{max_players})",
   "size": { "w": 220, "h": 140 },
@@ -192,6 +193,7 @@ MyGUI/
 ```
 
 - **Elementtypen:** `panel`, `label`, `button`, `image`, `toggle`, `slider`, `text_input`, `item`, `scroll`.
+- **Schema 8 ergänzt optional:** Aktionsart `call` mit `args`, `bind` und `hidden` am Element, `columns` und `columnWidth` in `list`, `item` in Zeilen darf `{row.x}` sein, `editPolicy` an der GUI und die Platzhalter `{param.x}` und `{ext:ns.key}`. `bind` und `editPolicy` bekommen Spieler nie. Siehe [Plugin-Schnittstelle](#plugin-schnittstelle).
 - **Schema 7 ergänzt optional:** `step`, `inputType` (`text`, `integer`, `player`), `maxLength` und `persist` an Eingabefeldern, dazu den Platzhalter `{input.<id>}`. In Texten und Tooltips zeigt ihn der Client mit dem aktuellen Wert, in Befehlen und `feedback` setzt ihn der Server nach der Prüfung ein. `text` ist bei `text_input` der Startwert. Regeln und Ablauf stehen unter [Eingaben](#eingaben).
 - **Schema 6:** Fehlt `background.color` oder `background.border`, heißt das jetzt "keine Farbe" bzw. unter einem Design "Farbe der Palette". Vorher setzte das Laden still die Standardfarbe ein und überdeckte so jedes Design. Die Migration trägt bei GUIs ohne Design die Standardfarbe ein und entfernt sie bei GUIs mit Design.
 - **Schema 5 ergänzt optional:** `background.skin` und `style.skin` (Pixel-Designs: `vanilla`, `deepslate`, `stone`, `oak`, `parchment`, `nether`, `end`, `prismarine`; bei Elementen zusätzlich `flat`). Ohne Design bleibt das alte flache Aussehen, ein Element ohne eigenes Design folgt der GUI. Eigene Farben überschreiben die Palette, die Kanten werden daraus abgeleitet. Die Paletten liegen im Client (`Skin`), der Server prüft nur die IDs (`Skins`).
@@ -251,11 +253,27 @@ Der Picker und die Vorschläge beim Tippen von `{` nutzen `ValueCatalog`. Eingeb
 
 `editor.resolve` schickt nur Schlüssel, höchstens 64, und braucht so keinen Upload eines unfertigen Entwurfs. Es verlangt `mygui.creator`, hält `papi.allow` ein und liefert Werte nur an den Fragenden. Bausteine liegen in `.minecraft/mygui-blocks` und bleiben im Client. Enthaltene Befehle durchlaufen beim Speichern der GUI die normale Rechteprüfung.
 
-**Plugin-Schnittstelle für fremde Werte: bewusst nicht gebaut.** `PlayerView` läuft synchron im Haupt-Thread, ein Zeitlimit bräuchte also einen Cache wie `papiCache`. Andere Plugins bräuchten `softdepend`, und der Validator einen Namensraum wie `{ext:…}`. PlaceholderAPI deckt viele Werte schon ab, und `registerDataSource` gibt es für Listen. Deshalb erst bauen, wenn ein konkretes Plugin es braucht.
+`catalog` enthält außerdem `actions` (`ref`, Label, Beschreibung, `hasPermission`) und `values` (`key`, Label, Beispielwert) aus den Plugins. `hasPermission` folgt derselben Regel wie das Speichern.
+
+### Plugin-Schnittstelle
+
+Plugins nutzen das Modul `api` (`MyGuiApi` über den Bukkit-`ServicesManager`, `softdepend: [MyGUI]`). Der Leitfaden für Plugin-Autoren steht in [PLUGIN_API.md](PLUGIN_API.md), ein Beispiel in `test-env/sample-plugin`. Der Kern liegt in `ExtensionRegistry` und `ServerApi` und bleibt ohne Bukkit testbar. Alle Aufrufe laufen im Haupt-Thread, andere Threads bekommen eine `IllegalStateException`. Beim `PluginDisableEvent` meldet der Paper-Adapter alles dieses Owners ab.
+
+- **Parameter (`{param.x}`):** Sie liegen nur in `Session`, gesetzt durch `open()`. Kein Client-Paket kann sie setzen. `open_gui` gibt sie weiter.
+- **Werte (`{ext:ns.key}`):** `PlayerView` fragt das Plugin im Haupt-Thread. `null` oder ein Fehler lässt den Platzhalter stehen, langsame Quellen landen im Log.
+- **`call`:** `ref` ist `namespace:action`, `args` darf `{row.x}`, `{param.x}` und `{input.x}` lesen. Der Klick läuft durch die üblichen Prüfungen, danach prüft der Server `ActionInfo.permission` und ruft den Handler auf. Exceptions landen im Log, der Spieler sieht `mygui.error.command_failed`.
+- **`bind`:** Das Feld setzt `value`, `min`, `max`, `visible`, `item` und `icon` aus Platzhalter-Schlüsseln. `bind` hat Vorrang vor `persist`. Ohne brauchbaren Wert bleibt der gespeicherte Stand, nur `visible` schließt: Nur genau `true` (Groß- und Kleinschreibung egal) zeigt das Element. `resolveClick` prüft das gegen die zuletzt gesendete Ansicht, ein veränderter Client kann ein verstecktes Element also nicht anklicken. `bind.min` und `bind.max` sind nur Anzeige, der Server prüft Eingaben gegen die gespeicherte GUI.
+
+**Plugin-GUIs:** `installGui` speichert die Datei aus dem Jar als `providers/<id>.base.json` und Owner, Hash und Plugin-Version in `providers/<id>.meta.json`. Die GUI selbst bleibt ein normaler Eintrag in `VersionStore`. `access` aus der Datei gilt nur, solange die GUI noch keine Öffnen-Regel hat. `editPolicy` legt fest, was ein Admin ändern darf: `gui`, `defaults`, `elements` und `zones`, mit den Gruppen `text`, `style`, `layout`, `sounds`, `anim` und `hide`. Funktion und Reihenfolge sind nie freigebbar.
+
+- **Update:** Ist der Hash anders, baut `ProvidedGuiMerge.merge(alteBasis, adminStand, neueBasis)` die neue Fassung. Nur freigegebene, vom Admin geänderte Felder bleiben, dazu `custom_`-Elemente, die noch in eine Zone passen. Ein Entwurf wird genauso gemerged. Ist das Ergebnis ungültig, geht die neue Basis live, und die Admin-Fassung bleibt im Verlauf.
+- **Speichern:** Läuft das Plugin, prüft `ProvidedGuiMerge.violations` jede Fassung und meldet `mygui.validation.locked`. Der Server überschreibt ein mitgeschicktes `editPolicy` immer mit dem Stand des Plugins. Die Rechteprüfung für Befehle gilt nur für `custom_`-Elemente.
+- **Zonen:** Eine Zone darf `layout` nicht freigeben, das lehnt `checkBundle` ab. Der Server prüft gegen das Rechteck des Plugins, sonst würde der Editor Elemente annehmen, die das Speichern ablehnt.
+- **Weitere Regeln:** Löschen ist gesperrt, solange das Plugin läuft. `editor.reset` setzt auf die Basis zurück, als neue Version. Alte Versionen mit anderer Basis (`oldBase`) lassen sich ansehen, aber nicht freigeben. Ist das Plugin weg, fallen die Sperren weg. Defekte `providers/`-Dateien werden gemeldet und nicht überschrieben, die GUI bekommt dann keine Updates.
 
 ### Versionen und Zugriff
 
-`guis/<id>.json` ist die freigegebene Fassung. `guis/<id>.meta.json` enthält nur, wer öffnen darf (`all`, `permission`, `admin`). Der Verlauf liegt in `versions/<id>/`. Speichern erzeugt eine neue Version und ändert die freigegebene Datei nicht. `/mygui open` und `open_gui` öffnen immer die freigegebene Version. Alte Versionen sind reine Ansicht (`gui.view`, Recht `mygui.versions`).
+`guis/<id>.json` ist die freigegebene Fassung. GUIs aus Plugins haben zusätzlich `providers/<id>.base.json` und `providers/<id>.meta.json`. `guis/<id>.meta.json` enthält nur, wer öffnen darf (`all`, `permission`, `admin`). Der Verlauf liegt in `versions/<id>/`. Speichern erzeugt eine neue Version und ändert die freigegebene Datei nicht. `/mygui open` und `open_gui` öffnen immer die freigegebene Version. Alte Versionen sind reine Ansicht (`gui.view`, Recht `mygui.versions`).
 
 Fällt ein Schritt beim Speichern aus, geht der Index im Speicher auf den Stand der Platte zurück. Versionsdateien werden erst gelöscht, wenn der neue Index geschrieben ist. Fehlt `index.json` oder ist sie defekt, wird sie beim Start aus den Versionsdateien neu aufgebaut: Nachrichten und Autoren fehlen dann, jede Fassung und jede Nummer bleibt. Die defekte Datei bleibt als `index.broken.<n>.json` liegen. Ein Schema-Schritt erzeugt keine neue Version. Wie das geprüft wird, steht in [TESTING.md](TESTING.md).
 
@@ -275,6 +293,7 @@ Die Werte werden **serverseitig** gespeichert, damit Admins sie einsehen und zur
 |---|---|
 | Rechte | Jede Editor-Anfrage prüft das passende Recht erneut: `mygui.creator` für Entwurf und Befehle, `mygui.command.console` für Konsolen-Freitext, `mygui.manage` für die Öffnen-Regel und das Löschen, `mygui.versions` für den Verlauf. `mygui.admin` darf jede GUI öffnen. Die Flags im Client steuern nur die Anzeige. |
 | Befehle | Der Client sendet beim Klick `gui`, `element` und die Werte der Felder, die der Knopf liest. Der Server nimmt die Aktion aus der **freigegebenen** Kopie. Freitext wird beim Speichern geprüft (nur neue oder geänderte Tupel) und beim Klick noch einmal für den Klicker. Platzhalter sind `%player%` und `{input.<id>}`. Eingaben prüft `InputRules` bei jedem Klick gegen die gespeicherte GUI, und der Server setzt nur den neu geschriebenen Wert ein. Freitext erreicht nie einen Befehl. Das Tupel enthält die Regeln gelesener Felder, ein geweitetes Feld wird also neu geprüft. Konsolen-Freitext ohne Permission läuft nie. |
+| Plugins | `{param.…}` und `{ext:…}` lehnt das Speichern in Befehlen ab, und der Klick prüft das bei von Hand geänderten Dateien erneut. Parameter setzt nur der Server. `call` verlangt `ActionInfo.permission` vom Klicker. Beim Speichern braucht der Creator dieses Recht oder ohne eigenes Recht `mygui.command.console`. `editPolicy` kommt immer aus der Plugin-Datei. Freitext erreicht einen Handler nur nach `InputRules`, das Plugin behandelt ihn als ungeprüfte Daten und prüft seine Objekte selbst. Fehler eines Plugins erreichen weder Paketablauf noch andere Spieler. |
 | Offene GUI | Ein Klick zählt nur, wenn der Server diese GUI dem Spieler gerade geöffnet hat. |
 | Validierung | `GuiValidator` prüft beim Speichern: IDs `[a-z0-9_-]{1,32}`, ≤ 256 Elemente, Texte ≤ 256 Zeichen, Rechtecke innerhalb der GUI, Größe ≤ 512 × 320, bekannte Typen, Farben im Format, Aktionsziel existiert. |
 | Pakete | Größe ≤ 32 KiB vom Client, entpackt ≤ 1 MiB (gegen Zip-Bomben), JSON-Tiefe begrenzt, unbekannte Typen werden ignoriert. |

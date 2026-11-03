@@ -86,6 +86,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         shortcuts(ctx);
         paintedElementsLookTheSame(ctx);
         saveReleaseOpenClick(ctx);
+        pluginGui(ctx);
         rightsAreCheckedOnTheServer(ctx);
         ctx.runOnClient(mc -> mc.disconnect(new TitleScreen(), false));
         ctx.waitTicks(20);
@@ -311,15 +312,7 @@ public class MyGuiE2E implements FabricClientGameTest {
 
         ctx.runOnClient(mc -> mc.player.connection.sendCommand("mygui open " + FLOW));
         ctx.waitFor(mc -> mc.gui.screen() instanceof PlayerGuiScreen, 200);
-        GuiDefinition seen = ctx.computeOnClient(mc -> {
-            try {
-                var field = PlayerGuiScreen.class.getDeclaredField("gui");
-                field.setAccessible(true);
-                return (GuiDefinition) field.get(mc.gui.screen());
-            } catch (ReflectiveOperationException e) {
-                throw new AssertionError(e);
-            }
-        });
+        GuiDefinition seen = shownGui(ctx);
         Action action = seen.find("run").orElseThrow().action;
         if (action.type != ActionType.RUN_PLAYER || action.command != null || action.permission != null)
             throw new AssertionError("the player view keeps server-side fields: " + GuiCodec.toJson(seen));
@@ -328,6 +321,79 @@ public class MyGuiE2E implements FabricClientGameTest {
         // run.ps1 e2e-full finds this in the server log
         click(ctx, seen, "run");
         ctx.waitTicks(20);
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(5);
+    }
+
+    /** What the open player screen holds right now, live updates included. */
+    private GuiDefinition shownGui(ClientGameTestContext ctx) {
+        return ctx.computeOnClient(mc -> {
+            try {
+                var field = PlayerGuiScreen.class.getDeclaredField("gui");
+                field.setAccessible(true);
+                return (GuiDefinition) field.get(mc.gui.screen());
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+    }
+
+    private void waitForShown(ClientGameTestContext ctx, java.util.function.Predicate<GuiDefinition> wanted, String what) {
+        for (int i = 0; i < 100; i++) {
+            if (wanted.test(shownGui(ctx))) return;
+            ctx.waitTicks(2);
+        }
+        throw new AssertionError(what + ": " + GuiCodec.toJson(shownGui(ctx)));
+    }
+
+    private static boolean showsText(GuiDefinition gui, String text) {
+        return gui.elements.stream().anyMatch(e -> text.equals(e.text));
+    }
+
+    /**
+     * A GUI from another plugin's jar (test-env/sample-plugin): parameter, list that reads it, call action, live value,
+     * bound state. Then the plugin is disabled with the GUI open. Runs before the rights go away, disabling needs them.
+     */
+    private void pluginGui(ClientGameTestContext ctx) {
+        Recorder recorder = listen(ctx);
+        Envelope list = await(ctx, recorder, ctx.computeOnClient(mc -> ClientSession.request(Protocol.EDITOR_LIST, new JsonObject())));
+        if (!list.body().toString().contains("demo:bump")) throw new AssertionError("the catalog lacks the plugin's action: " + list.body());
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(5);
+
+        ctx.runOnClient(mc -> mc.player.connection.sendCommand("demo open alpha"));
+        ctx.waitFor(mc -> mc.gui.screen() instanceof PlayerGuiScreen, 200);
+        GuiDefinition opened = shownGui(ctx);
+        if (!"demo-panel".equals(opened.id)) throw new AssertionError("wrong GUI: " + opened.id);
+        if (!"Crate alpha".equals(opened.title) || !showsText(opened, "Crate: alpha")) throw new AssertionError("{param.crate} did not show: " + GuiCodec.toJson(opened));
+        if (!showsText(opened, "Clicks: 0")) throw new AssertionError("{ext:demo.clicks} did not show: " + GuiCodec.toJson(opened));
+        if (!showsText(opened, "alpha-1") || !showsText(opened, "alpha-2") || showsText(opened, "beta-1")) throw new AssertionError("the list ignored the parameter: " + GuiCodec.toJson(opened));
+        if (Boolean.TRUE.equals(opened.find("on").orElseThrow().checked)) throw new AssertionError("the bound toggle starts wrong");
+        if (opened.find("on_note").isPresent()) throw new AssertionError("visible:false reached the player");
+        if (opened.find("bump").orElseThrow().action.ref != null || opened.editPolicy != null) throw new AssertionError("the player view keeps server-side fields: " + GuiCodec.toJson(opened));
+        ctx.takeScreenshot("plugin_gui_open");
+
+        // run.ps1 e2e-full finds this click in the server log
+        click(ctx, opened, "bump");
+        waitForShown(ctx, gui -> showsText(gui, "Clicks: 1"), "the value did not change with the GUI open");
+        waitForShown(ctx, gui -> Boolean.TRUE.equals(gui.find("on").map(e -> e.checked).orElse(null)), "the bound toggle did not follow");
+        waitForShown(ctx, gui -> gui.find("on_note").isPresent(), "the bound element did not appear");
+        ctx.takeScreenshot("plugin_gui_after_click");
+
+        // The GUI stays, but what the plugin answered is gone: its value shows as a placeholder and its button does nothing
+        ctx.runOnClient(mc -> mc.player.connection.sendCommand("demo disable"));
+        waitForShown(ctx, gui -> showsText(gui, "Clicks: {ext:demo.clicks}"), "the plugin's value outlived the plugin");
+        GuiDefinition after = shownGui(ctx);
+        ctx.waitTicks(10);
+        click(ctx, after, "bump");
+        ctx.waitTicks(20);
+        if (!ctx.computeOnClient(mc -> mc.gui.screen() instanceof PlayerGuiScreen)) throw new AssertionError("a click on a missing action closed the GUI");
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(5);
+
+        Recorder second = listen(ctx);
+        Envelope afterList = await(ctx, second, ctx.computeOnClient(mc -> ClientSession.request(Protocol.EDITOR_LIST, new JsonObject())));
+        if (!afterList.body().toString().contains("\"providerActive\":false")) throw new AssertionError("the list still shows the plugin as running: " + afterList.body());
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(5);
     }

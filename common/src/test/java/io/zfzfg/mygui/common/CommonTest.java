@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.common;
 
+import io.zfzfg.mygui.common.validation.ValidationContext;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.common.model.Action;
 import io.zfzfg.mygui.common.model.ActionType;
@@ -125,30 +126,30 @@ class CommonTest {
         rowChild.text = "#{row.rank} {row.name}: {row.value} ({papi:vault_eco_balance})";
         gui.elements.add(rowChild);
 
-        List<ValidationIssue> ok = GuiValidator.validate(gui, "shop_buy"::equals, id -> true, "vault_eco_balance"::equals, "top_kills"::equals);
+        List<ValidationIssue> ok = GuiValidator.validate(gui, new ValidationContext("shop_buy"::equals, id -> true, null, "vault_eco_balance"::equals, "top_kills"::equals, null, null));
         assertTrue(ok.isEmpty(), "Expected no issues, got: " + ok);
 
         // Row placeholder outside of a list
         Element badRow = new Element("bad_lbl", ElementType.LABEL, new Rect(0, 0, 10, 10));
         badRow.text = "Rank: {row.rank}";
         gui.elements.add(badRow);
-        List<String> keys = GuiValidator.validate(gui, "shop_buy"::equals, id -> true, "vault_eco_balance"::equals, "top_kills"::equals)
+        List<String> keys = GuiValidator.validate(gui, new ValidationContext("shop_buy"::equals, id -> true, null, "vault_eco_balance"::equals, "top_kills"::equals, null, null))
                 .stream().map(ValidationIssue::key).toList();
         assertTrue(keys.contains("mygui.validation.placeholder_row_outside"));
 
         // Disallowed PAPI placeholder with restricted allowlist
         rowChild.text = "{papi:secret_token}";
-        List<String> papiKeys = GuiValidator.validate(gui, "shop_buy"::equals, id -> true, "vault_eco_balance"::equals, "top_kills"::equals)
+        List<String> papiKeys = GuiValidator.validate(gui, new ValidationContext("shop_buy"::equals, id -> true, null, "vault_eco_balance"::equals, "top_kills"::equals, null, null))
                 .stream().map(ValidationIssue::key).toList();
         assertTrue(papiKeys.contains("mygui.validation.papi_not_allowed"));
 
         // By default, no allowlist predicate means all are allowed
-        List<String> defaultPapiKeys = GuiValidator.validate(gui, "shop_buy"::equals, id -> true, (java.util.function.Predicate<String>) null, "top_kills"::equals)
+        List<String> defaultPapiKeys = GuiValidator.validate(gui, new ValidationContext("shop_buy"::equals, id -> true, null, null, "top_kills"::equals, null, null))
                 .stream().map(ValidationIssue::key).toList();
         assertFalse(defaultPapiKeys.contains("mygui.validation.papi_not_allowed"));
 
         // Missing PAPI plugin produces papi_missing
-        List<String> missingPapiKeys = GuiValidator.validate(gui, "shop_buy"::equals, id -> true, () -> false, id -> true, "top_kills"::equals)
+        List<String> missingPapiKeys = GuiValidator.validate(gui, new ValidationContext("shop_buy"::equals, id -> true, () -> false, id -> true, "top_kills"::equals, null, null))
                 .stream().map(ValidationIssue::key).toList();
         assertTrue(missingPapiKeys.contains("mygui.validation.papi_missing"));
 

@@ -1,5 +1,7 @@
 package io.zfzfg.mygui.server;
 
+import io.zfzfg.mygui.api.DataSource;
+import io.zfzfg.mygui.api.OpenResult;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.common.FuzzGui;
 import io.zfzfg.mygui.common.GuiCodec;
@@ -89,7 +91,7 @@ class PlayerViewLeakTest {
             if (seed % 2 == 0) t.platform.perms.addAll(List.of("secret.node", Permissions.USE_ALL));
             int from = t.platform.sent.size();
 
-            assertEquals(MyGuiServer.OpenResult.OK, t.server.openGui(TestServer.PLAYER, "leak", false));
+            assertEquals(OpenResult.OK, t.server.openGui(TestServer.PLAYER, "leak", false));
             assertClean(t, from, "open, seed " + seed, SECRETS);
 
             // The live refresh sends updates when a list changes

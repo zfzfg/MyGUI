@@ -1,0 +1,271 @@
+package io.zfzfg.mygui.common;
+
+import io.zfzfg.mygui.common.model.Element;
+import io.zfzfg.mygui.common.model.ElementType;
+import io.zfzfg.mygui.common.model.GuiDefinition;
+import io.zfzfg.mygui.common.model.Rect;
+import io.zfzfg.mygui.common.validation.GuiValidator;
+import io.zfzfg.mygui.common.validation.ValidationContext;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Grids, item ids from a row, tooltips with several lines and the rules for {@code bind}. */
+class DynamicListTest {
+    private static final List<Map<String, String>> FIVE = List.of(Map.of("item", "minecraft:dirt"), Map.of("item", "not valid"), Map.of(),
+            Map.of("item", "../up"), Map.of("item", "a:b"));
+
+    private static GuiDefinition gui(Element... elements) {
+        GuiDefinition g = new GuiDefinition();
+        g.id = "gui";
+        g.size = new GuiDefinition.Size(100, 100);
+        g.elements.addAll(List.of(elements));
+        return g;
+    }
+
+    private static Element list(Integer columns, Integer width) {
+        Element s = new Element("list", ElementType.SCROLL, new Rect(0, 0, 100, 50));
+        s.list = new Element.ListConfig("rows", 50, 20);
+        s.list.columns = columns;
+        s.list.columnWidth = width;
+        return s;
+    }
+
+    private static Element child(String id, ElementType type, String item) {
+        Element e = new Element(id, type, new Rect(2, 3, 10, 10));
+        e.parent = "list";
+        e.item = item;
+        return e;
+    }
+
+    private static List<Element> expand(GuiDefinition g, List<Map<String, String>> rows) {
+        return ListExpander.expand(g.elements, s -> rows, k -> null);
+    }
+
+    private static List<String> keys(GuiDefinition g) {
+        return GuiValidator.validate(g, null, null).stream().map(i -> i.key()).toList();
+    }
+
+    private static Element toggle(Consumer<Element.Bindings> setup) {
+        Element e = new Element("e", ElementType.TOGGLE, new Rect(0, 0, 10, 10));
+        e.bind = new Element.Bindings();
+        setup.accept(e.bind);
+        return e;
+    }
+
+    // ---- Grid
+
+    @Test
+    void rowsFillLinesLeftToRight() {
+        GuiDefinition g = gui(list(2, 30), child("c", ElementType.LABEL, null));
+        List<Element> out = expand(g, FIVE);
+        int[][] expected = {{2, 3}, {32, 3}, {2, 23}, {32, 23}, {2, 43}};
+        for (int i = 0; i < 5; i++) {
+            Rect r = out.get(i + 1).rect;
+            assertEquals(expected[i][0], r.x, "x" + i);
+            assertEquals(expected[i][1], r.y, "y" + i);
+        }
+    }
+
+    @Test
+    void scrollingCountsLinesNotRows() {
+        GuiDefinition g = gui(list(2, 30), child("c", ElementType.LABEL, null));
+        g.elements = new ArrayList<>(expand(g, FIVE));
+        // Last line ends at 43 + 10, the scroll area at 50
+        assertEquals(3, g.scrollMax(g.find("list").orElseThrow()));
+    }
+
+    @Test
+    void aGridWithoutWidthStaysAList() {
+        for (Integer[] bad : new Integer[][]{{3, null}, {3, 0}, {3, -5}, {1, 30}, {null, 30}, {0, 30}}) {
+            List<Element> out = expand(gui(list(bad[0], bad[1]), child("c", ElementType.LABEL, null)), FIVE);
+            assertEquals(2, out.get(2).rect.x);
+            assertEquals(23, out.get(2).rect.y);
+        }
+    }
+
+    @Test
+    void thePreviewUsesTheGridAndSampleItems() {
+        GuiDefinition view = PreviewView.sample(gui(list(2, 30), child("c", ElementType.ITEM, "{row.item}")));
+        assertEquals(32, view.find("c~1").orElseThrow().rect.x);
+        assertEquals("minecraft:diamond", view.find("c~0").orElseThrow().item);
+        assertEquals("minecraft:emerald", view.find("c~1").orElseThrow().item);
+    }
+
+    @Test
+    void thePreviewShowsABoundItem() {
+        Element item = new Element("i", ElementType.ITEM, new Rect(0, 0, 10, 10));
+        item.bind = new Element.Bindings();
+        item.bind.item = "ext:demo.item";
+        GuiDefinition view = PreviewView.sample(gui(item));
+        assertTrue(Ids.isResource(view.find("i").orElseThrow().item));
+        assertNull(view.find("i").orElseThrow().bind);
+    }
+
+    @Test
+    void columnRules() {
+        assertEquals(List.of(), keys(gui(list(null, null))));
+        assertEquals(List.of(), keys(gui(list(1, null))));
+        assertEquals(List.of(), keys(gui(list(Limits.MAX_LIST_COLUMNS, 1))));
+        assertEquals(List.of(), keys(gui(list(2, Limits.MAX_GUI_WIDTH))));
+        assertEquals(List.of("mygui.validation.list_columns"), keys(gui(list(0, null))));
+        assertEquals(List.of("mygui.validation.list_columns"), keys(gui(list(Limits.MAX_LIST_COLUMNS + 1, 10))));
+        assertEquals(List.of("mygui.validation.list_column_width"), keys(gui(list(2, null))));
+        assertEquals(List.of("mygui.validation.list_column_width"), keys(gui(list(2, 0))));
+        assertEquals(List.of("mygui.validation.list_column_width"), keys(gui(list(2, Limits.MAX_GUI_WIDTH + 1))));
+    }
+
+    // ---- Items from a row
+
+    @Test
+    void aBadRowItemLeavesTheRowEmpty() {
+        List<Element> out = expand(gui(list(null, null), child("c", ElementType.ITEM, "{row.item}")), FIVE);
+        assertEquals("minecraft:dirt", out.get(1).item);
+        assertNull(out.get(2).item, "invalid");
+        assertNull(out.get(3).item, "missing");
+        assertNull(out.get(4).item, "path escape");
+        assertEquals("a:b", out.get(5).item);
+    }
+
+    @Test
+    void aFixedItemStaysOnEveryRow() {
+        List<Element> out = expand(gui(list(null, null), child("c", ElementType.ITEM, "minecraft:stone")), FIVE);
+        assertEquals("minecraft:stone", out.get(3).item);
+    }
+
+    @Test
+    void rowItemsOnlyWorkOnListTemplates() {
+        assertEquals(List.of(), keys(gui(list(null, null), child("c", ElementType.ITEM, "{row.item}"))));
+        assertEquals(List.of("mygui.validation.item"), keys(gui(list(null, null), child("c", ElementType.LABEL, "{row.item}"))));
+
+        Element outside = new Element("o", ElementType.ITEM, new Rect(0, 0, 10, 10));
+        outside.item = "{row.item}";
+        assertEquals(List.of("mygui.validation.item"), keys(gui(outside)));
+
+        Element plainScroll = new Element("list", ElementType.SCROLL, new Rect(0, 0, 100, 50));
+        assertEquals(List.of("mygui.validation.item"), keys(gui(plainScroll, child("c", ElementType.ITEM, "{row.item}"))));
+
+        for (String bad : List.of("{param.x}", "{row.}", "minecraft:{row.item}", "{row.a}{row.b}", "{ext:demo.x}"))
+            assertEquals(List.of("mygui.validation.item"), keys(gui(list(null, null), child("c", ElementType.ITEM, bad))), bad);
+    }
+
+    // ---- Tooltips
+
+    @Test
+    void cleanTooltipKeepsOnlyLineBreaks() {
+        assertEquals("a\nb c", Placeholders.cleanTooltip("  §1a\n\tb\u0000 &2c\r "));
+        assertEquals("", Placeholders.cleanTooltip(null));
+        assertEquals("a b", Placeholders.clean("a\nb"));
+    }
+
+    @Test
+    void replaceTooltipCapsLines() {
+        String many = "x\n".repeat(Limits.MAX_TOOLTIP_LINES - 1) + "x";
+        assertEquals(many, Placeholders.replaceTooltip("{k}", k -> many));
+        assertEquals(Limits.MAX_TOOLTIP_LINES, Placeholders.replaceTooltip("{k}\nend", k -> many).split("\n", -1).length);
+        assertEquals(Limits.MAX_TOOLTIP_LINES, Placeholders.replaceTooltip("a\n".repeat(30), k -> null).split("\n", -1).length);
+        assertEquals("{left}", Placeholders.replaceTooltip("{left}", k -> null));
+        assertNull(Placeholders.replaceTooltip(null, k -> ""));
+    }
+
+    @Test
+    void rowTooltipsKeepLineBreaks() {
+        Element c = child("c", ElementType.LABEL, null);
+        c.tooltip = "{row.t}";
+        List<Element> out = expand(gui(list(null, null), c), List.of(Map.of("t", "a\nb")));
+        assertEquals("a\nb", out.get(1).tooltip);
+    }
+
+    // ---- bind
+
+    @Test
+    void bindKeysNeedAKnownKind() {
+        for (String ok : List.of("ext:demo.on", "param.bot", "online", "stat:deaths", "player"))
+            assertEquals(List.of(), keys(gui(toggle(b -> b.value = ok))), ok);
+        for (String bad : List.of("", "has space", "{param.x}", "nope", "input.e", "ext:BAD.x", "param.", "x".repeat(65)))
+            assertFalse(keys(gui(toggle(b -> b.value = bad))).isEmpty(), bad);
+    }
+
+    @Test
+    void rowKeysOnlyInsideLists() {
+        assertEquals(List.of("mygui.validation.placeholder_row_outside"), keys(gui(toggle(b -> b.value = "row.x"))));
+        Element inside = toggle(b -> b.value = "row.x");
+        inside.parent = "list";
+        assertEquals(List.of(), keys(gui(list(null, null), inside)));
+        Element plain = toggle(b -> b.visible = "row.x");
+        plain.parent = "list";
+        Element scroll = new Element("list", ElementType.SCROLL, new Rect(0, 0, 100, 50));
+        assertEquals(List.of("mygui.validation.placeholder_row_outside"), keys(gui(scroll, plain)));
+    }
+
+    @Test
+    void unknownExtensionsAreRefusedWhereTheServerKnowsThem() {
+        ValidationContext context = new ValidationContext(null, null, null, null, null, null, ns -> ns.equals("demo"));
+        assertEquals(List.of(), GuiValidator.validate(gui(toggle(b -> b.value = "ext:demo.x")), context));
+        assertEquals("mygui.validation.ext_unknown", GuiValidator.validate(gui(toggle(b -> b.value = "ext:other.x")), context).getFirst().key());
+    }
+
+    @Test
+    void bindFitsTheElementType() {
+        record Case(ElementType type, Consumer<Element.Bindings> set, boolean ok, String inputType) {}
+        for (Case c : List.of(
+                new Case(ElementType.SLIDER, b -> b.value = "param.x", true, null),
+                new Case(ElementType.TOGGLE, b -> b.value = "param.x", true, null),
+                new Case(ElementType.TEXT_INPUT, b -> b.value = "param.x", true, null),
+                new Case(ElementType.LABEL, b -> b.value = "param.x", false, null),
+                new Case(ElementType.SLIDER, b -> b.min = "param.x", true, null),
+                new Case(ElementType.TEXT_INPUT, b -> b.max = "param.x", false, null),
+                new Case(ElementType.TOGGLE, b -> b.max = "param.x", false, null),
+                new Case(ElementType.LABEL, b -> b.visible = "param.x", true, null),
+                new Case(ElementType.PANEL, b -> b.visible = "param.x", true, null),
+                new Case(ElementType.BUTTON, b -> b.icon = "param.x", true, null),
+                new Case(ElementType.IMAGE, b -> b.icon = "param.x", true, null),
+                new Case(ElementType.LABEL, b -> b.icon = "param.x", false, null),
+                new Case(ElementType.LABEL, b -> b.item = "param.x", false, null))) {
+            Element e = new Element("e", c.type, new Rect(0, 0, 10, 10));
+            e.bind = new Element.Bindings();
+            c.set.accept(e.bind);
+            assertEquals(c.ok ? List.of() : List.of("mygui.validation.bind_type"), keys(gui(e)), c.type.toString());
+        }
+    }
+
+    @Test
+    void aNumberFieldTakesABoundRange() {
+        Element e = new Element("e", ElementType.TEXT_INPUT, new Rect(0, 0, 10, 10));
+        e.inputType = InputRules.INTEGER;
+        e.min = 1.0;
+        e.max = 5.0;
+        e.bind = new Element.Bindings();
+        e.bind.max = "param.x";
+        assertEquals(List.of(), keys(gui(e)));
+    }
+
+    @Test
+    void anItemMayLeaveItsIdToTheBinding() {
+        Element item = new Element("i", ElementType.ITEM, new Rect(0, 0, 10, 10));
+        assertEquals(List.of("mygui.validation.item"), keys(gui(item)));
+        item.bind = new Element.Bindings();
+        assertEquals(List.of("mygui.validation.item"), keys(gui(item)));
+        item.bind.item = "ext:demo.item";
+        assertEquals(List.of(), keys(gui(item)));
+    }
+
+    @Test
+    void aBoundValueMayPersist() {
+        Element e = new Element("e", ElementType.SLIDER, new Rect(0, 0, 10, 10));
+        e.persist = true;
+        e.bind = new Element.Bindings();
+        e.bind.value = "param.x";
+        assertEquals(List.of(), keys(gui(e)));
+    }
+
+    @Test
+    void anEmptyBindIsFine() {
+        assertEquals(List.of(), keys(gui(toggle(b -> { }))));
+    }
+}

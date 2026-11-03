@@ -47,6 +47,10 @@ public class Element {
     public String rowTemplate;
     /** Optional appear effect. */
     public Anim anim;
+    /** Live state from placeholder keys. Stripped from the player view. */
+    public Bindings bind;
+    /** An admin hid this element of a plugin's GUI. The player view leaves it out. */
+    public Boolean hidden;
 
     public Element() {}
 
@@ -61,10 +65,28 @@ public class Element {
         return style;
     }
 
+    /** Each field is a placeholder key such as {@code ext:companion.health} or {@code param.bot}. Null fields stay as authored. */
+    public static class Bindings {
+        /** slider: value. toggle: checked ({@code true} or {@code false}). text_input: start text. Wins over {@link Element#persist}. */
+        public String value;
+        /** slider and number field: range, for display. The stored GUI's range stays what the server checks. */
+        public String min, max;
+        /** Fails closed: only exactly {@code true} (any case) shows the element; anything else, also empty, leaves it out, and it can't be clicked. */
+        public String visible;
+        /** item: id such as {@code minecraft:diamond}. */
+        public String item;
+        /** Texture hash for {@code style.icon}. */
+        public String icon;
+    }
+
     public static class ListConfig {
         public String source;
         public Integer limit = 10;
         public Integer rowHeight = 16;
+        /** Rows per line, {@code null} or 1 is a plain list. */
+        public Integer columns;
+        /** Distance between columns. Needed when {@link #columns} is above 1. */
+        public Integer columnWidth;
 
         public ListConfig() {}
 

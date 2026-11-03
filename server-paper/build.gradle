@@ -13,7 +13,8 @@ processResources {
 // Eigener Code liegt unter io.zfzfg.mygui – kein Relocation nötig, Gson stellt Paper bereit
 jar {
     archiveBaseName = 'MyGUI-Paper'
-    dependsOn ':common:jar', ':server-core:jar'
+    dependsOn ':api:jar', ':common:jar', ':server-core:jar'
+    from(project(':api').sourceSets.main.output)
     from(project(':common').sourceSets.main.output)
     from(project(':server-core').sourceSets.main.output)
 }

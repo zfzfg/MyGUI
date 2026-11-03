@@ -2,6 +2,7 @@ package io.zfzfg.mygui.common;
 
 import io.zfzfg.mygui.common.model.Action;
 import io.zfzfg.mygui.common.model.Anim;
+import io.zfzfg.mygui.common.model.EditPolicy;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.model.Style;
@@ -73,6 +74,8 @@ class SchemaGoldenTest {
         check(GuiDefinition.class, List.of(gui), Set.of(), unused);
         check(GuiDefinition.Background.class, List.of(gui.background), Set.of(), unused);
         check(Element.class, gui.elements, Set.of("disabled", "rowIndex", "rowTemplate"), unused);
+        check(Element.Bindings.class, gui.elements.stream().map(e -> e.bind).filter(Objects::nonNull).toList(), Set.of(), unused);
+        check(EditPolicy.class, List.of(gui.editPolicy), Set.of(), unused);
         check(Style.class, gui.elements.stream().map(e -> e.style).toList(), Set.of(), unused);
         check(Action.class, gui.elements.stream().map(e -> e.action).filter(Objects::nonNull).toList(), Set.of("inputs"), unused);
         check(Anim.class, gui.elements.stream().map(e -> e.anim).filter(Objects::nonNull).toList(), Set.of(), unused);

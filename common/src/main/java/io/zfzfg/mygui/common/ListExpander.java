@@ -25,6 +25,33 @@ public final class ListExpander {
         return e != null && e.type == ElementType.SCROLL && e.list != null;
     }
 
+    /** Hidden elements and everything inside them. Children of a hidden scroll would otherwise float without their parent. */
+    public static Set<String> hiddenIds(List<Element> elements) {
+        Set<String> hidden = new HashSet<>();
+        if (elements == null) return hidden;
+        boolean grew = true;
+        while (grew) {
+            grew = false;
+            for (Element e : elements) {
+                if (e == null || e.id == null || hidden.contains(e.id)) continue;
+                if (Boolean.TRUE.equals(e.hidden) || (e.parent != null && hidden.contains(e.parent))) {
+                    hidden.add(e.id);
+                    grew = true;
+                }
+            }
+        }
+        return hidden;
+    }
+
+    /** Run before {@link #expand}: a hidden list has no rows, and its source isn't asked for them. */
+    public static List<Element> withoutHidden(List<Element> elements) {
+        Set<String> hidden = hiddenIds(elements);
+        if (hidden.isEmpty()) return elements;
+        List<Element> kept = new ArrayList<>();
+        for (Element e : elements) if (e == null || !hidden.contains(e.id)) kept.add(e);
+        return kept;
+    }
+
     public static String rowId(String templateId, int rowIndex) {
         String suffix = ROW_SEPARATOR + String.valueOf(rowIndex);
         String base = templateId == null || templateId.isEmpty() ? "r" : templateId;
@@ -62,6 +89,10 @@ public final class ListExpander {
             }
 
             int rowHeight = s.list.rowHeight != null ? s.list.rowHeight : 16;
+            // A hand-edited grid without a usable width stays a plain list
+            boolean grid = s.list.columns != null && s.list.columns > 1 && s.list.columnWidth != null && s.list.columnWidth > 0;
+            int columns = grid ? s.list.columns : 1;
+            int columnWidth = grid ? s.list.columnWidth : 0;
             int limit = s.list.limit != null ? Math.clamp(s.list.limit, 1, Limits.MAX_LIST_LIMIT) : 10;
             List<Map<String, String>> rows = rowsOf.apply(s);
             int count = Math.min(rows.size(), limit);
@@ -78,10 +109,15 @@ public final class ListExpander {
                     clone.parent = s.id;
                     clone.rowIndex = i;
                     clone.rowTemplate = tChild.id;
-                    clone.rect = new Rect(tChild.rect.x, tChild.rect.y + i * rowHeight, tChild.rect.w, tChild.rect.h);
+                    clone.rect = new Rect(tChild.rect.x + (i % columns) * columnWidth, tChild.rect.y + (i / columns) * rowHeight, tChild.rect.w, tChild.rect.h);
                     if (clone.text != null) clone.text = Placeholders.replace(clone.text, resolver);
-                    if (clone.tooltip != null) clone.tooltip = Placeholders.replace(clone.tooltip, resolver);
+                    if (clone.tooltip != null) clone.tooltip = Placeholders.replaceTooltip(clone.tooltip, resolver);
                     if (clone.placeholder != null) clone.placeholder = Placeholders.replace(clone.placeholder, resolver);
+                    if (clone.item != null) {
+                        String item = Placeholders.isRowToken(clone.item) ? row.get(clone.item.substring(5, clone.item.length() - 1)) : clone.item;
+                        // Row data comes from outside. A bad id leaves the row empty, the client draws nothing.
+                        clone.item = Ids.isResource(item) ? item : null;
+                    }
                     out.add(clone);
                 }
             }

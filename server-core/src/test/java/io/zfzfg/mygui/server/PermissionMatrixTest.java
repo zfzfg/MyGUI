@@ -38,6 +38,7 @@ class PermissionMatrixTest {
             Map.entry(Protocol.EDITOR_RESOLVE, Set.of(C)),
             Map.entry(Protocol.EDITOR_RELEASE, Set.of(C)),
             Map.entry(Protocol.EDITOR_DELETE, Set.of(C, M)),
+            Map.entry(Protocol.EDITOR_RESET, Set.of(C, M)),
             Map.entry(Protocol.EDITOR_VERSION_DELETE, Set.of(C, M)),
             Map.entry(Protocol.EDITOR_ACCESS, Set.of(M)),
             Map.entry(Protocol.EDITOR_VERSIONS, Set.of(V)));

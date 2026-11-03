@@ -18,12 +18,15 @@ $McVersion = ((Get-Content (Join-Path $Root 'gradle.properties') | Where-Object 
 $Gradle = Join-Path $Root 'gradlew.bat'
 
 function Copy-Plugin {
-    & $Gradle -p $Root :server-paper:build --console=plain
+    & $Gradle -p $Root :server-paper:build :sample-plugin:jar --console=plain
     if ($LASTEXITCODE) { throw 'Plugin build failed' }
     New-Item -ItemType Directory -Force (Join-Path $Server 'plugins') | Out-Null
     Remove-Item (Join-Path $Server 'plugins\MyGUI-Paper-*.jar') -ErrorAction SilentlyContinue
     Get-ChildItem (Join-Path $Root 'server-paper\build\libs') -Filter 'MyGUI-Paper-*.jar' |
         Where-Object { $_.Name -notlike '*-sources.jar' } | Copy-Item -Destination (Join-Path $Server 'plugins')
+    # The sample plugin only ever goes to these throwaway servers. It proves class loading across plugins and the disable path.
+    Remove-Item (Join-Path $Server 'plugins\MyGuiSample-*.jar') -ErrorAction SilentlyContinue
+    Copy-Item (Join-Path $Root 'test-env\sample-plugin\build\libs\MyGuiSample-*.jar') (Join-Path $Server 'plugins')
 }
 
 function Write-Ops {
@@ -96,7 +99,7 @@ function Stop-TestServer($Process) {
 }
 
 # What must never be in the log, however broken the data is
-function Assert-CleanLog([string] $Dir, [string] $Name) {
+function Assert-CleanLog([string] $Dir, [string] $Name, [switch] $WithoutMyGui) {
     $log = Read-Log $Dir
     # Bukkit logs a broken YAML file with a stack trace through our load call. That one is the expected report.
     $header = ''
@@ -108,14 +111,22 @@ function Assert-CleanLog([string] $Dir, [string] $Name) {
         @('Error occurred while enabling MyGUI', 'the plugin failed to enable'),
         @('Could not pass (incoming plugin message|event)', 'an event handler threw'),
         @('Could not load .*MyGUI', 'the plugin failed to load'),
-        @('Unhandled exception executing command .mygui', 'a command threw'))
+        @('Unhandled exception executing command .(mygui|demo)', 'a command threw'),
+        @('NoClassDefFoundError', 'a plugin could not load a class of another plugin'),
+        @('demo-disabled: still registered', 'disabling the plugin left its registrations behind'))
     foreach ($entry in $bad) {
         if ($log -match $entry[0]) { throw "$Name`: $($entry[1])`n$($Matches[0])`n$log" }
     }
-    if ($log -notmatch '\[MyGUI\] Enabling MyGUI') { throw "$Name`: the plugin was not enabled`n$log" }
+    if (-not $WithoutMyGui -and $log -notmatch '\[MyGUI\] Enabling MyGUI') { throw "$Name`: the plugin was not enabled`n$log" }
 }
 
-function Invoke-SmokeRun([string] $Name, [string[]] $Commands, [scriptblock] $Check) {
+# What the sample plugin logs on every start: it found the service across class loaders, and the install went through
+function Assert-Sample([string] $Log, [string] $Status, [string] $Name) {
+    if ($Log -notmatch 'Found the MyGUI service') { throw "$Name`: the sample plugin found no MyGUI service`n$Log" }
+    if ($Log -notmatch "installGui demo-panel: $Status") { throw "$Name`: installGui did not report $Status`n$Log" }
+}
+
+function Invoke-SmokeRun([string] $Name, [string[]] $Commands, [scriptblock] $Check, [switch] $WithoutMyGui) {
     Write-Host "Smoke: $Name"
     $process = Start-TestServer $Smoke
     try {
@@ -132,7 +143,7 @@ function Invoke-SmokeRun([string] $Name, [string[]] $Commands, [scriptblock] $Ch
     } finally {
         Stop-TestServer $process
     }
-    Assert-CleanLog $Smoke $Name
+    Assert-CleanLog $Smoke $Name -WithoutMyGui:$WithoutMyGui
     if ($Check) { & $Check (Read-Log $Smoke) }
     Write-Host "Smoke: $Name passed"
 }
@@ -151,6 +162,7 @@ function Invoke-Smoke {
     }
     Remove-Item (Join-Path $Smoke 'plugins\*') -Recurse -Force -ErrorAction SilentlyContinue
     Copy-Item (Join-Path $Server 'plugins\MyGUI-Paper-*.jar') (Join-Path $Smoke 'plugins')
+    Copy-Item (Join-Path $Server 'plugins\MyGuiSample-*.jar') (Join-Path $Smoke 'plugins')
     $data = Join-Path $Smoke 'plugins\MyGUI'
 
     Invoke-SmokeRun 'fresh start' @('mygui', 'mygui list', 'mygui reload', 'mygui info nope', 'mygui open nope', 'mygui versions nope', 'mygui bogus') {
@@ -158,6 +170,7 @@ function Invoke-Smoke {
         foreach ($file in 'actions.yml', 'config.yml') {
             if (-not (Test-Path (Join-Path $data $file))) { throw "fresh start: $file was not created" }
         }
+        Assert-Sample $log 'INSTALLED' 'fresh start'
     }
 
     # Every old schema next to everything that can be damaged
@@ -189,6 +202,7 @@ function Invoke-Smoke {
         }
         if (-not (Test-Path (Join-Path $history 'index.broken.0.json'))) { throw 'damaged data: the broken index was not kept' }
         if ((Get-Content (Join-Path $guis 'garbage.json') -Raw).Trim() -ne '{ nope') { throw 'damaged data: a broken GUI file was changed' }
+        Assert-Sample $log 'UNCHANGED' 'damaged data'
     }
 
     $before = Get-ChildItem $guis -File | ForEach-Object { "$($_.Name):$((Get-FileHash $_.FullName).Hash)" }
@@ -197,6 +211,22 @@ function Invoke-Smoke {
         $after = Get-ChildItem $guis -File | ForEach-Object { "$($_.Name):$((Get-FileHash $_.FullName).Hash)" }
         $diff = Compare-Object @($before) @($after)
         if ($diff) { throw "restart: starting again changed files: $($diff | Out-String)" }
+        Assert-Sample $log 'UNCHANGED' 'restart'
+    }
+
+    # No plugin manager needed: the sample disables itself, then tries to claim its namespace under another name
+    Invoke-SmokeRun 'plugin disabled' @('demo disable', 'mygui list', 'mygui info demo-panel', 'mygui reload', 'mygui list') {
+        param($log)
+        if ($log -notmatch 'demo-disabled: namespace demo is free again') { throw "plugin disabled: the namespace was not released`n$log" }
+        if ($log -notmatch 'Disabling MyGuiSample') { throw "plugin disabled: the sample stayed enabled`n$log" }
+        if (-not (Test-Path (Join-Path $data 'guis\demo-panel.json'))) { throw 'plugin disabled: its GUI is gone' }
+    }
+
+    # softdepend means the sample has to start without MyGUI too
+    Remove-Item (Join-Path $Smoke 'plugins\MyGUI-Paper-*.jar')
+    Invoke-SmokeRun 'without MyGUI' @('demo open alpha') -WithoutMyGui {
+        param($log)
+        if ($log -notmatch 'MyGUI not found, running without GUIs') { throw "without MyGUI: the sample did not start on its own`n$log" }
     }
     Write-Host 'Smoke test passed'
 }
@@ -221,6 +251,10 @@ function Invoke-E2eFull {
         if ($log -notmatch $line) { throw "e2e: the server never ran '$line'`n$log" }
     }
     if ($log.IndexOf('chain-one') -gt $log.IndexOf('chain-two')) { throw 'e2e: the chain ran in the wrong order' }
+    Assert-Sample $log 'INSTALLED' 'e2e'
+    if ($log -notmatch 'demo-bump-alpha-1') { throw "e2e: the plugin action never ran`n$log" }
+    if ($log -match 'demo-bump-alpha-2') { throw "e2e: the plugin action ran after its plugin was disabled`n$log" }
+    if ($log -notmatch 'demo-disabled: namespace demo is free again') { throw "e2e: disabling the plugin kept its registrations`n$log" }
     Write-Host 'E2E test passed'
 }
 

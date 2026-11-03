@@ -23,6 +23,11 @@ public final class Limits {
     public static final int MAX_PERSISTED_PER_MESSAGE = 32;
     /** Placeholders one {@code editor.resolve} can ask for. */
     public static final int MAX_RESOLVE_KEYS = 64;
+    /** Server-side context of one open GUI. */
+    public static final int MAX_PARAMS = 8;
+    public static final int MAX_PARAM_VALUE = 64;
+    /** Values one {@code call} button hands to its handler. */
+    public static final int MAX_CALL_ARGS = 16;
     /** Lowest y a child of a scroll element may reach. */
     public static final int MAX_SCROLL_BOTTOM = 1024;
     public static final int MAX_ANIM_MS = 2000;
@@ -38,6 +43,9 @@ public final class Limits {
     public static final int MAX_LIST_LIMIT = 100;
     public static final int MIN_ROW_HEIGHT = 6;
     public static final int MAX_ROW_HEIGHT = 120;
+    public static final int MAX_LIST_COLUMNS = 32;
+    /** Tooltip lines the server sends after filling in values. */
+    public static final int MAX_TOOLTIP_LINES = 16;
     /** Upper bound for elements in a player view after list expansion (rows times template size). */
     public static final int MAX_VIEW_ELEMENTS = 1024;
 

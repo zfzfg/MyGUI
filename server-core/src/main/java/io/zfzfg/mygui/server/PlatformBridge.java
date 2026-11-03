@@ -115,4 +115,9 @@ public interface PlatformBridge {
     void message(UUID player, String key, Object... args);
 
     Logger logger();
+
+    /** The API refuses calls from elsewhere, plugins can reach it from any thread. */
+    default boolean isMainThread() {
+        return true;
+    }
 }

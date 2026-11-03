@@ -14,5 +14,6 @@ A throwaway Purpur server and Fabric client. Nothing here touches `../Plugins/se
 
 `server/`, `client/` and `smoke/` are generated and ignored by git. Delete them to start clean.
 `e2e-full` deletes `server/plugins/MyGUI` before each run, and the scripted test takes the operator rights away at its end.
+`sample-plugin/` is a real Gradle module (`:sample-plugin`) and the example in [docs/PLUGIN_API.md](../docs/PLUGIN_API.md). `run.ps1` copies it to these servers, nothing ships it.
 See [docs/TESTING.md](../docs/TESTING.md) for what each run proves.
 The scripted test lives in `client-mc26/src/gametest`. Its screenshots land in the Gradle run folder under `client-mc26/build/run/clientGameTest/screenshots`.

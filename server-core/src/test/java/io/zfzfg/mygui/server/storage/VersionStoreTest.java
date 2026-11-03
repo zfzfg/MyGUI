@@ -36,6 +36,37 @@ class VersionStoreTest {
         return g;
     }
 
+    /** Each plugin update carries a message, so without this enough of them block every further update. */
+    @Test
+    void pluginUpdatesNeverFillTheLimit() throws Exception {
+        assertEquals(VersionStore.Status.SAVED, versions.save(gui("admin"), "An admin's label", "someone", "n", false, null, guis::save).status());
+        for (int i = 0; i < Limits.MAX_VERSIONS_PER_GUI * 2; i++)
+            assertEquals(VersionStore.Status.SAVED, versions.save(gui("p" + i), "Update from Demo " + i, "plugin:Demo", "Demo", true, null, guis::save).status(), "update " + i);
+        assertEquals(Limits.MAX_VERSIONS_PER_GUI, versions.versionCount("shop"));
+        assertEquals("An admin's label", versions.meta("shop", 1).message, "a label from a person stays");
+        int latest = versions.latestNumber("shop");
+        assertEquals(latest, versions.releasedNumber("shop"));
+        assertEquals("p" + (Limits.MAX_VERSIONS_PER_GUI * 2 - 1), versions.released("shop").orElseThrow().title);
+        assertTrue(versions.meta("shop", 2) == null, "the oldest update went first");
+    }
+
+    @Test
+    void anOlderReleasedPluginVersionAndTheLatestStay() throws Exception {
+        assertEquals(VersionStore.Status.SAVED, versions.save(gui("live"), "Update from Demo", "plugin:Demo", "Demo", true, null, guis::save).status());
+        for (int i = 0; i < Limits.MAX_VERSIONS_PER_GUI + 5; i++)
+            assertEquals(VersionStore.Status.SAVED, versions.save(gui("d" + i), "Draft of Demo", "plugin:Demo", "Demo", false, null, guis::save).status());
+        assertEquals(1, versions.releasedNumber("shop"));
+        assertEquals("live", versions.released("shop").orElseThrow().title);
+        assertEquals("d" + (Limits.MAX_VERSIONS_PER_GUI + 4), versions.latest("shop").orElseThrow().title);
+    }
+
+    @Test
+    void labelsFromPeopleStillBlockWhenNothingElseCanGo() throws Exception {
+        for (int i = 0; i < Limits.MAX_VERSIONS_PER_GUI; i++)
+            assertEquals(VersionStore.Status.SAVED, versions.save(gui("a" + i), "Label", "someone", "n", false, null, guis::save).status());
+        assertEquals(VersionStore.Status.TOO_MANY, versions.save(gui("more"), "Update", "plugin:Demo", "Demo", false, null, guis::save).status());
+    }
+
     private void release(String title) throws IOException {
         assertEquals(VersionStore.Status.SAVED, versions.save(gui(title), null, "u", "n", true, null, guis::save).status());
     }

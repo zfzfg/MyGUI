@@ -44,17 +44,22 @@ public record Skin(String id, int panel, SkinPattern pattern, int button, int in
      * @param id a design id, or {@code null} / {@code flat} for the old look
      */
     public static void apply(GuiDefinition gui, String id) {
-        String texture = gui.background == null ? null : gui.background.texture;
-        boolean design = of(id) != null;
-        gui.background = design ? new GuiDefinition.Background() : GuiDefinition.Background.plain();
-        gui.background.texture = texture;
-        if (design) gui.background.skin = id;
+        applyToBackground(gui, id);
         if (gui.elements == null) return;
         for (Element e : gui.elements) {
             if (e == null || e.style == null) continue;
             Style s = e.style;
             s.skin = s.color = s.color2 = s.hoverColor = s.textColor = s.hoverTextColor = s.border = null;
         }
+    }
+
+    /** Only the GUI's own look, for a plugin's GUI where the elements' styles may be locked. */
+    public static void applyToBackground(GuiDefinition gui, String id) {
+        String texture = gui.background == null ? null : gui.background.texture;
+        boolean design = of(id) != null;
+        gui.background = design ? new GuiDefinition.Background() : GuiDefinition.Background.plain();
+        gui.background.texture = texture;
+        if (design) gui.background.skin = id;
     }
 
     public int fill(ElementType type) {

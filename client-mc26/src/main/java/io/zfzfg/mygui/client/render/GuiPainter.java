@@ -174,7 +174,10 @@ public final class GuiPainter {
         Element list = gui.find(e.parent).orElse(null);
         if (!ListExpander.isList(list) || list.rect == null) return;
         int rowHeight = list.list.rowHeight != null ? list.list.rowHeight : 16;
-        int rows = Math.min(GHOST_ROWS, list.list.limit != null ? list.list.limit - 1 : GHOST_ROWS);
+        // Same rule as ListExpander: a grid needs both values
+        boolean grid = list.list.columns != null && list.list.columns > 1 && list.list.columnWidth != null && list.list.columnWidth > 0;
+        int columns = grid ? list.list.columns : 1, columnWidth = grid ? list.list.columnWidth : 0;
+        int rows = Math.min(grid ? GHOST_ROWS * columns : GHOST_ROWS, list.list.limit != null ? list.list.limit - 1 : GHOST_ROWS);
         Rect r = list.rect;
         Skin skin = Skin.of(Skin.of(gui), e);
         g.enableScissor(r.x, r.y, r.right(), r.bottom());
@@ -182,7 +185,7 @@ public final class GuiPainter {
         alpha = 0.35f;
         for (int i = 1; i <= rows; i++) {
             pose.pushMatrix();
-            pose.translate(0, i * rowHeight);
+            pose.translate((i % columns) * columnWidth, (i / columns) * rowHeight);
             paintElement(g, font, e, null, null, skin);
             pose.popMatrix();
         }
@@ -284,7 +287,8 @@ public final class GuiPainter {
                 else box(g, r, color, border);
                 ItemStack stack = stack(e);
                 if (stack.isEmpty()) {
-                    placeholder(g, r);
+                    // Only the editor marks it: for a player an empty row or unknown item is just an empty slot
+                    if (state == null) placeholder(g, r);
                 } else if (alpha >= 0.5f) { // Item rendering has no opacity, so it pops in halfway
                     float s = Math.min(r.w, r.h) / 16f;
                     var pose = g.pose();

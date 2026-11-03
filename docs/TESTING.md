@@ -9,12 +9,15 @@ Dieses Dokument legt fest, was MyGUI zusichert und welcher Test das jeweils bele
 | Q1 | Kein Client-Paket kann den Server-Ablauf stören oder eine Exception nach außen tragen. | `HostileInputTest`, `ProtocolFuzzTest`, `PayloadSafetyTest`, `TextureStoreTest` |
 | Q2 | Ohne Rechte ändert keine Anfrage etwas, und Spieler sehen nie Befehle, Templates, Rechte-Nodes oder Links. | `PermissionMatrixTest`, `ProtocolFuzzTest.withoutRightsNoFileChanges`, `PlayerViewLeakTest`, `MyGuiE2E.rightsAreCheckedOnTheServer` |
 | Q2a | Ein Eingabewert erreicht einen Befehl nur geprüft und neu geschrieben. Freitext nie, auch nicht aus von Hand geänderten Dateien. Ein geweitetes Feld verlangt die Rechte erneut. | `InputRulesTest`, `InputClickTest`, `ValidatorRulesTest`, `MyGuiE2E.inputReachesTheCommand` |
+| Q2b | Ein Plugin bekommt nur geprüfte Klicks. Parameter setzt nur der Server, `{param.…}` und `{ext:…}` erreichen keinen Befehl, und `visible: false` ist nicht klickbar. Fehler eines Plugins bleiben beim Plugin. | `PluginApiTest`, `BindTest`, `CallActionTest`, `DynamicListTest`, `MyGuiE2E.pluginGui` |
+| Q2c | Ein Plugin-Update behält nur freigegebene Admin-Änderungen, und gesperrte Änderungen lassen sich nicht speichern. | `ProvidedGuiMergeTest`, `ProvidedGuiTest`, `EditLocksTest` |
 | Q3 | Eine defekte Datei betrifft nur sich selbst. Sie legt das Plugin nicht lahm und überschreibt keine Daten. | `StoreFilesTest`, `SmallStoresTest`, `VersionStoreTest`, `NullSafetyTest`, Smoke-Lauf „damaged data“ |
 | Q4 | Ein Absturz oder IO-Fehler beim Speichern verliert keine Daten und hinterlässt einen konsistenten Stand. | `VersionStoreTest` (fehlgeschlagener Publish, Index-Schreibfehler, Absturz zwischen den Schritten, verwaiste `.tmp`-Dateien) |
 | Q5 | Jedes je gespeicherte GUI bleibt nach Updates ladbar und sieht gleich aus. | `SchemaGoldenTest`, `DataUpgradeTest` |
 | Q6 | Alte Clients werden sauber abgelehnt, das Protokoll ändert sich nicht versehentlich. | `ProtocolContractTest`, `DataUpgradeTest.anOldClientIsToldSoAndGetsNoFurther` |
 | Q7 | Editor-Aktionen lassen sich immer rückgängig machen und erzeugen keine ungültigen Zustände. | `EditorStateModelTest`, `ClientCoreTest`, `ValueCatalogTest` |
 | Q8 | Plugin und Mod starten und funktionieren zusammen auf der echten Zielversion. | `run.ps1 smoke`, `run.ps1 e2e-full` |
+| Q8a | Ein fremdes Plugin lädt die API über Plugin-Grenzen, läuft auch ohne MyGUI, und beim Deaktivieren verschwinden seine Registrierungen. | `test-env/sample-plugin` mit `run.ps1 smoke` („plugin disabled“, „without MyGUI“) und `MyGuiE2E.pluginGui` |
 | Q9 | Jeder sichtbare Text ist in beiden Sprachen vorhanden, Platzhalter stimmen überein. | `checkLang` |
 
 Aussagen wie „kein Paket“ und „jedes GUI“ sind so genau, wie die Tests reichen: Sie prüfen zufällige und gezielt beschädigte Eingaben, keinen vollständigen Beweis.
@@ -48,9 +51,9 @@ Die Werte gelten je Modul und zählen nur Tests dieses Moduls. Die Grenzen stehe
 
 | Modul | Zeilen vorher | Zeilen jetzt | Zweige vorher | Zweige jetzt |
 |---|---|---|---|---|
-| `common` | 70,9 % | 92,7 % | 49,6 % | 86,6 % |
-| `server-core` | 78,7 % | 89,6 % | 57,5 % | 73,8 % |
-| `client-common` | 78,0 % | 90,1 % | 60,2 % | 80,1 % |
+| `common` | 70,9 % | 94,5 % | 49,6 % | 89,0 % |
+| `server-core` | 78,7 % | 93,0 % | 57,5 % | 79,5 % |
+| `client-common` | 78,0 % | 91,6 % | 60,2 % | 83,3 % |
 
 `./gradlew coverageReport` zeigt die aktuellen Werte, die Details liegen in `<modul>/build/reports/jacoco/test/html`.
 
@@ -66,6 +69,13 @@ Ein einmaliger Lauf mit PIT prüft, ob die Tests einen absichtlich eingebauten F
 | `server-core` | 65 % | 91 % |
 
 Der Lauf lohnt sich wieder nach größeren Änderungen an diesen Klassen: `./gradlew --init-script test-env/pit.init.gradle :common:pitest :server-core:pitest --no-configuration-cache`. Der Bericht liegt in `<modul>/build/reports/pitest`.
+
+## Das Beispiel-Plugin
+
+`test-env/sample-plugin` ist das Beispiel aus [PLUGIN_API.md](PLUGIN_API.md) und zugleich Testobjekt. Nur `run.ps1` kopiert es auf die Wegwerf-Server, ausgeliefert wird es nicht.
+
+- **Smoke:** Jeder Start prüft im Log, dass es den Dienst findet. `installGui` meldet beim ersten Start `INSTALLED`, danach `UNCHANGED`. „plugin disabled“ schaltet es zur Laufzeit ab und belegt, dass der Namensraum danach frei ist. „without MyGUI“ startet es ohne MyGUI.
+- **E2E:** `MyGuiE2E.pluginGui` öffnet die GUI mit Parameter und prüft `{param.crate}`, die Liste dazu und dass `visible: false` den Spieler nicht erreicht. Der `call`-Klick muss Wert, gebundenen Schalter und gebundene Sichtbarkeit bei offener GUI ändern. Danach schaltet der Test das Plugin ab: Der Wert fällt auf den Platzhalter zurück, ein weiterer Klick erreicht den Handler nicht, und die Liste meldet `providerActive: false`.
 
 ## Häufige Aufgaben
 
@@ -90,6 +100,9 @@ Das prüft kein Test, das muss jemand ansehen:
 - Mod Menu zeigt den Einstellungseintrag.
 - PlaceholderAPI und `/mygui`-Befehle aus dem Spiel. Smoke sendet die Befehle nur über die Konsole und prüft nur, dass nichts abstürzt.
 - Verhalten mit mehreren Spielern gleichzeitig. Die Tests arbeiten mit einem Spieler.
+- Plugin-GUIs im Editor: Schloss-Symbole und Hinweise, gesperrtes Element bewegen, eigenen Button in der Zone ergänzen, Plugin-Aktion aus der Liste wählen, „Zurücksetzen“.
+- Plugin-Update mit echter Admin-Änderung im Spiel. Die Regeln selbst prüfen `ProvidedGuiMergeTest` und `ProvidedGuiTest`, der Lauf mit neuem Jar auf echtem Server ist nicht automatisiert.
+- Plugin neu aktivieren ohne Server-Neustart. Getestet ist nur das Abschalten und der nächste Start.
 
 ## Bewusst nicht getestet
 

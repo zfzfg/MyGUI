@@ -58,6 +58,11 @@ public final class GuiMetaStore {
         return cache.getOrDefault(id, GuiAccess.ALL);
     }
 
+    /** Whether a rule was stored, including a broken file. */
+    public synchronized boolean has(String id) {
+        return cache.containsKey(id);
+    }
+
     public synchronized void save(String id, GuiAccess access) throws IOException {
         if (!Ids.isValid(id) || access == null) throw new IllegalArgumentException("invalid access");
         JsonObject open = new JsonObject();

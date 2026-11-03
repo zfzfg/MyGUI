@@ -59,6 +59,8 @@ public final class VersionStore {
         public String title;
         public int added, removed, changed, commands;
         public int commandCount, consoleCount;
+        /** Hash of the plugin file this version was built on. Null on GUIs no plugin ships and on hand-edited versions. */
+        public String baseHash;
     }
 
     static final class Index {
@@ -282,8 +284,24 @@ public final class VersionStore {
      */
     public synchronized Outcome save(GuiDefinition gui, String message, String by, String byName, boolean release,
                                      GuiDefinition baseline, Publisher publish) throws IOException {
+        return save(gui, message, by, byName, release, baseline, null, publish);
+    }
+
+    /** @param baseHash the plugin file this version belongs to, null for a GUI no plugin ships */
+    public synchronized Outcome save(GuiDefinition gui, String message, String by, String byName, boolean release,
+                                     GuiDefinition baseline, String baseHash, Publisher publish) throws IOException {
         if (gui == null || !Ids.isValid(gui.id)) return new Outcome(Status.NOT_FOUND, 0, false);
-        return keepingIndexOnFailure(gui.id, () -> writeNew(gui, message, by, byName, release, baseline, publish));
+        return keepingIndexOnFailure(gui.id, () -> {
+            Outcome outcome = writeNew(gui, message, by, byName, release, baseline, publish);
+            if (baseHash == null || outcome.status == Status.TOO_MANY) return outcome;
+            // Also for an unchanged design: a new plugin file can lead to the same GUI, and that version belongs to the new file then
+            VersionMeta saved = meta(indexes.get(gui.id), outcome.version);
+            if (saved != null && !baseHash.equals(saved.baseHash)) {
+                saved.baseHash = baseHash;
+                writeIndex(gui.id, indexes.get(gui.id));
+            }
+            return outcome;
+        });
     }
 
     public synchronized Outcome release(String id, int version, Publisher publish) throws IOException {
@@ -418,14 +436,17 @@ public final class VersionStore {
         return new Outcome(Status.SAVED, version, release);
     }
 
-    /** The oldest unlabeled versions that have to go for one more. {@code null} when too many are protected. */
+    /**
+     * The oldest unlabeled or plugin-written versions that have to go for one more. {@code null} when too many are protected.
+     * Every plugin update carries a message, so those can't count as an admin's label or updates would fill the limit.
+     */
     private static List<VersionMeta> makeRoom(Index index) {
         int excess = index.versions.size() - Limits.MAX_VERSIONS_PER_GUI + 1;
         if (excess <= 0) return List.of();
         int latest = highest(index);
         int released = index.released == null ? -1 : index.released;
         List<VersionMeta> dropped = index.versions.stream()
-                .filter(meta -> meta.v != latest && meta.v != released && (meta.message == null || meta.message.isBlank()))
+                .filter(meta -> meta.v != latest && meta.v != released && (meta.message == null || meta.message.isBlank() || (meta.by != null && meta.by.startsWith("plugin:"))))
                 .sorted(Comparator.comparingInt(meta -> meta.v)).limit(excess).toList();
         return dropped.size() < excess ? null : dropped;
     }

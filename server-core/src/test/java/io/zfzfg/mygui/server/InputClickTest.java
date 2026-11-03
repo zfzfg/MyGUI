@@ -1,5 +1,7 @@
 package io.zfzfg.mygui.server;
 
+import io.zfzfg.mygui.api.DataSource;
+import io.zfzfg.mygui.api.OpenResult;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.model.Action;
@@ -71,7 +73,7 @@ class InputClickTest {
         Files.createDirectories(dir.resolve("guis"));
         Files.writeString(dir.resolve("guis/shop.json"), GuiCodec.toJson(g), StandardCharsets.UTF_8);
         t.server.reload(Map.of());
-        assertEquals(MyGuiServer.OpenResult.OK, t.server.openGui(TestServer.PLAYER, "shop", true));
+        assertEquals(OpenResult.OK, t.server.openGui(TestServer.PLAYER, "shop", true));
     }
 
     private Envelope save(GuiDefinition g) throws Exception {
@@ -90,7 +92,7 @@ class InputClickTest {
                 return e.toString();
             }
         });
-        assertEquals(MyGuiServer.OpenResult.OK, t.server.openGui(TestServer.PLAYER, "shop", true));
+        assertEquals(OpenResult.OK, t.server.openGui(TestServer.PLAYER, "shop", true));
     }
 
     private void click(Map<String, String> values) {
@@ -318,7 +320,7 @@ class InputClickTest {
 
     private String kept(String id) throws Exception {
         t.platform.sent.clear();
-        assertEquals(MyGuiServer.OpenResult.OK, t.server.openGui(TestServer.PLAYER, "shop", true));
+        assertEquals(OpenResult.OK, t.server.openGui(TestServer.PLAYER, "shop", true));
         JsonObject player = t.last().body().getAsJsonObject("player");
         return player.has(id) ? player.getAsJsonObject(id).get("value").getAsString() : null;
     }

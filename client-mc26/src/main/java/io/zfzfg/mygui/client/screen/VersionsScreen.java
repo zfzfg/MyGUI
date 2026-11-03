@@ -95,7 +95,9 @@ public final class VersionsScreen extends Screen implements ClientSession.Listen
         ui.button(x, y + 14, 52, 14, Tr.c("mygui.versions.view"), Ui.Kind.NORMAL, true, null, () -> view(version));
         if (ClientSession.isCreator()) {
             ui.button(x + 56, y + 14, 78, 14, Tr.c("mygui.versions.restore"), Ui.Kind.GHOST, true, null, () -> restore(version));
-            ui.button(x + 138, y + 14, 56, 14, Tr.c("mygui.versions.release"), Ui.Kind.PRIMARY, !live, null, () -> confirmRelease(version));
+            boolean oldBase = row.has("oldBase") && row.get("oldBase").getAsBoolean();
+            ui.button(x + 138, y + 14, 56, 14, Tr.c("mygui.versions.release"), Ui.Kind.PRIMARY, !live && !oldBase,
+                    oldBase ? Tr.c("mygui.versions.old_base") : null, () -> confirmRelease(version));
         }
         if (!live && (ClientSession.isCreator() || ClientSession.canManage()))
             ui.button(x + 198, y + 14, 44, 14, Tr.c("mygui.versions.delete"), Ui.Kind.DANGER, true, null, () -> confirmDelete(version));

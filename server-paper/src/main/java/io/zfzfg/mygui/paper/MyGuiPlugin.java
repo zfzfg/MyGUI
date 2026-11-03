@@ -1,8 +1,8 @@
 package io.zfzfg.mygui.paper;
 
+import io.zfzfg.mygui.api.MyGuiApi;
 import io.zfzfg.mygui.common.protocol.Protocol;
 import io.zfzfg.mygui.server.ActionWhitelist;
-import io.zfzfg.mygui.server.DataSource;
 import io.zfzfg.mygui.server.MyGuiServer;
 import org.bukkit.Bukkit;
 import org.bukkit.command.PluginCommand;
@@ -13,6 +13,8 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.server.PluginDisableEvent;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
@@ -42,6 +44,8 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
         messages = new Messages(this);
         statsCache = new StatsCache(getLogger());
         core = new MyGuiServer(new PaperBridge(this), getDataFolder().toPath(), getPluginMeta().getVersion());
+        // First, so plugins that depend on us find it even when loading data fails below
+        getServer().getServicesManager().register(MyGuiApi.class, core.api(), this, ServicePriority.Normal);
 
         saveDefaultConfig();
         loadPapiConfig();
@@ -69,8 +73,8 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
             cmd.setTabCompleter(command);
         }
 
-        // Live refresh ticker: runs every 20 ticks (1s) on the main thread
-        Bukkit.getScheduler().runTaskTimer(this, () -> core.tick(), 20L, 20L);
+        // Every tick, so a plugin's refresh shows at once. Idle sessions cost a time comparison.
+        Bukkit.getScheduler().runTaskTimer(this, () -> core.tick(), 1L, 1L);
 
         // Stats cache background worker: refreshes every 60s
         Bukkit.getScheduler().runTaskTimerAsynchronously(this, () -> statsCache.refreshAsync(), 40L, 1200L);
@@ -80,6 +84,7 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (core != null) getServer().getServicesManager().unregister(MyGuiApi.class, core.api());
         getServer().getMessenger().unregisterIncomingPluginChannel(this);
         getServer().getMessenger().unregisterOutgoingPluginChannel(this);
     }
@@ -139,15 +144,11 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
         return statsCache;
     }
 
-    /** Public API for other plugins to register custom list data sources. */
-    public void registerDataSource(DataSource source) {
-        core.registerDataSource(source);
-    }
-
     /** Reloads GUIs, config.yml and actions.yml. */
     List<String> reload() throws IOException {
         reloadConfig();
         loadPapiConfig();
+        core.setSkipInstall(getConfig().getStringList("providers.skip-install"));
         Bukkit.getScheduler().runTaskAsynchronously(this, () -> statsCache.refreshAsync());
 
         YamlConfiguration yml = YamlConfiguration.loadConfiguration(new File(getDataFolder(), "actions.yml"));
@@ -175,6 +176,12 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         core.onQuit(event.getPlayer().getUniqueId());
+    }
+
+    /** A disabled plugin's classes are gone soon, so its handlers go with it. */
+    @EventHandler
+    public void onPluginDisable(PluginDisableEvent event) {
+        core.extensions().removeOwner(event.getPlugin().getName());
     }
 
     MyGuiServer core() {

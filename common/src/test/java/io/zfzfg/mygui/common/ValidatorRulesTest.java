@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.common;
 
+import io.zfzfg.mygui.common.validation.ValidationContext;
 import io.zfzfg.mygui.common.model.Action;
 import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.Anim;
@@ -194,9 +195,9 @@ class ValidatorRulesTest {
         GuiDefinition g = gui();
         first(g).text = "{papi:eco}";
         assertEquals(List.of(), GuiValidator.validate(g, null, null));
-        assertEquals(List.of("mygui.validation.papi_missing"), GuiValidator.validate(g, null, null, () -> false, p -> true, null).stream().map(ValidationIssue::key).toList());
-        assertEquals(List.of("mygui.validation.papi_not_allowed"), GuiValidator.validate(g, null, null, () -> true, p -> false, null).stream().map(ValidationIssue::key).toList());
-        assertEquals(List.of(), GuiValidator.validate(g, null, null, () -> true, "eco"::equals, null));
+        assertEquals(List.of("mygui.validation.papi_missing"), GuiValidator.validate(g, new ValidationContext(null, null, () -> false, p -> true, null, null, null)).stream().map(ValidationIssue::key).toList());
+        assertEquals(List.of("mygui.validation.papi_not_allowed"), GuiValidator.validate(g, new ValidationContext(null, null, () -> true, p -> false, null, null, null)).stream().map(ValidationIssue::key).toList());
+        assertEquals(List.of(), GuiValidator.validate(g, new ValidationContext(null, null, () -> true, "eco"::equals, null, null, null)));
     }
 
     @Test
@@ -220,8 +221,8 @@ class ValidatorRulesTest {
 
         GuiDefinition known = gui();
         asList(known, none);
-        assertEquals(List.of(), GuiValidator.validate(known, null, null, null, "src"::equals));
-        assertEquals(List.of("mygui.validation.list_source"), GuiValidator.validate(known, null, null, null, "other"::equals).stream().map(ValidationIssue::key).toList());
+        assertEquals(List.of(), GuiValidator.validate(known, new ValidationContext(null, null, null, null, "src"::equals, null, null)));
+        assertEquals(List.of("mygui.validation.list_source"), GuiValidator.validate(known, new ValidationContext(null, null, null, null, "other"::equals, null, null)).stream().map(ValidationIssue::key).toList());
     }
 
     private static void asList(GuiDefinition g, Consumer<Element.ListConfig> change) {

@@ -4,6 +4,7 @@ import io.zfzfg.mygui.client.ui.EditorLook;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import io.zfzfg.mygui.client.core.EditLocks;
 import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.client.net.ClientSession;
 import io.zfzfg.mygui.client.ui.ConfirmDialog;
@@ -109,7 +110,15 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         ui.text(ui.clip(accessText(row), 160), 200, y + 16, Theme.TEXT_MUTED);
         ui.text(ui.clip(statusText(row), 180), 370, y + 4, Theme.TEXT);
         String by = row.has("updatedBy") ? row.get("updatedBy").getAsString() : "";
-        if (!by.isEmpty()) ui.text(ui.clip(Tr.s("mygui.list.by", by), 140), 370, y + 16, Theme.TEXT_DISABLED);
+        String provider = row.has("provider") ? row.get("provider").getAsString() : null;
+        boolean providerActive = row.has("providerActive") && row.get("providerActive").getAsBoolean();
+        if (provider != null) {
+            String badge = Tr.s(providerActive ? "mygui.list.provider" : "mygui.list.provider_inactive", provider);
+            ui.text(ui.clip(badge, 140), 370, y + 16, providerActive ? Theme.ACCENT : Theme.WARNING);
+            if (ui.hover(370, y + 16, 140, 10)) ui.tooltip(Tr.c(providerActive ? "mygui.list.provider.tip" : "mygui.plugin.inactive", provider));
+        } else if (!by.isEmpty()) {
+            ui.text(ui.clip(Tr.s("mygui.list.by", by), 140), 370, y + 16, Theme.TEXT_DISABLED);
+        }
         if (warn) {
             ui.text("!", width - 18, y + 4, Theme.WARNING);
             if (ui.hover(width - 22, y, 16, 16)) ui.tooltip(warningTip(row));
@@ -120,8 +129,11 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
             ui.button(x, y + 16, 48, 14, Tr.c("mygui.list.open"), Ui.Kind.NORMAL, true, null, () -> open(id));
             ui.button(x + 52, y + 16, 70, 14, Tr.c("mygui.list.duplicate"), Ui.Kind.GHOST, true, null, () -> startDuplicate(id));
         }
-        if (ClientSession.isCreator() || ClientSession.canManage())
-            ui.button(x + 126, y + 16, 52, 14, Tr.c("mygui.list.delete"), Ui.Kind.DANGER, true, null, () -> confirmDelete(row));
+        if (ClientSession.isCreator() || ClientSession.canManage()) {
+            // An active plugin would only bring its GUI back, so it can be reset instead
+            if (provider != null && providerActive) ui.button(x + 126, y + 16, 52, 14, Tr.c("mygui.list.reset"), Ui.Kind.DANGER, true, Tr.c("mygui.list.reset.tip"), () -> confirmReset(id));
+            else ui.button(x + 126, y + 16, 52, 14, Tr.c("mygui.list.delete"), Ui.Kind.DANGER, true, null, () -> confirmDelete(row));
+        }
         if (ClientSession.canManage())
             ui.button(x + 182, y + 16, 52, 14, Tr.c("mygui.list.access"), Ui.Kind.NORMAL, true, null, () -> startAccess(row));
         if (ClientSession.canVersions() && y + 16 < limit)
@@ -161,6 +173,16 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
             JsonObject body = new JsonObject();
             body.addProperty("gui", id);
             ClientSession.request(Protocol.EDITOR_DELETE, body);
+            popup = null;
+        }, () -> popup = null);
+    }
+
+    private void confirmReset(String id) {
+        popup = new ConfirmDialog(Tr.c("mygui.list.reset.title"), Tr.c("mygui.list.reset.body", id),
+                Tr.c("mygui.list.reset.yes"), Tr.c("mygui.list.reset.no"), true, () -> {
+            JsonObject body = new JsonObject();
+            body.addProperty("gui", id);
+            ClientSession.request(Protocol.EDITOR_RESET, body);
             popup = null;
         }, () -> popup = null);
     }
@@ -273,13 +295,24 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
                 rows.clear();
                 for (JsonElement item : env.arr("guis")) if (item.isJsonObject()) rows.add(item.getAsJsonObject());
             }
-            case Protocol.EDITOR_SAVED -> ClientSession.request(Protocol.EDITOR_LIST, new JsonObject());
+            case Protocol.EDITOR_SAVED -> {
+                if (Protocol.KIND_RESET.equals(env.str("kind"))) {
+                    Toasts.success(Tr.c("mygui.list.reset.done", env.str("gui")));
+                    editor.onGuiReset(env.str("gui"));
+                }
+                ClientSession.request(Protocol.EDITOR_LIST, new JsonObject());
+            }
             case Protocol.EDITOR_LOAD_RESULT -> {
-                if (duplicateRequest == null || !duplicateRequest.equals(env.id()) || extra == null) return;
+                if (duplicateRequest == null || !duplicateRequest.equals(env.id()) || extra == null) {
+                    // The editor reloading a GUI that was just reset. It isn't the screen showing, so it gets this from here.
+                    editor.onEnvelope(env);
+                    return;
+                }
                 duplicateRequest = null;
                 try {
                     GuiDefinition gui = GuiCodec.fromTree(env.obj("gui"));
                     gui.id = extra.getValue().strip();
+                    EditLocks.detach(gui);
                     byte[] json = GuiCodec.toJson(gui).getBytes(StandardCharsets.UTF_8);
                     JsonObject commit = new JsonObject();
                     commit.addProperty("release", false);

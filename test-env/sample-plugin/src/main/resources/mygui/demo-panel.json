@@ -1,0 +1,26 @@
+{
+  "schema": 8,
+  "id": "demo-panel",
+  "title": "Crate {param.crate}",
+  "size": { "w": 220, "h": 150 },
+  "access": { "mode": "all" },
+  "editPolicy": {
+    "gui": ["title", "background"],
+    "defaults": ["style"],
+    "elements": { "crate_label": ["text", "style", "layout"] },
+    "zones": ["admin_area"]
+  },
+  "elements": [
+    { "id": "crate_label", "type": "label", "text": "Crate: {param.crate}", "rect": { "x": 8, "y": 8, "w": 100, "h": 10 } },
+    { "id": "clicks", "type": "label", "text": "Clicks: {ext:demo.clicks}", "rect": { "x": 8, "y": 22, "w": 100, "h": 10 } },
+    { "id": "on", "type": "toggle", "bind": { "value": "ext:demo.on" }, "rect": { "x": 8, "y": 36, "w": 40, "h": 12 } },
+    { "id": "on_note", "type": "label", "text": "Switched on", "bind": { "visible": "ext:demo.on" }, "rect": { "x": 54, "y": 37, "w": 60, "h": 10 } },
+    {
+      "id": "bump", "type": "button", "text": "Open crate", "rect": { "x": 8, "y": 54, "w": 100, "h": 20 },
+      "action": { "type": "call", "ref": "demo:bump", "args": { "crate": "{param.crate}" } }
+    },
+    { "id": "items", "type": "scroll", "rect": { "x": 116, "y": 8, "w": 96, "h": 66 }, "list": { "source": "demo-items", "limit": 10, "rowHeight": 12 } },
+    { "id": "item_row", "type": "label", "text": "{row.name}", "parent": "items", "rect": { "x": 118, "y": 10, "w": 90, "h": 10 } },
+    { "id": "admin_area", "type": "panel", "rect": { "x": 8, "y": 82, "w": 204, "h": 60 } }
+  ]
+}

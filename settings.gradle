@@ -11,6 +11,9 @@ pluginManagement {
 
 rootProject.name = 'MyGUI'
 
-include 'common', 'server-core', 'server-paper', 'client-common', 'client-mc26'
+include 'api', 'common', 'server-core', 'server-paper', 'client-common', 'client-mc26'
+// Example and test fixture for the plugin API, only test-env/run.ps1 deploys it
+include 'sample-plugin'
+project(':sample-plugin').projectDir = file('test-env/sample-plugin')
 // New Minecraft versions get their own client module next to client-mc26 when the API breaks
 // Deferred (low priority, still possible later): include 'server-fabric'

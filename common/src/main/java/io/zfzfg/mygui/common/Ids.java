@@ -9,6 +9,7 @@ public final class Ids {
     private static final Pattern ID = Pattern.compile("[a-z0-9_-]{1,32}");
     private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
 
+    private static final Pattern CALL_REF = Pattern.compile("[a-z0-9_]{1,16}:[a-z0-9_]{1,32}");
     private static final Pattern RESOURCE = Pattern.compile("([a-z0-9_.-]{1,32}:)?[a-z0-9_./-]{1,96}");
 
     private Ids() {}
@@ -20,6 +21,11 @@ public final class Ids {
 
     public static boolean isValid(String id) {
         return id != null && ID.matcher(id).matches();
+    }
+
+    /** {@code namespace:action} of a plugin function. */
+    public static boolean isCallRef(String ref) {
+        return ref != null && CALL_REF.matcher(ref).matches();
     }
 
     public static boolean isHash(String hash) {

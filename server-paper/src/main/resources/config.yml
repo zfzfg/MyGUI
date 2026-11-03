@@ -9,3 +9,8 @@ papi:
   #   - vault_eco_balance
   #   - player_ping
   allow: []
+
+# GUIs other plugins ship
+providers:
+  # Plugin names whose GUIs are not installed or updated, so you can edit the same ids freely while building them.
+  skip-install: []

@@ -19,8 +19,8 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
-import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 /**
@@ -33,32 +33,18 @@ public final class GuiValidator {
 
     private GuiValidator() {}
 
-    /**
-     * Validates a GUI with checks for referenced actions and target GUIs.
-     */
+    /** Validates with checks for referenced templates and target GUIs only. */
     public static List<ValidationIssue> validate(GuiDefinition gui, Predicate<String> actionExists, Predicate<String> guiExists) {
-        return validate(gui, actionExists, guiExists, null, null, null);
+        return validate(gui, ValidationContext.of(actionExists, guiExists));
     }
 
-    /**
-     * Full validation with allowlists/checkers for actions, GUIs, PAPI and data sources.
-     */
-    public static List<ValidationIssue> validate(GuiDefinition gui, Predicate<String> actionExists, Predicate<String> guiExists,
-                                                 Predicate<String> papiAllowed, Predicate<String> sourceExists) {
-        return validate(gui, actionExists, guiExists, null, papiAllowed, sourceExists);
-    }
-
-    /**
-     * Full validation with allowlists/checkers for actions, GUIs, PAPI availability, PAPI allowlist, and data sources.
-     */
-    public static List<ValidationIssue> validate(GuiDefinition gui, Predicate<String> actionExists, Predicate<String> guiExists,
-                                                 BooleanSupplier papiAvailable, Predicate<String> papiAllowed, Predicate<String> sourceExists) {
+    public static List<ValidationIssue> validate(GuiDefinition gui, ValidationContext context) {
         List<ValidationIssue> out = new ArrayList<>();
         if (gui.schema != GuiDefinition.SCHEMA) out.add(new ValidationIssue(null, "mygui.validation.schema"));
         if (!Ids.isValid(gui.id)) out.add(new ValidationIssue(null, "mygui.validation.gui_id"));
         if (gui.title == null || gui.title.length() > Limits.MAX_TITLE_LENGTH)
             out.add(new ValidationIssue(null, "mygui.validation.title_length", Limits.MAX_TITLE_LENGTH));
-        checkPlaceholders(out, null, gui.title, null, gui, papiAvailable, papiAllowed, false);
+        checkPlaceholders(out, null, gui.title, null, gui, context, false);
         if (gui.refresh != null && gui.refresh != 0 && (gui.refresh < Limits.MIN_REFRESH_SECONDS || gui.refresh > Limits.MAX_REFRESH_SECONDS))
             out.add(new ValidationIssue(null, "mygui.validation.refresh", Limits.MIN_REFRESH_SECONDS, Limits.MAX_REFRESH_SECONDS));
         if (gui.size == null || gui.size.w < Limits.MIN_GUI_SIZE || gui.size.h < Limits.MIN_GUI_SIZE
@@ -97,16 +83,16 @@ public final class GuiValidator {
                 out.add(new ValidationIssue(id, "mygui.validation.text_length", Limits.MAX_TEXT_LENGTH));
             if (e.placeholder != null && e.placeholder.length() > Limits.MAX_TEXT_LENGTH)
                 out.add(new ValidationIssue(id, "mygui.validation.text_length", Limits.MAX_TEXT_LENGTH));
-            checkPlaceholders(out, id, e.text, e, gui, papiAvailable, papiAllowed, e.type != ElementType.TEXT_INPUT);
-            checkPlaceholders(out, id, e.tooltip, e, gui, papiAvailable, papiAllowed, true);
-            checkPlaceholders(out, id, e.placeholder, e, gui, papiAvailable, papiAllowed, false);
+            checkPlaceholders(out, id, e.text, e, gui, context, e.type != ElementType.TEXT_INPUT);
+            checkPlaceholders(out, id, e.tooltip, e, gui, context, true);
+            checkPlaceholders(out, id, e.placeholder, e, gui, context, false);
             if (e.list != null) {
                 if (e.type != ElementType.SCROLL) {
                     out.add(new ValidationIssue(id, "mygui.validation.list_not_scroll"));
                 } else {
                     if (e.list.source == null || e.list.source.isBlank() || !Ids.isValid(e.list.source)) {
                         out.add(new ValidationIssue(id, "mygui.validation.list_source", String.valueOf(e.list.source)));
-                    } else if (sourceExists != null && !sourceExists.test(e.list.source)) {
+                    } else if (context.sourceExists() != null && !context.sourceExists().test(e.list.source)) {
                         out.add(new ValidationIssue(id, "mygui.validation.list_source", e.list.source));
                     }
                     if (e.list.limit == null || e.list.limit < 1 || e.list.limit > Limits.MAX_LIST_LIMIT) {
@@ -114,6 +100,13 @@ public final class GuiValidator {
                     }
                     if (e.list.rowHeight == null || e.list.rowHeight < Limits.MIN_ROW_HEIGHT || e.list.rowHeight > Limits.MAX_ROW_HEIGHT) {
                         out.add(new ValidationIssue(id, "mygui.validation.list_row_height", Limits.MIN_ROW_HEIGHT, Limits.MAX_ROW_HEIGHT));
+                    }
+                    if (e.list.columns != null && (e.list.columns < 1 || e.list.columns > Limits.MAX_LIST_COLUMNS)) {
+                        out.add(new ValidationIssue(id, "mygui.validation.list_columns", Limits.MAX_LIST_COLUMNS));
+                    }
+                    boolean grid = e.list.columns != null && e.list.columns > 1;
+                    if ((grid && e.list.columnWidth == null) || (e.list.columnWidth != null && (e.list.columnWidth < 1 || e.list.columnWidth > Limits.MAX_GUI_WIDTH))) {
+                        out.add(new ValidationIssue(id, "mygui.validation.list_column_width", Limits.MAX_GUI_WIDTH));
                     }
                 }
             }
@@ -133,7 +126,8 @@ public final class GuiValidator {
             }
             if (e.tooltip != null && e.tooltip.length() > Limits.MAX_TEXT_LENGTH)
                 out.add(new ValidationIssue(id, "mygui.validation.text_length", Limits.MAX_TEXT_LENGTH));
-            if (e.type == ElementType.ITEM ? !Ids.isResource(e.item) : e.item != null) out.add(new ValidationIssue(id, "mygui.validation.item"));
+            if (e.type == ElementType.ITEM ? !itemOk(e, gui) : e.item != null) out.add(new ValidationIssue(id, "mygui.validation.item"));
+            bindings(out, id, e, gui, context);
             if ((e.hoverSound != null && !Ids.isResource(e.hoverSound)) || (e.clickSound != null && !Ids.isResource(e.clickSound)))
                 out.add(new ValidationIssue(id, "mygui.validation.sound"));
             if (e.parent != null) {
@@ -148,10 +142,38 @@ public final class GuiValidator {
                 for (String p : e.playerEditable)
                     if (p == null || !Style.PLAYER_EDITABLE.contains(p)) out.add(new ValidationIssue(id, "mygui.validation.player_editable"));
             }
-            action(out, id, e.action, actionExists, guiExists);
+            action(out, id, e, gui, context);
             if (e.action != null) inputRefs(out, id, e.action, gui);
         }
         return out;
+    }
+
+    /** A fixed id, a row value on a row template, or nothing when {@code bind.item} supplies it. */
+    private static boolean itemOk(Element e, GuiDefinition gui) {
+        if (e.item == null) return e.bind != null && e.bind.item != null;
+        return Ids.isResource(e.item) || (Placeholders.isRowToken(e.item) && inList(e, gui));
+    }
+
+    private static void bindings(List<ValidationIssue> out, String id, Element e, GuiDefinition gui, ValidationContext context) {
+        Element.Bindings b = e.bind;
+        if (b == null) return;
+        boolean input = e.type == ElementType.SLIDER || e.type == ElementType.TOGGLE || e.type == ElementType.TEXT_INPUT;
+        boolean ranged = e.type == ElementType.SLIDER || (e.type == ElementType.TEXT_INPUT && InputRules.INTEGER.equals(e.inputType));
+        boolean icon = e.type == ElementType.BUTTON || e.type == ElementType.IMAGE;
+        bindKey(out, id, b.value, input, e, gui, context);
+        bindKey(out, id, b.min, ranged, e, gui, context);
+        bindKey(out, id, b.max, ranged, e, gui, context);
+        bindKey(out, id, b.visible, true, e, gui, context);
+        bindKey(out, id, b.item, e.type == ElementType.ITEM, e, gui, context);
+        bindKey(out, id, b.icon, icon, e, gui, context);
+    }
+
+    private static void bindKey(List<ValidationIssue> out, String id, String key, boolean fits, Element e, GuiDefinition gui, ValidationContext context) {
+        if (key == null) return;
+        if (!fits) out.add(new ValidationIssue(id, "mygui.validation.bind_type", key));
+        // The placeholder pattern wouldn't even find a key with other characters
+        if (!Placeholders.isValidSyntax(key)) out.add(new ValidationIssue(id, "mygui.validation.placeholder_unknown", key));
+        else checkPlaceholders(out, id, "{" + key + "}", e, gui, context, false);
     }
 
     private static void input(List<ValidationIssue> out, String id, Element e) {
@@ -183,6 +205,9 @@ public final class GuiValidator {
     private static void inputRefs(List<ValidationIssue> out, String id, Action a, GuiDefinition gui) {
         List<String> texts = new ArrayList<>(a.commands());
         if (a.feedback != null) texts.add(a.feedback);
+        // A plugin function takes free text as data, a command never does
+        boolean call = a.type == ActionType.CALL;
+        if (call && a.args != null) a.args.values().stream().filter(Objects::nonNull).forEach(texts::add);
         Set<String> ids = new LinkedHashSet<>();
         for (String text : texts) {
             ids.addAll(Placeholders.inputIds(text));
@@ -190,7 +215,7 @@ public final class GuiValidator {
                 out.add(new ValidationIssue(id, "mygui.validation.input_unknown", text));
         }
         if (ids.size() > Limits.MAX_INPUTS_PER_ACTION) out.add(new ValidationIssue(id, "mygui.validation.input_too_many", Limits.MAX_INPUTS_PER_ACTION));
-        for (String ref : ids) inputRef(out, id, ref, gui, true);
+        for (String ref : ids) inputRef(out, id, ref, gui, !call);
         // Only shown, so it may read any field. Other placeholders were never resolved here and stay plain text.
         for (String ref : new LinkedHashSet<>(Placeholders.inputIds(a.confirm))) inputRef(out, id, ref, gui, false);
     }
@@ -208,7 +233,7 @@ public final class GuiValidator {
     }
 
     private static void checkPlaceholders(List<ValidationIssue> out, String id, String text, Element e, GuiDefinition gui,
-                                          BooleanSupplier papiAvailable, Predicate<String> papiAllowed, boolean inputs) {
+                                          ValidationContext context, boolean inputs) {
         if (!Placeholders.hasPlaceholders(text)) return;
         for (String key : Placeholders.extract(text)) {
             if (!Placeholders.isValidSyntax(key)) {
@@ -229,11 +254,17 @@ public final class GuiValidator {
                 }
             } else if (Placeholders.isPapi(key)) {
                 String ident = key.substring(5);
-                if (papiAvailable != null && !papiAvailable.getAsBoolean()) {
+                if (context.papiAvailable() != null && !context.papiAvailable().getAsBoolean()) {
                     out.add(new ValidationIssue(id, "mygui.validation.papi_missing", ident));
-                } else if (papiAllowed != null && !papiAllowed.test(ident)) {
+                } else if (context.papiAllowed() != null && !context.papiAllowed().test(ident)) {
                     out.add(new ValidationIssue(id, "mygui.validation.papi_not_allowed", ident));
                 }
+            } else if (Placeholders.isParam(key)) {
+                if (!Ids.isValid(Placeholders.paramKey(key))) out.add(new ValidationIssue(id, "mygui.validation.placeholder_unknown", key));
+            } else if (Placeholders.isExtLike(key)) {
+                if (!Placeholders.isExt(key)) out.add(new ValidationIssue(id, "mygui.validation.placeholder_unknown", key));
+                else if (context.extKnown() != null && !context.extKnown().test(Placeholders.extNamespace(key)))
+                    out.add(new ValidationIssue(id, "mygui.validation.ext_unknown", key));
             } else if (!Placeholders.isBuiltIn(key) && !Placeholders.isSupportedStat(key)) {
                 String meant = Placeholders.closestKnown(key);
                 out.add(meant == null ? new ValidationIssue(id, "mygui.validation.placeholder_unknown", key)
@@ -250,7 +281,8 @@ public final class GuiValidator {
         return validate(gui, null, null).isEmpty();
     }
 
-    private static void action(List<ValidationIssue> out, String id, Action a, Predicate<String> actionExists, Predicate<String> guiExists) {
+    private static void action(List<ValidationIssue> out, String id, Element e, GuiDefinition gui, ValidationContext context) {
+        Action a = e.action;
         if (a == null) return;
         if (a.type == null) {
             out.add(new ValidationIssue(id, "mygui.validation.action_type"));
@@ -263,6 +295,13 @@ public final class GuiValidator {
         if (a.cooldown != null && (a.cooldown < 0 || a.cooldown > Limits.MAX_COOLDOWN_SECONDS))
             out.add(new ValidationIssue(id, "mygui.validation.cooldown", Limits.MAX_COOLDOWN_SECONDS));
         if (!CommandText.whenDeniedOk(a.whenDenied)) out.add(new ValidationIssue(id, "mygui.validation.when_denied"));
+        // Parameters and plugin values are untrusted data. The server refuses this on click as well, files can be edited by hand.
+        for (String command : a.commands()) {
+            if (Placeholders.hasContextToken(command)) {
+                out.add(new ValidationIssue(id, "mygui.validation.command_context"));
+                break;
+            }
+        }
         switch (a.type) {
             case CLOSE -> {}
             case OPEN_URL -> {
@@ -270,10 +309,35 @@ public final class GuiValidator {
             }
             case OPEN_GUI -> {
                 if (!Ids.isValid(a.ref)) out.add(new ValidationIssue(id, "mygui.validation.action_ref"));
-                else if (guiExists != null && !guiExists.test(a.ref)) out.add(new ValidationIssue(id, "mygui.validation.gui_missing", a.ref));
+                else if (context.guiExists() != null && !context.guiExists().test(a.ref)) out.add(new ValidationIssue(id, "mygui.validation.gui_missing", a.ref));
             }
-            case RUN_PLAYER, RUN_CONSOLE -> run(out, id, a, actionExists);
+            case RUN_PLAYER, RUN_CONSOLE -> run(out, id, a, context.actionExists());
+            case CALL -> call(out, id, e, gui, context);
         }
+    }
+
+    private static void call(List<ValidationIssue> out, String id, Element e, GuiDefinition gui, ValidationContext context) {
+        Action a = e.action;
+        if (!Ids.isCallRef(a.ref)) out.add(new ValidationIssue(id, "mygui.validation.call_ref"));
+        else if (context.handlerExists() != null && !context.handlerExists().test(a.ref))
+            out.add(new ValidationIssue(id, "mygui.validation.call_missing", a.ref));
+        if (!a.commands().isEmpty()) out.add(new ValidationIssue(id, "mygui.validation.command_one"));
+        if (a.permission != null && !a.permission.isBlank() && !CommandText.isPermission(CommandText.permission(a.permission)))
+            out.add(new ValidationIssue(id, "mygui.validation.permission"));
+        if (a.args == null) return;
+        boolean bad = a.args.size() > Limits.MAX_CALL_ARGS;
+        for (var arg : a.args.entrySet()) {
+            String value = arg.getValue();
+            bad |= !Ids.isValid(arg.getKey()) || value == null || value.length() > Limits.MAX_TEXT_LENGTH;
+            for (String key : Placeholders.extract(value)) {
+                if (Placeholders.isRow(key)) {
+                    if (!inList(e, gui)) out.add(new ValidationIssue(id, "mygui.validation.placeholder_row_outside", key));
+                } else if (Placeholders.isParam(key) ? !Ids.isValid(Placeholders.paramKey(key)) : !Placeholders.isInput(key)) {
+                    out.add(new ValidationIssue(id, "mygui.validation.call_arg_placeholder", key));
+                }
+            }
+        }
+        if (bad) out.add(new ValidationIssue(id, "mygui.validation.call_args", Limits.MAX_CALL_ARGS, Limits.MAX_TEXT_LENGTH));
     }
 
     private static void run(List<ValidationIssue> out, String id, Action a, Predicate<String> actionExists) {

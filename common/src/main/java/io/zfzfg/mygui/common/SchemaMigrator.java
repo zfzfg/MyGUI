@@ -26,6 +26,8 @@ final class SchemaMigrator {
         }
         // Schema 7 adds optional input fields. Old fields look the same and send nothing.
         if (from < 7) obj.addProperty("schema", 7);
+        // Schema 8 adds plugin calls, bindings, list columns and edit policies. All optional, old GUIs stay as they are.
+        if (from < 8) obj.addProperty("schema", 8);
         return obj;
     }
 

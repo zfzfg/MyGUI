@@ -6,7 +6,7 @@ import java.util.Optional;
 
 /** Eine vollständige GUI. Reihenfolge in {@link #elements}: erstes Element liegt ganz hinten. */
 public class GuiDefinition {
-    public static final int SCHEMA = 7;
+    public static final int SCHEMA = 8;
 
     public int schema = SCHEMA;
     public String id;
@@ -16,6 +16,8 @@ public class GuiDefinition {
     /** Optional live refresh interval in seconds (null or 0 = disabled). */
     public Integer refresh;
     public List<Element> elements = new ArrayList<>();
+    /** Only on GUIs a plugin ships, see {@link EditPolicy}. Stripped from the player view. */
+    public EditPolicy editPolicy;
 
     public Optional<Element> find(String elementId) {
         if (elementId == null || elements == null) return Optional.empty();

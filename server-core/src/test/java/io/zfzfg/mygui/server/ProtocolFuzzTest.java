@@ -1,5 +1,7 @@
 package io.zfzfg.mygui.server;
 
+import io.zfzfg.mygui.api.DataSource;
+import io.zfzfg.mygui.api.OpenResult;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
@@ -31,7 +33,7 @@ class ProtocolFuzzTest {
             Protocol.HELLO, Protocol.GUI_CLICK, Protocol.GUI_CLOSED, Protocol.GUI_CUSTOM, Protocol.GUI_VIEW, Protocol.TEXTURE_REQUEST,
             Protocol.EDITOR_LIST, Protocol.EDITOR_LOAD, Protocol.EDITOR_DELETE, Protocol.EDITOR_CHUNK, Protocol.EDITOR_COMMIT,
             Protocol.EDITOR_ACCESS, Protocol.EDITOR_VERSIONS, Protocol.EDITOR_RELEASE, Protocol.EDITOR_VERSION_DELETE,
-            Protocol.EDITOR_SUGGEST, Protocol.EDITOR_TEST, Protocol.EDITOR_RESOLVE);
+            Protocol.EDITOR_SUGGEST, Protocol.EDITOR_TEST, Protocol.EDITOR_RESOLVE, Protocol.EDITOR_RESET);
 
     private static final List<String> KEYS = List.of("gui", "element", "upload", "seq", "total", "data", "kind", "sha256", "version", "versions",
             "hashes", "path", "value", "message", "mode", "permission", "release", "force", "baseVersion", "protocol", "locale", "text", "command",
@@ -146,7 +148,7 @@ class ProtocolFuzzTest {
         restarted.hello();
         for (String id : restarted.server.guis().ids()) {
             GuiCodec.toJson(restarted.server.guis().get(id).orElseThrow());
-            assertEquals(MyGuiServer.OpenResult.OK, restarted.server.openGui(TestServer.PLAYER, id, false));
+            assertEquals(OpenResult.OK, restarted.server.openGui(TestServer.PLAYER, id, false));
         }
         assertEquals(List.of(), restarted.platform.severe);
     }

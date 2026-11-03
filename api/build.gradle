@@ -1,0 +1,15 @@
+// What other plugins compile against. No Minecraft, Bukkit or Gson types, so it outlives version changes.
+apply plugin: 'maven-publish'
+
+java { withSourcesJar() }
+
+jar { archiveBaseName = 'mygui-api' }
+
+publishing {
+    publications {
+        maven(MavenPublication) {
+            artifactId = 'mygui-api'
+            from components.java
+        }
+    }
+}

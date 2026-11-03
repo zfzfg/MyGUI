@@ -350,18 +350,7 @@ public final class PlayerGuiScreen extends Screen {
     public void applyUpdate(String guiId, String title, JsonObject values, com.google.gson.JsonArray newElements) {
         if (!gui.id.equals(guiId)) return;
         if (title != null) gui.title = title;
-        if (values != null) {
-            for (String elId : values.keySet()) {
-                if (values.get(elId).isJsonObject()) {
-                    JsonObject obj = values.getAsJsonObject(elId);
-                    gui.find(elId).ifPresent(e -> {
-                        if (obj.has("text")) e.text = obj.get("text").getAsString();
-                        if (obj.has("tooltip")) e.tooltip = obj.get("tooltip").getAsString();
-                        if (obj.has("disabled")) e.disabled = obj.get("disabled").getAsBoolean();
-                    });
-                }
-            }
-        }
+        // The list first: an element that just came back gets its live values too
         if (newElements != null) {
             java.util.List<Element> list = new java.util.ArrayList<>();
             for (com.google.gson.JsonElement je : newElements) {
@@ -369,7 +358,51 @@ public final class PlayerGuiScreen extends Screen {
             }
             gui.elements = list;
             fillNewFields();
+            forgetMissing();
         }
+        if (values != null) {
+            for (String elId : values.keySet()) {
+                if (values.get(elId).isJsonObject()) {
+                    JsonObject obj = values.getAsJsonObject(elId);
+                    gui.find(elId).ifPresent(e -> applyValues(e, obj));
+                }
+            }
+        }
+    }
+
+    /** Bound fields follow the server, except the one the player is using right now. */
+    private void applyValues(Element e, JsonObject obj) {
+        if (obj.has("text")) e.text = obj.get("text").getAsString();
+        if (obj.has("tooltip")) e.tooltip = obj.get("tooltip").getAsString();
+        if (obj.has("disabled")) e.disabled = obj.get("disabled").getAsBoolean();
+        if (obj.has("item")) {
+            String item = obj.get("item").getAsString();
+            e.item = item.isEmpty() ? null : item;
+        }
+        if (obj.has("icon")) {
+            String icon = obj.get("icon").getAsString();
+            e.style().icon = icon.isEmpty() ? null : icon;
+        }
+        if (obj.has("min")) e.min = obj.get("min").getAsDouble();
+        if (obj.has("max")) e.max = obj.get("max").getAsDouble();
+        boolean dragging = e.id.equals(draggingSlider);
+        if (obj.has("value")) e.value = obj.get("value").getAsDouble();
+        if (!dragging && e.type == ElementType.SLIDER) {
+            if (obj.has("value")) state.sliders.put(e.id, (double) InputRules.snap(e, e.value));
+            else if ((obj.has("min") || obj.has("max")) && state.sliders.containsKey(e.id)) state.sliders.put(e.id, (double) InputRules.snap(e, state.sliders.get(e.id)));
+        }
+        if (obj.has("checked")) {
+            e.checked = obj.get("checked").getAsBoolean();
+            state.toggles.put(e.id, e.checked);
+        }
+        if (obj.has("input") && !e.id.equals(state.focusedInput)) state.inputs.put(e.id, obj.get("input").getAsString());
+    }
+
+    /** What the player typed stays for an element that comes back, but nothing keeps pointing at one that left. */
+    private void forgetMissing() {
+        if (draggingSlider != null && gui.find(draggingSlider).isEmpty()) draggingSlider = null;
+        if (state.focusedInput != null && gui.find(state.focusedInput).isEmpty()) state.focusedInput = null;
+        if (state.invalidInput != null && gui.find(state.invalidInput).isEmpty()) state.invalidInput = null;
     }
 
     /** New rows from a live update. What the player typed so far stays. */

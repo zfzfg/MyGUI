@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.server;
 
+import io.zfzfg.mygui.api.OpenResult;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Limits;
@@ -59,7 +60,7 @@ class ButtonCommandsTest {
         GuiDefinition gui = buttonGui("shop", "buy", command(ActionType.RUN_CONSOLE, "warp secret-token", "vip.node"));
         gui.elements.get(0).action.confirm = "Sure?";
         assertNull(save(gui, true));
-        assertEquals(MyGuiServer.OpenResult.OK, server.openGui(MyGuiServerTest.P, "shop", true));
+        assertEquals(OpenResult.OK, server.openGui(MyGuiServerTest.P, "shop", true));
         String open = last().body().toString();
         assertFalse(open.contains("secret-token"));
         assertFalse(open.contains("vip.node"));
@@ -295,9 +296,9 @@ class ButtonCommandsTest {
 
         assertNull(save(buttonGui("draft", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null)), false));
         platform.perms.add(Permissions.VERSIONS);
-        assertEquals(MyGuiServer.OpenResult.NOT_RELEASED, server.openGui(MyGuiServerTest.P, "draft", true));
+        assertEquals(OpenResult.NOT_RELEASED, server.openGui(MyGuiServerTest.P, "draft", true));
         platform.perms.remove(Permissions.VERSIONS);
-        assertEquals(MyGuiServer.OpenResult.NOT_FOUND, server.openGui(MyGuiServerTest.P, "draft", true));
+        assertEquals(OpenResult.NOT_FOUND, server.openGui(MyGuiServerTest.P, "draft", true));
 
         assertNull(save(server.versions().latest("shop").orElseThrow(), false));
         assertEquals(2, server.versions().latestNumber("shop"));
@@ -392,7 +393,7 @@ class ButtonCommandsTest {
         server.reload(Map.of());
         assertEquals(1, server.versions().latestNumber("shop"));
         assertEquals(1, server.versions().releasedNumber("shop"));
-        assertEquals(MyGuiServer.OpenResult.OK, server.openGui(MyGuiServerTest.P, "shop", true));
+        assertEquals(OpenResult.OK, server.openGui(MyGuiServerTest.P, "shop", true));
 
         GuiDefinition hand = server.guis().get("shop").orElseThrow();
         hand.title = "Hand";
@@ -486,7 +487,7 @@ class ButtonCommandsTest {
     }
 
     private void open() {
-        assertEquals(MyGuiServer.OpenResult.OK, server.openGui(MyGuiServerTest.P, "shop", true));
+        assertEquals(OpenResult.OK, server.openGui(MyGuiServerTest.P, "shop", true));
     }
 
     private void click(String gui, String element) {
