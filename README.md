@@ -53,7 +53,7 @@ Der Build führt alle Tests aus und prüft mit `checkLang`, ob Sprachdateien, Co
 
 ### Editor-Einstellungen
 
-GUIs können ein Pixel-Design im Minecraft-Stil nutzen (Vanilla, Tiefenschiefer, Stein, Eichenholz, Pergament, Netherziegel, Ende, Prismarin). Es gilt für Hintergrund und alle Elemente, einzelne Elemente können ein eigenes Design bekommen. Neue GUIs starten mit Vanilla, bestehende behalten ihr Aussehen.
+GUIs können ein Pixel-Design im Minecraft-Stil nutzen. Neben den vertrauten Flächen (Vanilla, Stein, Holz, Nether, Ende) gibt es Stimmungen wie Kirschblüte, Laterne, Gezeiten und Tinte. Es gilt für Hintergrund und alle Elemente, einzelne Elemente können ein eigenes Design bekommen. Neue GUIs starten mit Vanilla, bestehende behalten ihr Aussehen.
 
 Im Editor öffnet Strg+K die Befehlspalette und F1 die Tastenkürzel. Buttons können mehrere Befehle nacheinander ausführen oder einen Link öffnen, den der Spieler bestätigen muss. Dazu kommen Item-Symbole, Scroll-Bereiche, Tooltips, Töne und Einblend-Effekte. GUIs lassen sich als JSON nach `mygui-exports/` exportieren und per Drag & Drop importieren.
 

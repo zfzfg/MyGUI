@@ -6,7 +6,9 @@ import java.util.List;
 public final class Skins {
     /** Opts one element out of the GUI's design. */
     public static final String FLAT = "flat";
-    public static final List<String> IDS = List.of("vanilla", "deepslate", "stone", "oak", "parchment", "nether", "end", "prismarine");
+    public static final List<String> IDS = List.of(
+            "vanilla", "deepslate", "stone", "oak", "parchment", "nether", "end", "prismarine",
+            "blossom", "dusk", "lantern", "honey", "overgrown", "tide", "frost", "ink", "royal");
 
     private Skins() {}
 

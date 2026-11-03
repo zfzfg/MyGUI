@@ -1265,13 +1265,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         if (in.open("design")) {
             in.lock = guiLock(EditPolicy.BACKGROUND);
             String current = gui.background == null ? null : gui.background.skin;
-            in.dropdown(Tr.c("mygui.design." + (current == null ? Skins.FLAT : current)), () -> {
-                List<ListPopup.Option> opts = new ArrayList<>();
-                for (String id : Skins.IDS)
-                    opts.add(new ListPopup.Option(Tr.c("mygui.design." + id), () -> mutate(() -> applyDesign(gui, id)), id.equals(current), false));
-                opts.add(new ListPopup.Option(Tr.c("mygui.design.flat"), () -> mutate(() -> applyDesign(gui, null)), current == null, false));
-                return opts;
-            });
+            in.dropdown(Tr.c("mygui.design." + (current == null ? Skins.FLAT : current)), () ->
+                    designOptions(current, false, id -> mutate(() -> applyDesign(gui, id))));
             in.hint(Tr.c("mygui.inspector.design.hint"));
             in.lock = null;
         }
@@ -1294,6 +1289,23 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             versionMessage = v;
             return v.length() <= Limits.MAX_VERSION_MESSAGE && !CommandText.hasControl(v);
         }, Tr.c("mygui.prop.version_message.tip"));
+    }
+
+    /**
+     * Designs for the GUI and for one element. {@code element} adds "same as the GUI" and stores {@code flat}
+     * on the element; the GUI itself clears the id for the plain look.
+     */
+    private static List<ListPopup.Option> designOptions(String current, boolean element, java.util.function.Consumer<String> pick) {
+        List<ListPopup.Option> opts = new ArrayList<>();
+        if (element) opts.add(new ListPopup.Option(Tr.c("mygui.design.inherit"), () -> pick.accept(null), current == null, false));
+        for (int i = 0; i < Skin.MENU.size(); i++) {
+            opts.add(ListPopup.Option.header(Tr.c("mygui.design.group." + Skin.MENU_GROUPS.get(i))));
+            for (String id : Skin.MENU.get(i))
+                opts.add(ListPopup.Option.swatch(Tr.c("mygui.design." + id), () -> pick.accept(id), id.equals(current), Skin.of(id).panel()));
+        }
+        boolean flat = element ? Skins.FLAT.equals(current) : current == null;
+        opts.add(new ListPopup.Option(Tr.c("mygui.design.flat"), () -> pick.accept(element ? Skins.FLAT : null), flat, false));
+        return opts;
     }
 
     /** On a plugin's GUI the elements keep their own look, those styles may be locked. */
@@ -1599,14 +1611,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             Skin look = Skin.of(Skin.of(doc.gui()), e);
             Element plain = withoutColors(e);
             in.label(Tr.c("mygui.prop.design"));
-            in.dropdown(Tr.c(s.skin == null ? "mygui.design.inherit" : "mygui.design." + s.skin), () -> {
-                List<ListPopup.Option> opts = new ArrayList<>();
-                opts.add(new ListPopup.Option(Tr.c("mygui.design.inherit"), () -> setStyle(st -> st.skin = null), s.skin == null, false));
-                for (String id : Skins.IDS)
-                    opts.add(new ListPopup.Option(Tr.c("mygui.design." + id), () -> setStyle(st -> st.skin = id), id.equals(s.skin), false));
-                opts.add(new ListPopup.Option(Tr.c("mygui.design.flat"), () -> setStyle(st -> st.skin = Skins.FLAT), Skins.FLAT.equals(s.skin), false));
-                return opts;
-            });
+            in.dropdown(Tr.c(s.skin == null ? "mygui.design.inherit" : "mygui.design." + s.skin), () ->
+                    designOptions(s.skin, true, id -> setStyle(st -> st.skin = id)));
             if (t == ElementType.PROGRESS || t == ElementType.BUTTON || t == ElementType.PANEL || t == ElementType.LABEL) {
                 in.label(Tr.c("mygui.prop.variant"));
                 in.dropdown(Tr.c("mygui.prop.variant." + (s.variant == null ? "none" : s.variant)), () -> {

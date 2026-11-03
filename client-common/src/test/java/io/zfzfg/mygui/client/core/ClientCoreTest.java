@@ -13,8 +13,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -441,6 +444,33 @@ class ClientCoreTest {
     void everyDesignHasAPalette() {
         for (String id : io.zfzfg.mygui.common.Skins.IDS) assertEquals(id, Skin.of(id).id());
         assertNull(Skin.of(io.zfzfg.mygui.common.Skins.FLAT));
+        assertEquals(new HashSet<>(io.zfzfg.mygui.common.Skins.IDS), Skin.ids());
+        assertEquals(io.zfzfg.mygui.common.Skins.IDS.size(), Skin.ids().size());
+    }
+
+    @Test
+    void menuOffersEveryDesignOnce() {
+        assertEquals(Skin.MENU.size(), Skin.MENU_GROUPS.size());
+        var shown = new ArrayList<String>();
+        for (List<String> group : Skin.MENU) shown.addAll(group);
+        assertEquals(io.zfzfg.mygui.common.Skins.IDS.size(), shown.size());
+        assertEquals(new HashSet<>(io.zfzfg.mygui.common.Skins.IDS), new HashSet<>(shown));
+    }
+
+    @Test
+    void designTextStaysReadable() {
+        // Oak, stone, prismarine and the vanilla buttons shipped below 4.5. Their shadow does part of
+        // the work in game, and retinting them would restyle GUIs that are already saved.
+        Set<String> strict = Set.of("blossom", "dusk", "lantern", "honey", "overgrown", "tide", "frost", "ink", "royal");
+        for (String id : io.zfzfg.mygui.common.Skins.IDS) {
+            Skin skin = Skin.of(id);
+            double floor = strict.contains(id) ? 4.5 : 3.5;
+            assertTrue(contrast(skin.text(), skin.panel()) >= floor, id + " panel " + contrast(skin.text(), skin.panel()));
+            assertTrue(contrast(skin.buttonText(), skin.button()) >= floor, id + " button " + contrast(skin.buttonText(), skin.button()));
+            assertTrue(contrast(skin.fieldText(), skin.field()) >= floor, id + " field " + contrast(skin.fieldText(), skin.field()));
+            assertNotEquals(skin.accent(), skin.panel(), id);
+            assertNotEquals(skin.accent(), skin.button(), id);
+        }
     }
 
     @Test
@@ -511,7 +541,13 @@ class ClientCoreTest {
         for (SkinPattern pattern : SkinPattern.values()) {
             assertArrayEquals(pattern.tile(), pattern.tile());
             assertEquals(SkinPattern.TILE * SkinPattern.TILE, pattern.tile().length);
-            for (int argb : pattern.tile()) assertTrue((argb >>> 24) < 0x80);
+            boolean ink = false;
+            for (int argb : pattern.tile()) {
+                assertTrue((argb >>> 24) < 0x80);
+                assertTrue(SkinPattern.overlay(argb), pattern + " " + Integer.toHexString(argb));
+                if (argb != 0) ink = true;
+            }
+            assertEquals(pattern != SkinPattern.NONE, ink, pattern.name());
         }
     }
 }
