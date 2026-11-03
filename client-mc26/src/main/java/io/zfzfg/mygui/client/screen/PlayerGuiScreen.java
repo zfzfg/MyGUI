@@ -4,6 +4,7 @@ import io.zfzfg.mygui.client.ui.EditorLook;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.mojang.blaze3d.platform.InputConstants;
+import io.zfzfg.mygui.client.core.FieldEdits;
 import io.zfzfg.mygui.client.core.GuiFit;
 import io.zfzfg.mygui.client.core.Skin;
 import io.zfzfg.mygui.client.core.StyleResolver;
@@ -42,6 +43,7 @@ public final class PlayerGuiScreen extends Screen {
     private JsonObject overrides;
     private final boolean mayCustomize;
     private final GuiPainter.State state = new GuiPainter.State();
+    private final FieldEdits edits = new FieldEdits();
     private final Ui ui = new Ui();
     private int ox, oy;
     private float scale = 1;
@@ -73,6 +75,7 @@ public final class PlayerGuiScreen extends Screen {
         this.previewParent = previewParent;
         this.versionPreview = versionPreview;
         this.previewVersion = previewVersion;
+        state.hasUnsaved = this::readsUnsaved;
         fillFields();
     }
 
@@ -99,6 +102,31 @@ public final class PlayerGuiScreen extends Screen {
                 default -> { }
             }
         }
+        rememberFields();
+    }
+
+    private boolean readsUnsaved(Element button) {
+        if (button.action == null || button.action.inputs == null) return false;
+        for (String id : button.action.inputs) {
+            Element input = gui.find(id).orElse(null);
+            if (input != null && edits.isUnsaved(id, state.value(input))) return true;
+        }
+        return false;
+    }
+
+    /** The server refused a click because of this field: it stays as typed, marked, and counts as unsaved again. */
+    public void markRefused(String field) {
+        Element input = gui.find(field).orElse(null);
+        if (input == null) return;
+        edits.refused(field);
+        state.invalidInput = field;
+        if (input.type == ElementType.TEXT_INPUT) state.focusedInput = field;
+    }
+
+    /** What a field starts with is what the server knows, a value it kept for this player included. */
+    private void rememberFields() {
+        for (Element e : gui.elements)
+            if (InputRules.isInput(e)) edits.remember(e.id, state.value(e));
     }
 
     @Override
@@ -269,9 +297,11 @@ public final class PlayerGuiScreen extends Screen {
             return;
         }
         if (e.action.confirm != null && !e.action.confirm.isBlank()) {
-            Component yes = e.text == null || e.text.isBlank() ? Tr.c("mygui.action.confirm.title") : Component.literal(GuiPainter.resolveInputs(gui, state, e.text));
+            String yesText = e.action.confirmYes != null && !e.action.confirmYes.isBlank() ? e.action.confirmYes : e.text;
+            Component yes = yesText == null || yesText.isBlank() ? Tr.c("mygui.action.confirm.title") : Component.literal(GuiPainter.resolveInputs(gui, state, yesText));
+            Component no = e.action.confirmNo == null || e.action.confirmNo.isBlank() ? Tr.c("mygui.action.confirm.no") : Component.literal(e.action.confirmNo);
             popup = new ConfirmDialog(Tr.c("mygui.action.confirm.title"), Component.literal(GuiPainter.resolveInputs(gui, state, e.action.confirm)), yes,
-                    Tr.c("mygui.action.confirm.no"), false, () -> sendClick(e), () -> popup = null);
+                    no, Boolean.TRUE.equals(e.action.confirmDanger), () -> sendClick(e), () -> popup = null);
             return;
         }
         sendClick(e);
@@ -300,9 +330,14 @@ public final class PlayerGuiScreen extends Screen {
         b.addProperty("element", e.id);
         if (e.action.inputs != null) {
             JsonObject values = new JsonObject();
-            for (String id : e.action.inputs) gui.find(id).ifPresent(input -> values.addProperty(id, state.value(input)));
+            for (String id : e.action.inputs) gui.find(id).ifPresent(input -> {
+                values.addProperty(id, state.value(input));
+                edits.sent(id, state.value(input));
+            });
             b.add("values", values);
         }
+        // The click decides about the state it just flipped. A refusal sends the true state back.
+        if (e.type == ElementType.TOGGLE) edits.sent(e.id, state.value(e));
         addPersisted(b);
         ClientSession.send(Envelope.of(Protocol.GUI_CLICK, b));
     }
@@ -311,7 +346,10 @@ public final class PlayerGuiScreen extends Screen {
     private void addPersisted(JsonObject body) {
         JsonObject kept = new JsonObject();
         for (Element e : gui.elements)
-            if (Boolean.TRUE.equals(e.persist) && e.rowIndex == null) kept.addProperty(e.id, state.value(e));
+            if (Boolean.TRUE.equals(e.persist) && e.rowIndex == null) {
+                kept.addProperty(e.id, state.value(e));
+                edits.sent(e.id, state.value(e));
+            }
         if (!kept.isEmpty()) body.add("persist", kept);
     }
 
@@ -370,8 +408,10 @@ public final class PlayerGuiScreen extends Screen {
         }
     }
 
-    /** Bound fields follow the server, except the one the player is using right now. */
+    /** Bound fields follow the server, except while the player is using one or holds unsaved input in it. */
     private void applyValues(Element e, JsonObject obj) {
+        // Before anything changes: a field the player never touched reports its authored value
+        String local = InputRules.isInput(e) ? state.value(e) : null;
         if (obj.has("text")) e.text = obj.get("text").getAsString();
         if (obj.has("tooltip")) e.tooltip = obj.get("tooltip").getAsString();
         if (obj.has("disabled")) e.disabled = obj.get("disabled").getAsBoolean();
@@ -383,19 +423,33 @@ public final class PlayerGuiScreen extends Screen {
             String icon = obj.get("icon").getAsString();
             e.style().icon = icon.isEmpty() ? null : icon;
         }
+        if (obj.has("count")) {
+            String count = obj.get("count").getAsString();
+            e.count = count.isEmpty() ? null : count;
+        }
+        if (obj.has("selected")) e.selected = obj.get("selected").getAsBoolean() ? true : null;
+        if (obj.has("variant")) {
+            String variant = obj.get("variant").getAsString();
+            e.style().variant = variant.isEmpty() ? null : variant;
+        }
         if (obj.has("min")) e.min = obj.get("min").getAsDouble();
         if (obj.has("max")) e.max = obj.get("max").getAsDouble();
         boolean dragging = e.id.equals(draggingSlider);
         if (obj.has("value")) e.value = obj.get("value").getAsDouble();
-        if (!dragging && e.type == ElementType.SLIDER) {
-            if (obj.has("value")) state.sliders.put(e.id, (double) InputRules.snap(e, e.value));
-            else if ((obj.has("min") || obj.has("max")) && state.sliders.containsKey(e.id)) state.sliders.put(e.id, (double) InputRules.snap(e, state.sliders.get(e.id)));
+        if (e.type == ElementType.SLIDER) {
+            long snapped = obj.has("value") ? InputRules.snap(e, e.value) : 0;
+            boolean takes = obj.has("value") && edits.incoming(e.id, String.valueOf(snapped), local);
+            if (!dragging && takes) state.sliders.put(e.id, (double) snapped);
+            else if (!dragging && (obj.has("min") || obj.has("max")) && state.sliders.containsKey(e.id)) state.sliders.put(e.id, (double) InputRules.snap(e, state.sliders.get(e.id)));
         }
         if (obj.has("checked")) {
             e.checked = obj.get("checked").getAsBoolean();
-            state.toggles.put(e.id, e.checked);
+            if (edits.incoming(e.id, String.valueOf(e.checked), local)) state.toggles.put(e.id, e.checked);
         }
-        if (obj.has("input") && !e.id.equals(state.focusedInput)) state.inputs.put(e.id, obj.get("input").getAsString());
+        if (obj.has("input")) {
+            String input = obj.get("input").getAsString();
+            if (edits.incoming(e.id, input, local) && !e.id.equals(state.focusedInput)) state.inputs.put(e.id, input);
+        }
     }
 
     /** What the player typed stays for an element that comes back, but nothing keeps pointing at one that left. */
@@ -409,6 +463,7 @@ public final class PlayerGuiScreen extends Screen {
     private void fillNewFields() {
         for (Element e : gui.elements)
             if (e.type == ElementType.TEXT_INPUT && e.text != null) state.inputs.putIfAbsent(e.id, e.text);
+        rememberFields();
     }
 
     @Override

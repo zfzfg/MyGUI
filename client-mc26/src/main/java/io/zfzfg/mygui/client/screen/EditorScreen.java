@@ -39,6 +39,7 @@ import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.InputRules;
 import io.zfzfg.mygui.common.Placeholders;
+import io.zfzfg.mygui.common.StackLayout;
 import io.zfzfg.mygui.common.Skins;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.ListExpander;
@@ -89,6 +90,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     private static EditorScreen active;
 
     private static final ElementType[] PALETTE = ElementType.values();
+    private static final int MAX_SHOWN_NOTES = 6;
+    private static final java.util.Set<String> seenUpdates = new java.util.HashSet<>();
     private static final int[] GRIDS = EditorSettings.GRID_SIZES;
     private static final float[] ZOOMS = {0.5f, 1f, 1.5f, 2f, 3f};
     private static final Set<String> COLLAPSED = new HashSet<>();
@@ -321,6 +324,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                 minecraft.gui.setScreen(new PlayerGuiScreen(PreviewView.sample(doc.gui(), real), new JsonObject(), false, this));
             }
             case Protocol.EDITOR_LOAD_RESULT -> {
+                showUpdateNotes(env);
                 if (!env.id().equals(loadRequest)) return;
                 loadRequest = null;
                 try {
@@ -961,6 +965,31 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     // ── Linke Seite: Palette und Ebenen ─────────────────────────────────────────
 
+    /** Once per update and game session: the notes stay on the server until the next update, and this isn't worth asking twice. */
+    private void showUpdateNotes(Envelope env) {
+        if (!(env.body().get("updateNotes") instanceof com.google.gson.JsonArray notes) || notes.isEmpty()) return;
+        String update = env.str("updateId");
+        if (update == null || seenUpdates.contains(update)) return;
+        net.minecraft.network.chat.MutableComponent body = Component.empty();
+        int shown = 0;
+        for (com.google.gson.JsonElement row : notes) {
+            if (!(row instanceof JsonObject note) || !note.has("key")) continue;
+            if (shown == MAX_SHOWN_NOTES) {
+                body.append(Tr.c("mygui.update.more", notes.size() - shown));
+                break;
+            }
+            body.append(Tr.fromServer(note.get("key").getAsString(), note.getAsJsonArray("args"))).append("\n");
+            shown++;
+        }
+        popup = new ConfirmDialog(Tr.c("mygui.update.title"), body, Tr.c("mygui.update.ok"), Tr.c("mygui.update.later"), false,
+                () -> seenUpdates.add(update), () -> popup = null);
+    }
+
+    private static void setStackDir(Element e, String dir) {
+        if (e.stack == null) e.stack = new Element.StackConfig();
+        e.stack.dir = dir;
+    }
+
     private static String glyph(ElementType t) {
         return switch (t) {
             case PANEL -> "▭";
@@ -972,6 +1001,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             case TEXT_INPUT -> "⌨";
             case ITEM -> "◆";
             case SCROLL -> "≡";
+            case PROGRESS -> "▬";
         };
     }
 
@@ -1514,6 +1544,15 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                         e.list.columnWidth = v == 0 ? null : v;
                         return true;
                     });
+                    in.number("el.list.slots", Tr.c("mygui.prop.list_slots"), e.list.slots == null ? 0 : e.list.slots, v -> {
+                        if (v < 0 || v > Limits.MAX_LIST_LIMIT) return false;
+                        e.list.slots = v == 0 ? null : v;
+                        return true;
+                    });
+                    in.text("el.list.emptyText", Tr.c("mygui.prop.list_empty_text"), e.list.emptyText, Limits.MAX_TEXT_LENGTH, v -> {
+                        e.list.emptyText = v.isBlank() ? null : v;
+                        return true;
+                    }, null);
                     in.hint(Tr.c("mygui.prop.list.hint"));
                     if (doc.gui().elements.stream().noneMatch(o -> e.id.equals(o.parent))) in.note(Tr.c("mygui.prop.list.no_row"), Theme.WARNING);
                 }
@@ -1568,7 +1607,20 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                 opts.add(new ListPopup.Option(Tr.c("mygui.design.flat"), () -> setStyle(st -> st.skin = Skins.FLAT), Skins.FLAT.equals(s.skin), false));
                 return opts;
             });
+            if (t == ElementType.PROGRESS || t == ElementType.BUTTON || t == ElementType.PANEL || t == ElementType.LABEL) {
+                in.label(Tr.c("mygui.prop.variant"));
+                in.dropdown(Tr.c("mygui.prop.variant." + (s.variant == null ? "none" : s.variant)), () -> {
+                    List<ListPopup.Option> opts = new ArrayList<>();
+                    opts.add(new ListPopup.Option(Tr.c("mygui.prop.variant.none"), () -> setStyle(st -> st.variant = null), s.variant == null, false));
+                    for (String id : Style.VARIANTS)
+                        opts.add(new ListPopup.Option(Tr.c("mygui.prop.variant." + id), () -> setStyle(st -> st.variant = id), id.equals(s.variant), false));
+                    return opts;
+                });
+            }
             if (t != ElementType.IMAGE) in.color("el.color", Tr.c("mygui.prop.color"), s.color, StyleResolver.color(plain, null, look), v -> s.color = v);
+            if (t == ElementType.BUTTON || t == ElementType.PANEL) in.color("el.selectedColor", Tr.c("mygui.prop.selectedColor"), s.selectedColor, 0, v -> s.selectedColor = v);
+            if (t == ElementType.PROGRESS) in.color("el.barColor", Tr.c("mygui.prop.barColor"), s.barColor, StyleResolver.barColor(e, look), v -> s.barColor = v);
+            if (t == ElementType.BUTTON) in.check(Tr.c("mygui.prop.highlight_dirty"), Boolean.TRUE.equals(s.highlightDirty), () -> setStyle(st -> st.highlightDirty = Boolean.TRUE.equals(st.highlightDirty) ? null : Boolean.TRUE));
             if (t == ElementType.BUTTON || t == ElementType.TOGGLE || t == ElementType.SLIDER)
                 in.color("el.hoverColor", Tr.c("mygui.prop.hoverColor"), s.hoverColor, StyleResolver.hoverColor(e, null, look), v -> s.hoverColor = v);
             if (t == ElementType.PANEL || t == ElementType.BUTTON) in.color("el.color2", Tr.c("mygui.prop.color2"), s.color2, 0, v -> s.color2 = v);
@@ -1587,6 +1639,23 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         }
 
         in.lock = null;
+        if (t == ElementType.PROGRESS) {
+            in.group("widget", Tr.c("mygui.inspector.group.widget"));
+            if (in.open("widget")) {
+                in.lock = function;
+                in.pair("el.min", Tr.c("mygui.prop.min"), e.min == null ? 0 : e.min.intValue(), v -> {
+                    e.min = (double) v;
+                    return true;
+                }, "el.max", Tr.c("mygui.prop.max"), e.max == null ? 100 : e.max.intValue(), v -> {
+                    e.max = (double) v;
+                    return true;
+                });
+                in.number("el.value", Tr.c("mygui.prop.progress_value"), e.value == null ? 0 : e.value.intValue(), v -> {
+                    e.value = (double) v;
+                    return true;
+                });
+            }
+        }
         if (InputRules.isInput(e)) {
             in.group("widget", Tr.c("mygui.inspector.group.widget"));
             if (in.open("widget")) {
@@ -1656,10 +1725,52 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         }
 
         in.lock = null;
+        in.group("stack", Tr.c("mygui.inspector.group.stack"));
+        if (in.open("stack")) {
+            in.lock = function;
+            if (t == ElementType.PANEL || (t == ElementType.SCROLL && e.list == null)) {
+                String dir = e.stack == null ? "none" : e.stack.dir == null ? StackLayout.COLUMN : e.stack.dir;
+                in.label(Tr.c("mygui.prop.stack"));
+                in.dropdown(Tr.c("mygui.prop.stack." + dir), () -> List.of(
+                        new ListPopup.Option(Tr.c("mygui.prop.stack.none"), () -> mutate(() -> e.stack = null), e.stack == null, false),
+                        new ListPopup.Option(Tr.c("mygui.prop.stack.column"), () -> mutate(() -> setStackDir(e, StackLayout.COLUMN)), "column".equals(dir), false),
+                        new ListPopup.Option(Tr.c("mygui.prop.stack.row"), () -> mutate(() -> setStackDir(e, StackLayout.ROW)), "row".equals(dir), false)));
+                if (e.stack != null) {
+                    in.pair("el.stack.gap", Tr.c("mygui.prop.stack_gap"), e.stack.gap == null ? 0 : e.stack.gap, v -> {
+                        e.stack.gap = Math.clamp(v, 0, StackLayout.MAX_SPACING);
+                        return true;
+                    }, "el.stack.padding", Tr.c("mygui.prop.stack_padding"), e.stack.padding == null ? 0 : e.stack.padding, v -> {
+                        e.stack.padding = Math.clamp(v, 0, StackLayout.MAX_SPACING);
+                        return true;
+                    });
+                }
+            }
+            if (e.stack == null) {
+                in.label(Tr.c("mygui.prop.stack_in"));
+                in.dropdown(e.stackIn == null ? Tr.c("mygui.prop.stack_in.none") : Component.literal(e.stackIn), () -> {
+                    List<ListPopup.Option> opts = new ArrayList<>();
+                    opts.add(new ListPopup.Option(Tr.c("mygui.prop.stack_in.none"), () -> mutate(() -> e.stackIn = null), e.stackIn == null, false));
+                    for (Element o : doc.gui().elements) {
+                        if (o != e && o.stack != null) opts.add(new ListPopup.Option(Component.literal(o.id), () -> mutate(() -> e.stackIn = o.id), o.id.equals(e.stackIn), false));
+                    }
+                    return opts;
+                });
+                if (e.stackIn != null) in.hint(Tr.c("mygui.prop.stack_in.hint"));
+            }
+        }
+
+        in.lock = null;
         in.group("bind", Tr.c("mygui.inspector.group.bind"));
         if (in.open("bind")) {
             in.lock = function;
             for (String field : BindFields.fieldsFor(e)) {
+                if (field.equals(BindFields.SELECTED_VALUE)) {
+                    in.text("el.bind." + field, Tr.c("mygui.prop.bind." + field), BindFields.get(e, field), Limits.MAX_TEXT_LENGTH, v -> {
+                        BindFields.set(e, field, v);
+                        return true;
+                    }, null);
+                    continue;
+                }
                 in.bindRow("el.bind." + field, Tr.c("mygui.prop.bind." + field), BindFields.get(e, field), v -> {
                     BindFields.set(e, field, v);
                     String stored = BindFields.get(e, field);
@@ -2027,6 +2138,16 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             action.confirm = value.isBlank() ? null : value;
             return true;
         }, null);
+        in.text("el.confirm_yes", Tr.c("mygui.prop.confirm_yes"), action.confirmYes, Limits.MAX_TEXT_LENGTH, value -> {
+            action.confirmYes = value.isBlank() ? null : value;
+            return true;
+        }, null);
+        in.text("el.confirm_no", Tr.c("mygui.prop.confirm_no"), action.confirmNo, Limits.MAX_TEXT_LENGTH, value -> {
+            action.confirmNo = value.isBlank() ? null : value;
+            return true;
+        }, null);
+        in.check(Tr.c("mygui.prop.confirm_danger"), Boolean.TRUE.equals(action.confirmDanger),
+                () -> mutate(() -> action.confirmDanger = Boolean.TRUE.equals(action.confirmDanger) ? null : Boolean.TRUE));
         in.number("el.cooldown", Tr.c("mygui.prop.cooldown"), action.cooldown == null ? 0 : action.cooldown, value -> {
             if (value < 0 || value > Limits.MAX_COOLDOWN_SECONDS) return false;
             action.cooldown = value == 0 ? null : value;

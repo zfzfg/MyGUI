@@ -32,6 +32,10 @@ public class Action {
     public Integer cooldown;
     /** Optional confirm text. The client asks; the server does not treat it as a security check. */
     public String confirm;
+    /** Shows the confirm button as dangerous, for things that can't be undone. */
+    public Boolean confirmDanger;
+    /** Own texts for the confirm dialog's buttons. Without them the button's text and a neutral "keep" text are used. */
+    public String confirmYes, confirmNo;
     /** Toast after the command was found. Shown even when the command itself reports failure. */
     public String feedback;
     /**
@@ -51,6 +55,9 @@ public class Action {
         Action view = new Action();
         view.type = type;
         view.confirm = confirm;
+        view.confirmDanger = confirmDanger;
+        view.confirmYes = confirmYes;
+        view.confirmNo = confirmNo;
         List<String> needed = inputIds();
         view.inputs = needed.isEmpty() ? null : needed;
         return view;

@@ -27,6 +27,7 @@ final class FakePlatform implements PlatformBridge {
     final List<String> warnings = new ArrayList<>();
     /** Failures the core swallowed and logged. Quiet for a test, but they still have to be noticed. */
     final List<String> severe = new ArrayList<>();
+    private final List<String> warned = new ArrayList<>();
     private final Logger logger = Logger.getAnonymousLogger();
 
     FakePlatform() {
@@ -36,6 +37,7 @@ final class FakePlatform implements PlatformBridge {
             public void publish(LogRecord record) {
                 if (record.getLevel().intValue() >= Level.WARNING.intValue()) warnings.add(record.getMessage());
                 if (record.getLevel().intValue() >= Level.SEVERE.intValue()) severe.add(record.getMessage() + ": " + record.getThrown());
+                else if (record.getLevel() == Level.WARNING) warned.add(record.getMessage());
             }
 
             @Override
@@ -98,5 +100,7 @@ final class FakePlatform implements PlatformBridge {
     public List<String> suggestCommand(UUID player, String partial) { return suggestions; }
     public void message(UUID player, String key, Object... args) { messages.add(key); }
     public Logger logger() { return logger; }
+
+    List<String> warnings() { return warned; }
     public boolean isMainThread() { return mainThread; }
 }

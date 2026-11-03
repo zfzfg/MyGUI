@@ -183,7 +183,10 @@ public final class ClientSession {
         Screen screen = mc.gui.screen();
         switch (env.type()) {
             case Protocol.WELCOME -> onWelcome(env);
-            case Protocol.ERROR -> notify(Tr.fromServer(env.str("key"), env.arr("args")), true);
+            case Protocol.ERROR -> {
+                notify(Tr.fromServer(env.str("key"), env.arr("args")), true);
+                if (screen instanceof PlayerGuiScreen p && env.str("field") != null) p.markRefused(env.str("field"));
+            }
             case Protocol.TOAST -> notify(Tr.fromServer(env.str("key"), env.arr("args")), false);
             case Protocol.GUI_OPEN -> {
                 JsonObject tree = env.obj("gui");

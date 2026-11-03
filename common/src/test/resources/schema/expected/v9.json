@@ -1,0 +1,587 @@
+{
+  "schema": 9,
+  "id": "v9",
+  "title": "Schema 9",
+  "size": {
+    "w": 300,
+    "h": 200
+  },
+  "background": {
+    "color": "#FF101010",
+    "color2": "#FF000000",
+    "border": "#FF202020",
+    "texture": "abababababababababababababababababababababababababababababababab",
+    "skin": "oak"
+  },
+  "refresh": 5,
+  "elements": [
+    {
+      "id": "panel",
+      "type": "panel",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 50,
+        "h": 50
+      },
+      "style": {
+        "color": "#FF112233",
+        "hoverColor": "#FF223344",
+        "textColor": "#FFFFFFFF",
+        "hoverTextColor": "#FFEEEEEE",
+        "border": "#FF000000",
+        "align": "center",
+        "scale": 2,
+        "shadow": true,
+        "icon": "abababababababababababababababababababababababababababababababab"
+      },
+      "playerEditable": [
+        "style.color",
+        "style.border"
+      ],
+      "stack": {
+        "dir": "column",
+        "gap": 2,
+        "padding": 1
+      }
+    },
+    {
+      "id": "label",
+      "type": "label",
+      "rect": {
+        "x": 60,
+        "y": 0,
+        "w": 50,
+        "h": 10
+      },
+      "text": "Label",
+      "style": {},
+      "playerEditable": [],
+      "bind": {
+        "visible": "ext:demo.on"
+      },
+      "hidden": true
+    },
+    {
+      "id": "image",
+      "type": "image",
+      "rect": {
+        "x": 60,
+        "y": 15,
+        "w": 16,
+        "h": 16
+      },
+      "style": {
+        "icon": "abababababababababababababababababababababababababababababababab"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "buy",
+      "type": "button",
+      "rect": {
+        "x": 60,
+        "y": 35,
+        "w": 50,
+        "h": 20
+      },
+      "text": "Buy",
+      "style": {},
+      "action": {
+        "type": "run_console",
+        "ref": "shop_buy"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "kit",
+      "type": "button",
+      "rect": {
+        "x": 60,
+        "y": 60,
+        "w": 50,
+        "h": 20
+      },
+      "text": "Kit",
+      "style": {},
+      "action": {
+        "type": "run_player",
+        "ref": "vip"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "next",
+      "type": "button",
+      "rect": {
+        "x": 60,
+        "y": 85,
+        "w": 50,
+        "h": 20
+      },
+      "text": "Next",
+      "style": {},
+      "action": {
+        "type": "open_gui",
+        "ref": "v1"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "close",
+      "type": "button",
+      "rect": {
+        "x": 60,
+        "y": 110,
+        "w": 50,
+        "h": 20
+      },
+      "text": "Close",
+      "style": {},
+      "action": {
+        "type": "close"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "toggle",
+      "type": "toggle",
+      "rect": {
+        "x": 120,
+        "y": 0,
+        "w": 50,
+        "h": 12
+      },
+      "style": {},
+      "playerEditable": [],
+      "checked": true
+    },
+    {
+      "id": "slider",
+      "type": "slider",
+      "rect": {
+        "x": 120,
+        "y": 20,
+        "w": 50,
+        "h": 12
+      },
+      "style": {},
+      "playerEditable": [],
+      "min": 0.0,
+      "max": 10.0,
+      "value": 2.5,
+      "step": 2,
+      "persist": true,
+      "bind": {
+        "value": "param.a",
+        "min": "param.b",
+        "max": "param.c"
+      }
+    },
+    {
+      "id": "input",
+      "type": "text_input",
+      "rect": {
+        "x": 120,
+        "y": 40,
+        "w": 50,
+        "h": 16
+      },
+      "style": {},
+      "playerEditable": [],
+      "placeholder": "Name",
+      "maxLength": 12
+    },
+    {
+      "id": "cmd",
+      "type": "button",
+      "rect": {
+        "x": 180,
+        "y": 0,
+        "w": 50,
+        "h": 20
+      },
+      "text": "Cmd",
+      "style": {},
+      "action": {
+        "type": "run_console",
+        "command": "warp spawn %player%",
+        "permission": "mygui.public",
+        "closeAfter": true,
+        "cooldown": 30,
+        "confirm": "Sure?",
+        "feedback": "Done",
+        "whenDenied": "disabled"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "item",
+      "type": "item",
+      "rect": {
+        "x": 180,
+        "y": 25,
+        "w": 16,
+        "h": 16
+      },
+      "style": {},
+      "playerEditable": [],
+      "item": "minecraft:diamond",
+      "tooltip": "Shiny",
+      "hoverSound": "minecraft:ui.button.click",
+      "clickSound": "minecraft:ui.button.click",
+      "group": "g1",
+      "bind": {
+        "item": "ext:demo.item"
+      }
+    },
+    {
+      "id": "picture",
+      "type": "image",
+      "rect": {
+        "x": 200,
+        "y": 25,
+        "w": 16,
+        "h": 16
+      },
+      "style": {
+        "icon": "abababababababababababababababababababababababababababababababab",
+        "color2": "#FF445566",
+        "fit": "cover"
+      },
+      "playerEditable": [],
+      "group": "g1",
+      "bind": {
+        "icon": "ext:demo.icon"
+      }
+    },
+    {
+      "id": "scroll",
+      "type": "scroll",
+      "rect": {
+        "x": 0,
+        "y": 100,
+        "w": 50,
+        "h": 50
+      },
+      "style": {},
+      "playerEditable": []
+    },
+    {
+      "id": "inside",
+      "type": "label",
+      "rect": {
+        "x": 2,
+        "y": 180,
+        "w": 40,
+        "h": 10
+      },
+      "text": "Inside",
+      "style": {},
+      "playerEditable": [],
+      "parent": "scroll",
+      "anim": {
+        "preset": "fade",
+        "duration": 500,
+        "delay": 100
+      }
+    },
+    {
+      "id": "chain",
+      "type": "button",
+      "rect": {
+        "x": 180,
+        "y": 45,
+        "w": 50,
+        "h": 20
+      },
+      "style": {},
+      "action": {
+        "type": "run_player",
+        "command": "warp a",
+        "more": [
+          "warp b"
+        ]
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "link",
+      "type": "button",
+      "rect": {
+        "x": 180,
+        "y": 70,
+        "w": 50,
+        "h": 20
+      },
+      "style": {},
+      "action": {
+        "type": "open_url",
+        "url": "https://example.com/"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "list",
+      "type": "scroll",
+      "rect": {
+        "x": 180,
+        "y": 100,
+        "w": 100,
+        "h": 50
+      },
+      "style": {},
+      "playerEditable": [],
+      "list": {
+        "source": "online",
+        "limit": 5,
+        "rowHeight": 12,
+        "columns": 2,
+        "columnWidth": 40,
+        "emptyText": "Nothing here yet",
+        "slots": 5
+      }
+    },
+    {
+      "id": "row",
+      "type": "label",
+      "rect": {
+        "x": 182,
+        "y": 102,
+        "w": 90,
+        "h": 10
+      },
+      "text": "{row.name} {online}",
+      "style": {},
+      "playerEditable": [],
+      "parent": "list"
+    },
+    {
+      "id": "row_item",
+      "type": "item",
+      "rect": {
+        "x": 182,
+        "y": 102,
+        "w": 10,
+        "h": 10
+      },
+      "style": {},
+      "playerEditable": [],
+      "item": "{row.item}",
+      "parent": "list"
+    },
+    {
+      "id": "default",
+      "type": "scroll",
+      "rect": {
+        "x": 60,
+        "y": 140,
+        "w": 50,
+        "h": 50
+      },
+      "style": {},
+      "playerEditable": [],
+      "list": {
+        "source": "online",
+        "limit": 10,
+        "rowHeight": 16,
+        "columns": 2,
+        "columnWidth": 40,
+        "emptyText": "Nothing here yet",
+        "slots": 10
+      }
+    },
+    {
+      "id": "stat",
+      "type": "label",
+      "rect": {
+        "x": 120,
+        "y": 60,
+        "w": 50,
+        "h": 10
+      },
+      "text": "{stat:deaths} {player} {tps}",
+      "style": {},
+      "playerEditable": []
+    },
+    {
+      "id": "skinned",
+      "type": "panel",
+      "rect": {
+        "x": 120,
+        "y": 75,
+        "w": 50,
+        "h": 20
+      },
+      "style": {
+        "skin": "deepslate"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "amount",
+      "type": "text_input",
+      "rect": {
+        "x": 120,
+        "y": 125,
+        "w": 50,
+        "h": 16
+      },
+      "text": "1",
+      "style": {},
+      "playerEditable": [],
+      "min": 1.0,
+      "max": 64.0,
+      "inputType": "integer"
+    },
+    {
+      "id": "target",
+      "type": "text_input",
+      "rect": {
+        "x": 120,
+        "y": 145,
+        "w": 50,
+        "h": 16
+      },
+      "style": {},
+      "playerEditable": [],
+      "inputType": "player"
+    },
+    {
+      "id": "give",
+      "type": "button",
+      "rect": {
+        "x": 120,
+        "y": 165,
+        "w": 50,
+        "h": 20
+      },
+      "text": "Give {input.amount}",
+      "style": {},
+      "action": {
+        "type": "run_player",
+        "command": "give {input.target} diamond {input.amount} {input.slider}",
+        "feedback": "{input.toggle}"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "flat",
+      "type": "panel",
+      "rect": {
+        "x": 120,
+        "y": 100,
+        "w": 50,
+        "h": 20
+      },
+      "style": {
+        "skin": "flat"
+      },
+      "playerEditable": []
+    },
+    {
+      "id": "call",
+      "type": "button",
+      "rect": {
+        "x": 200,
+        "y": 180,
+        "w": 50,
+        "h": 15
+      },
+      "text": "{param.bot} {ext:demo.health}",
+      "style": {
+        "variant": "danger",
+        "selectedColor": "#FF2F8A3E",
+        "highlightDirty": true
+      },
+      "action": {
+        "type": "call",
+        "ref": "demo:stop",
+        "confirm": "Really stop?",
+        "confirmDanger": true,
+        "confirmYes": "Stop it",
+        "confirmNo": "Keep going",
+        "args": {
+          "bot": "{param.bot}",
+          "mode": "fast"
+        }
+      },
+      "playerEditable": [],
+      "bind": {
+        "selected": "ext:demo.mode",
+        "selectedValue": "follow",
+        "enabled": "ext:demo.can_stop",
+        "variant": "ext:demo.state"
+      }
+    },
+    {
+      "id": "bar",
+      "type": "progress",
+      "rect": {
+        "x": 0,
+        "y": 190,
+        "w": 50,
+        "h": 10
+      },
+      "text": "{ext:demo.health}",
+      "style": {
+        "barColor": "#FF2F8A3E"
+      },
+      "playerEditable": [],
+      "min": 0.0,
+      "max": 20.0,
+      "value": 5.0,
+      "bind": {
+        "value": "ext:demo.health",
+        "max": "ext:demo.health_max"
+      }
+    },
+    {
+      "id": "counted",
+      "type": "item",
+      "rect": {
+        "x": 60,
+        "y": 184,
+        "w": 16,
+        "h": 16
+      },
+      "style": {},
+      "playerEditable": [],
+      "item": "minecraft:stone",
+      "bind": {
+        "count": "ext:demo.amount"
+      }
+    },
+    {
+      "id": "stacked",
+      "type": "label",
+      "rect": {
+        "x": 0,
+        "y": 1,
+        "w": 10,
+        "h": 4
+      },
+      "text": "In a stack",
+      "style": {},
+      "playerEditable": [],
+      "stackIn": "panel"
+    }
+  ],
+  "editPolicy": {
+    "gui": [
+      "title"
+    ],
+    "defaults": [
+      "style"
+    ],
+    "elements": {
+      "label": [
+        "text",
+        "hide"
+      ]
+    },
+    "zones": [
+      "panel"
+    ]
+  }
+}

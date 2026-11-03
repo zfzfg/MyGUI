@@ -771,7 +771,8 @@ class PluginApiTest {
         List<Runnable> entries = List.of(
                 () -> api.register("Demo", "x"), () -> api.hasMod(P), () -> api.open(P, "x", null), () -> api.close(P),
                 () -> api.refresh(P), () -> api.refreshGui("x"), () -> api.toast(P, "x"),
-                () -> handle.action("a", ActionInfo.of("a"), c -> null), () -> handle.values(null), () -> handle.list(null),
+                () -> handle.action("a", ActionInfo.of("a"), c -> null), () -> handle.asyncAction("a", ActionInfo.of("a"), c -> null),
+                () -> handle.fragment("a", "{}"), () -> handle.values(null), () -> handle.list(null),
                 () -> handle.texture(new byte[0]), () -> handle.installGui("{}", "1"), handle::close);
         for (Runnable entry : entries) assertThrows(IllegalStateException.class, entry::run);
         t.platform.mainThread = true;

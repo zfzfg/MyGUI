@@ -19,7 +19,7 @@ import java.util.UUID;
 /** /mygui open|edit|list|close|reset|reload|info|access|versions|view|release */
 final class MyGuiCommand implements CommandExecutor, TabCompleter {
     private static final List<String> SUBS = List.of(
-            "open", "edit", "list", "close", "reset", "reload", "info", "access", "versions", "view", "release");
+            "open", "edit", "list", "close", "reset", "reload", "info", "access", "versions", "view", "release", "dev");
     private final MyGuiPlugin plugin;
 
     MyGuiCommand(MyGuiPlugin plugin) {
@@ -42,6 +42,7 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             case "versions" -> versions(sender, args);
             case "view" -> view(sender, args);
             case "release" -> release(sender, args);
+            case "dev" -> dev(sender, args);
             default -> msg.send(sender, "usage");
         }
         return true;
@@ -167,6 +168,22 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
         } catch (IOException e) {
             plugin.messages().send(sender, "storage_error", e.getMessage());
         }
+    }
+
+    /** Tries a plugin's GUI file from {@code plugins/MyGUI/dev/} without a restart. */
+    private void dev(CommandSender sender, String[] args) {
+        if (!sender.hasPermission(Permissions.MANAGE)) {
+            deny(sender);
+            return;
+        }
+        Messages msg = plugin.messages();
+        if (args.length < 2) {
+            msg.send(sender, "usage");
+            return;
+        }
+        var result = plugin.core().installDevFile(args[1].toLowerCase(Locale.ROOT));
+        msg.send(sender, "dev_result", result.status().name(), result.version());
+        if (!result.problems().isEmpty()) msg.send(sender, "dev_problems", String.join("; ", result.problems()));
     }
 
     private void info(CommandSender sender, String[] args) {

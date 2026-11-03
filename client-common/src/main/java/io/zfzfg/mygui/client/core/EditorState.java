@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.client.core;
 
+import io.zfzfg.mygui.common.StackLayout;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.InputRules;
 import io.zfzfg.mygui.common.ListExpander;
@@ -698,6 +699,8 @@ public final class EditorState {
     }
 
     public void revalidate() {
+        // The canvas shows a stack with every member, which is also the most room it can ever need
+        StackLayout.apply(gui.elements);
         Map<String, List<ValidationIssue>> map = new HashMap<>();
         List<ValidationIssue> global = new ArrayList<>();
         for (ValidationIssue i : GuiValidator.validate(gui, new ValidationContext(null, null, papiAvailable, papiValidator, sourceValidator, null, null))) {

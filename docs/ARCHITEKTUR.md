@@ -78,7 +78,7 @@ Ein Kanal: `mygui:main`. Jedes Paket ist ein Umschlag:
 
 Das letzte Paket `editor.commit{upload, kind, sha256, message, release, baseVersion, force}` schließt den Upload ab. Der Server setzt die Teile zusammen, prüft den Hash und verarbeitet erst danach.
 
-**Nachrichtentypen (Protokoll 6):**
+**Nachrichtentypen (Protokoll 7):**
 
 | Richtung | Typ | Zweck |
 |---|---|---|
@@ -148,11 +148,11 @@ MyGUI/
 
 ## 3. Datenmodell
 
-### GUI-Definition (Schema 8)
+### GUI-Definition (Schema 9)
 
 ```json
 {
-  "schema": 8,
+  "schema": 9,
   "id": "shop",
   "title": "Shop ({online}/{max_players})",
   "size": { "w": 220, "h": 140 },
@@ -192,7 +192,8 @@ MyGUI/
 }
 ```
 
-- **Elementtypen:** `panel`, `label`, `button`, `image`, `toggle`, `slider`, `text_input`, `item`, `scroll`.
+- **Elementtypen:** `panel`, `label`, `button`, `image`, `toggle`, `slider`, `text_input`, `item`, `scroll`, `progress`.
+- **Schema 9 ergänzt optional:** `bind.selected` mit `selectedValue`, `bind.enabled`, `bind.variant`, `bind.count`; `style.variant` (`danger`, `warning`, `success`), `style.selectedColor`, `style.barColor`, `style.highlightDirty`; `list.emptyText` und `list.slots`; `confirmDanger`, `confirmYes`, `confirmNo` an Aktionen; `stack` und `stackIn` am Element; der Typ `progress` und der eingebaute Wert `{gui.id}`. Die Farbe löst sich jetzt so auf: Spielerwert → ausgewählt → Variante → Element-Style → Standard. Siehe [Plugin-Schnittstelle](#plugin-schnittstelle).
 - **Schema 8 ergänzt optional:** Aktionsart `call` mit `args`, `bind` und `hidden` am Element, `columns` und `columnWidth` in `list`, `item` in Zeilen darf `{row.x}` sein, `editPolicy` an der GUI und die Platzhalter `{param.x}` und `{ext:ns.key}`. `bind` und `editPolicy` bekommen Spieler nie. Siehe [Plugin-Schnittstelle](#plugin-schnittstelle).
 - **Schema 7 ergänzt optional:** `step`, `inputType` (`text`, `integer`, `player`), `maxLength` und `persist` an Eingabefeldern, dazu den Platzhalter `{input.<id>}`. In Texten und Tooltips zeigt ihn der Client mit dem aktuellen Wert, in Befehlen und `feedback` setzt ihn der Server nach der Prüfung ein. `text` ist bei `text_input` der Startwert. Regeln und Ablauf stehen unter [Eingaben](#eingaben).
 - **Schema 6:** Fehlt `background.color` oder `background.border`, heißt das jetzt "keine Farbe" bzw. unter einem Design "Farbe der Palette". Vorher setzte das Laden still die Standardfarbe ein und überdeckte so jedes Design. Die Migration trägt bei GUIs ohne Design die Standardfarbe ein und entfernt sie bei GUIs mit Design.
@@ -262,11 +263,17 @@ Plugins nutzen das Modul `api` (`MyGuiApi` über den Bukkit-`ServicesManager`, `
 - **Parameter (`{param.x}`):** Sie liegen nur in `Session`, gesetzt durch `open()`. Kein Client-Paket kann sie setzen. `open_gui` gibt sie weiter.
 - **Werte (`{ext:ns.key}`):** `PlayerView` fragt das Plugin im Haupt-Thread. `null` oder ein Fehler lässt den Platzhalter stehen, langsame Quellen landen im Log.
 - **`call`:** `ref` ist `namespace:action`, `args` darf `{row.x}`, `{param.x}` und `{input.x}` lesen. Der Klick läuft durch die üblichen Prüfungen, danach prüft der Server `ActionInfo.permission` und ruft den Handler auf. Exceptions landen im Log, der Spieler sieht `mygui.error.command_failed`.
-- **`bind`:** Das Feld setzt `value`, `min`, `max`, `visible`, `item` und `icon` aus Platzhalter-Schlüsseln. `bind` hat Vorrang vor `persist`. Ohne brauchbaren Wert bleibt der gespeicherte Stand, nur `visible` schließt: Nur genau `true` (Groß- und Kleinschreibung egal) zeigt das Element. `resolveClick` prüft das gegen die zuletzt gesendete Ansicht, ein veränderter Client kann ein verstecktes Element also nicht anklicken. `bind.min` und `bind.max` sind nur Anzeige, der Server prüft Eingaben gegen die gespeicherte GUI.
+- **`bind`:** Das Feld setzt `value`, `min`, `max`, `visible`, `item`, `icon`, `count`, `selected`, `enabled` und `variant` aus Platzhalter-Schlüsseln. `bind` hat Vorrang vor `persist`. Ohne brauchbaren Wert bleibt der gespeicherte Stand, nur `visible` und `enabled` schließen: Nur genau `true` (Groß- und Kleinschreibung egal) zeigt das Element oder lässt es aktiv. `resolveClick` prüft das gegen die zuletzt gesendete Ansicht, ein veränderter Client kann also weder ein verstecktes noch ein mit `enabled` gesperrtes Element anklicken. Ein durch `whenDenied` gesperrter Knopf läuft weiter bis zur Rechteprüfung, damit die Meldung sagt, woran es liegt. `bind.min` und `bind.max` sind nur Anzeige, der Server prüft Eingaben gegen die gespeicherte GUI. `selected`, `count` und der Fortschrittswert stehen nur in der Ansicht, ein Wert aus einer Datei gilt nicht.
+- **Ungespeicherte Eingaben:** Der Server schickt gebundene Werte bei jeder Änderung am Element, also auch wenn sich nur der Tooltip ändert. `FieldEdits` im Client merkt sich pro Feld den zuletzt bekannten Serverwert. Solange ein Feld davon abweicht, nimmt es neue Werte nicht an. Mit dem Klick, der das Feld liest, gilt wieder der Server. Ein `fieldError` macht das rückgängig.
+- **Listen:** `emptyText` wird zu einem generierten Label `<id>~empty`. `slots` ordnet die Zeilen in `PlayerView.fetchRows` nach der Spalte `slot` und füllt Lücken mit leeren Zeilen, damit `rowIndex` und der Klick dieselbe Zeile meinen. Kopien freier Slots haben keine Aktion, und `resolveClick` lehnt sie ab.
+- **Stapel:** `StackLayout` setzt die Rechtecke der Mitglieder in `PlayerView` nach allem, was Elemente entfernt, und entfernt danach `stack` und `stackIn`. Der Client bekommt also fertige Rechtecke, und eine geänderte Sichtbarkeit schickt schon heute die ganze Elementliste. Der Editor rechnet in `EditorState.revalidate` mit allen Mitgliedern, der Validator prüft diesen größten Fall.
+- **Fragmente:** `GuiFragments.resolve` setzt `include` vor dem Hash in den Dateitext ein. Danach sehen Merge, Policy, Versionen und Editor eine normale GUI, und ein geändertes Fragment zählt als Update jeder Seite.
+- **Async-Aktionen:** `asyncAction` gibt ein `CompletableFuture` zurück. `Session.pending` hält den Knopf gesperrt (`markPending` beim Neuaufbau der Ansicht), `PlatformBridge.runOnMain` holt die Antwort in den Haupt-Thread. Nach 30 Sekunden meldet `tick` einen Fehler, eine spätere Antwort oder eine Antwort nach dem Schließen wird verworfen.
+- **Prüfung ohne Server:** `GuiBundleCheck` hält, was `install` und das Modul `testkit` gemeinsam prüfen. `/mygui dev <id>` installiert `dev/<id>.json` auf demselben Weg.
 
 **Plugin-GUIs:** `installGui` speichert die Datei aus dem Jar als `providers/<id>.base.json` und Owner, Hash und Plugin-Version in `providers/<id>.meta.json`. Die GUI selbst bleibt ein normaler Eintrag in `VersionStore`. `access` aus der Datei gilt nur, solange die GUI noch keine Öffnen-Regel hat. `editPolicy` legt fest, was ein Admin ändern darf: `gui`, `defaults`, `elements` und `zones`, mit den Gruppen `text`, `style`, `layout`, `sounds`, `anim` und `hide`. Funktion und Reihenfolge sind nie freigebbar.
 
-- **Update:** Ist der Hash anders, baut `ProvidedGuiMerge.merge(alteBasis, adminStand, neueBasis)` die neue Fassung. Nur freigegebene, vom Admin geänderte Felder bleiben, dazu `custom_`-Elemente, die noch in eine Zone passen. Ein Entwurf wird genauso gemerged. Ist das Ergebnis ungültig, geht die neue Basis live, und die Admin-Fassung bleibt im Verlauf.
+- **Update:** Ist der Hash anders, baut `ProvidedGuiMerge.merge(alteBasis, adminStand, neueBasis)` die neue Fassung. Nur freigegebene, vom Admin geänderte Felder bleiben, dazu `custom_`-Elemente, die noch in eine Zone passen. Ein Entwurf wird genauso gemerged. Ist das Ergebnis ungültig, geht die neue Basis live, und die Admin-Fassung bleibt im Verlauf. Was dabei wegfällt, steht als Schlüssel mit Argumenten in `providers/<id>.meta.json` und kommt mit `editor.load.result` (`updateNotes`, `updateId`) zum Editor, der es einmal je Update und Spielsitzung zeigt.
 - **Speichern:** Läuft das Plugin, prüft `ProvidedGuiMerge.violations` jede Fassung und meldet `mygui.validation.locked`. Der Server überschreibt ein mitgeschicktes `editPolicy` immer mit dem Stand des Plugins. Die Rechteprüfung für Befehle gilt nur für `custom_`-Elemente.
 - **Zonen:** Eine Zone darf `layout` nicht freigeben, das lehnt `checkBundle` ab. Der Server prüft gegen das Rechteck des Plugins, sonst würde der Editor Elemente annehmen, die das Speichern ablehnt.
 - **Weitere Regeln:** Löschen ist gesperrt, solange das Plugin läuft. `editor.reset` setzt auf die Basis zurück, als neue Version. Alte Versionen mit anderer Basis (`oldBase`) lassen sich ansehen, aber nicht freigeben. Ist das Plugin weg, fallen die Sperren weg. Defekte `providers/`-Dateien werden gemeldet und nicht überschrieben, die GUI bekommt dann keine Updates.

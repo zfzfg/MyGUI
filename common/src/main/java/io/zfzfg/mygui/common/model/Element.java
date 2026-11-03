@@ -13,7 +13,7 @@ public class Element {
     /** Vom Creator freigegebene Eigenschaften, siehe {@link Style#PLAYER_EDITABLE} */
     public List<String> playerEditable = new ArrayList<>();
 
-    /** slider and number field: range. slider: start value. */
+    /** slider, number field and progress bar: range. slider: start value. progress bar: how full it is. */
     public Double min, max, value;
     /** slider and number field: allowed values are {@code min + n * step}. */
     public Integer step;
@@ -29,6 +29,10 @@ public class Element {
     public Boolean persist;
     /** Set by the server on the player view when {@link Action#whenDenied} is {@code disabled}. Not authored. */
     public Boolean disabled;
+    /** Set by the server on the player view from {@link Bindings#selected}. Not authored. */
+    public Boolean selected;
+    /** Set by the server on the player view from {@link Bindings#count}. Not authored. */
+    public String count;
     /** item: id such as {@code minecraft:diamond}. Never carries item data. */
     public String item;
     /** Shown while hovering. */
@@ -51,6 +55,10 @@ public class Element {
     public Bindings bind;
     /** An admin hid this element of a plugin's GUI. The player view leaves it out. */
     public Boolean hidden;
+    /** panel or plain scroll: its members follow one another, see {@code StackLayout}. Players never receive it. */
+    public StackConfig stack;
+    /** Id of the stack this element is a member of. Its position along the stack comes from there. */
+    public String stackIn;
 
     public Element() {}
 
@@ -67,7 +75,7 @@ public class Element {
 
     /** Each field is a placeholder key such as {@code ext:companion.health} or {@code param.bot}. Null fields stay as authored. */
     public static class Bindings {
-        /** slider: value. toggle: checked ({@code true} or {@code false}). text_input: start text. Wins over {@link Element#persist}. */
+        /** slider and progress bar: value. toggle: checked ({@code true} or {@code false}). text_input: start text. Wins over {@link Element#persist}. */
         public String value;
         /** slider and number field: range, for display. The stored GUI's range stays what the server checks. */
         public String min, max;
@@ -77,6 +85,34 @@ public class Element {
         public String item;
         /** Texture hash for {@code style.icon}. */
         public String icon;
+        /** Marks the element as the chosen one: button, panel, image, item. Compared with {@link #selectedValue}. */
+        public String selected;
+        /** Literal text {@link #selected} has to equal, so one mode value serves every mode button. Without it the value has to be {@code true}. */
+        public String selectedValue;
+        /** Clickable elements. Fails closed like {@link #visible}: anything but {@code true} greys it out, and a click is refused. */
+        public String enabled;
+        /** One of {@link Style#VARIANTS} over {@code style.variant}, anything else removes the variant. */
+        public String variant;
+        /** item: how many, shown like in an inventory. */
+        public String count;
+
+        /** Null means no answer, which never selects. */
+        public boolean selects(String answer) {
+            if (answer == null) return false;
+            return selectedValue == null ? "true".equalsIgnoreCase(answer) : selectedValue.equals(answer);
+        }
+
+        /** What an item slot shows: nothing for one or none, like an inventory, and only a number that fits the slot. */
+        public static String shownCount(String answer) {
+            if (answer == null || answer.length() > 4 || !answer.chars().allMatch(c -> c >= '0' && c <= '9')) return null;
+            return answer.isEmpty() || Integer.parseInt(answer) <= 1 ? null : String.valueOf(Integer.parseInt(answer));
+        }
+    }
+
+    public static class StackConfig {
+        /** {@code column} (default) or {@code row}. */
+        public String dir;
+        public Integer gap, padding;
     }
 
     public static class ListConfig {
@@ -87,6 +123,10 @@ public class Element {
         public Integer columns;
         /** Distance between columns. Needed when {@link #columns} is above 1. */
         public Integer columnWidth;
+        /** Shown in place of the rows while the list has none. */
+        public String emptyText;
+        /** A fixed grid: this many rows always, placed by the column {@value io.zfzfg.mygui.common.ListExpander#SLOT_COLUMN} of each data row. */
+        public Integer slots;
 
         public ListConfig() {}
 

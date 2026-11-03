@@ -66,7 +66,7 @@ public record Skin(String id, int panel, SkinPattern pattern, int button, int in
         return switch (type) {
             case PANEL -> panel;
             case BUTTON, SLIDER -> button;
-            case SCROLL, TOGGLE, ITEM -> inset;
+            case SCROLL, TOGGLE, ITEM, PROGRESS -> inset;
             case TEXT_INPUT -> field;
             case LABEL, IMAGE -> 0;
         };
@@ -76,7 +76,7 @@ public record Skin(String id, int panel, SkinPattern pattern, int button, int in
     public int border(ElementType type) {
         return switch (type) {
             case PANEL, BUTTON, SLIDER, TEXT_INPUT -> outline;
-            case SCROLL, TOGGLE, ITEM, LABEL, IMAGE -> 0;
+            case SCROLL, TOGGLE, ITEM, LABEL, IMAGE, PROGRESS -> 0;
         };
     }
 

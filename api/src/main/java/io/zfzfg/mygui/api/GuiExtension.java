@@ -12,6 +12,9 @@ public interface GuiExtension extends AutoCloseable {
      */
     void action(String id, ActionInfo info, ActionHandler handler);
 
+    /** Like {@link #action}, for work that takes longer than a tick. */
+    void asyncAction(String id, ActionInfo info, AsyncActionHandler handler);
+
     /** Answers {@code {ext:<namespace>.<key>}}. A later call replaces the source. */
     void values(ValueSource source);
 
@@ -35,6 +38,16 @@ public interface GuiExtension extends AutoCloseable {
      * Never throws for a bad file: the result and the log name the problem.
      */
     InstallResult installGui(String json, String pluginVersion);
+
+    /**
+     * A piece several GUI files share, such as a header with tabs: {@code {"elements": [...], "editPolicy": {...}}}.
+     * A GUI file names it in {@code "include": [{"fragment": "nav", "dx": 0, "dy": 0}]}. It is put in place when the GUI installs,
+     * so call this first. An admin's change to the result stays on that one GUI.
+     *
+     * @param name {@code [a-z0-9_-]{1,32}}
+     * @throws IllegalArgumentException when the name is malformed or the text is missing or too large
+     */
+    void fragment(String name, String json);
 
     /** Removes the registrations. Installed GUIs stay, their buttons report as broken until the plugin is back. */
     @Override

@@ -53,6 +53,8 @@ public final class Limits {
     public static final int MAX_TEXTURE_SIZE = 256;
     public static final int MAX_TEXTURE_BYTES = 256 * 1024;
     public static final int MAX_GUI_JSON_BYTES = 512 * 1024;
+    /** Fragments one plugin GUI can pull in. */
+    public static final int MAX_INCLUDES = 16;
 
     /** Vanilla begrenzt Custom Payloads vom Client auf 32767 Bytes. */
     public static final int MAX_SERVERBOUND_PACKET = 32_000;

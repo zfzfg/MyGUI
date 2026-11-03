@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 /** Everything that touches the MyGUI API. Loaded only when MyGUI is enabled. */
 final class DemoGui {
@@ -44,14 +45,18 @@ final class DemoGui {
             return;
         }
         api = registration.getProvider();
-        plugin.getLogger().info("Found the MyGUI service, API version " + MyGuiApi.API_VERSION);
+        plugin.getLogger().info("Found the MyGUI service, API version " + api.apiVersion());
 
         // Register first and install last: validating the file needs the action, values and list to exist
         GuiExtension extension = api.register(plugin.getName(), "demo");
         extension.action("bump", new ActionInfo("Open crate", "Counts a click", null), this::bump);
+        extension.asyncAction("slow", new ActionInfo("Slow save", "Answers from another thread", null), this::slow);
         extension.values(new Values());
         extension.list(new Items());
-        InstallResult result = extension.installGui(readGuiFile(), plugin.getPluginMeta().getVersion());
+        extension.list(new FixedList("demo-none", List.of()));
+        extension.list(new FixedList("demo-slots", List.of(Map.of("slot", "1", "item", "minecraft:diamond", "count", "32"), Map.of("slot", "3", "item", "minecraft:emerald", "count", "1"))));
+        extension.fragment("demo-nav", readFile("demo-nav"));
+        InstallResult result = extension.installGui(readFile(GUI_ID), plugin.getPluginMeta().getVersion());
         plugin.getLogger().info("installGui " + GUI_ID + ": " + result.status() + " version " + result.version() + " " + result.problems());
     }
 
@@ -66,6 +71,16 @@ final class DemoGui {
         return ClickResult.ok();
     }
 
+    /** Answers a second later from another thread, which is what MyGUI has to bring back to the main thread. */
+    private CompletableFuture<ClickResult> slow(ClickContext click) {
+        CompletableFuture<ClickResult> future = new CompletableFuture<>();
+        plugin.getServer().getScheduler().runTaskLaterAsynchronously(plugin, () -> {
+            plugin.getLogger().info("demo-slow-done-" + click.args().get("value"));
+            future.complete(ClickResult.toast("Saved"));
+        }, 20L);
+        return future;
+    }
+
     private final class Values implements ValueSource {
         @Override
         public String value(String key, ValueContext context) {
@@ -73,13 +88,26 @@ final class DemoGui {
             return switch (key) {
                 case "clicks" -> String.valueOf(count);
                 case "on" -> String.valueOf(count % 2 == 1);
+                case "state" -> count == 0 ? "warning" : "success";
                 default -> null;
             };
         }
 
         @Override
         public List<ValueInfo> catalog() {
-            return List.of(new ValueInfo("clicks", "Clicks", "3"), new ValueInfo("on", "Switched on", "true"));
+            return List.of(new ValueInfo("clicks", "Clicks", "3"), new ValueInfo("on", "Switched on", "true"), new ValueInfo("state", "State", "success"));
+        }
+    }
+
+    private record FixedList(String name, List<Map<String, String>> rows) implements DataSource {
+        @Override
+        public List<Map<String, String>> fetch(UUID player, int limit) {
+            return rows;
+        }
+
+        @Override
+        public List<String> columns() {
+            return List.of("slot", "item", "count");
         }
     }
 
@@ -137,8 +165,8 @@ final class DemoGui {
         }
     }
 
-    private String readGuiFile() {
-        try (InputStream in = plugin.getResource("mygui/" + GUI_ID + ".json")) {
+    private String readFile(String name) {
+        try (InputStream in = plugin.getResource("mygui/" + name + ".json")) {
             if (in == null) throw new IllegalStateException("The jar lacks the GUI file");
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {

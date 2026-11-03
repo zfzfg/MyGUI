@@ -25,8 +25,11 @@ public final class Placeholders {
     private static final String PARAM_PREFIX = "param.";
     private static final String EXT_PREFIX = "ext:";
 
+    /** The open GUI's id, so a tab can tell it leads to the page it is on. */
+    public static final String GUI_ID = "gui.id";
+
     public static final Set<String> BUILT_IN_SCALARS = Set.of(
-            "online", "max_players", "player", "world", "tps", "ping"
+            "online", "max_players", "player", "world", "tps", "ping", GUI_ID
     );
 
     /** Vanilla statistics the server can read. Anything else would silently show 0. */
@@ -264,6 +267,7 @@ public final class Placeholders {
     /** Friendly sample values for editor preview. */
     public static String previewValue(String key) {
         if (key == null) return "";
+        if (GUI_ID.equals(key)) return "my-gui";
         if ("online".equals(key)) return "12";
         if ("max_players".equals(key)) return "50";
         if ("player".equals(key)) return "Steve";

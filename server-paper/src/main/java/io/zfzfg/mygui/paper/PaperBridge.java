@@ -231,6 +231,19 @@ final class PaperBridge implements PlatformBridge {
     }
 
     @Override
+    public void runOnMain(Runnable task) {
+        if (Bukkit.isPrimaryThread()) {
+            task.run();
+            return;
+        }
+        try {
+            Bukkit.getScheduler().runTask(plugin, task);
+        } catch (org.bukkit.plugin.IllegalPluginAccessException e) {
+            // The plugin is being disabled, nobody is left to answer
+        }
+    }
+
+    @Override
     public boolean isMainThread() {
         return Bukkit.isPrimaryThread();
     }

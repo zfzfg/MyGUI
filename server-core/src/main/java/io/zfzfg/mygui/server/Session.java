@@ -19,6 +19,12 @@ final class Session {
     final Map<String, Long> lastAttempt = new HashMap<>();
     /** Last successful run per button, for the optional cooldown. Cleared on quit. */
     final Map<String, Long> lastRun = new HashMap<>();
+    /** An {@code asyncAction} still running, per button. Its button stays greyed out and refuses clicks. Stays when the GUI closes, the work goes on. */
+    final Map<String, Pending> pending = new HashMap<>();
+
+    /** @param request answered when the action ends */
+    record Pending(long startedAt, io.zfzfg.mygui.common.protocol.Envelope request) {}
+
     /** True once a valid hello arrived. */
     boolean hasMod;
     String modVersion;

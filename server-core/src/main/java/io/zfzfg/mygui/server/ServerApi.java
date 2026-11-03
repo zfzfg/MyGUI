@@ -2,17 +2,21 @@ package io.zfzfg.mygui.server;
 
 import io.zfzfg.mygui.api.ActionHandler;
 import io.zfzfg.mygui.api.ActionInfo;
+import io.zfzfg.mygui.api.AsyncActionHandler;
 import io.zfzfg.mygui.api.DataSource;
 import io.zfzfg.mygui.api.GuiExtension;
 import io.zfzfg.mygui.api.InstallResult;
 import io.zfzfg.mygui.api.MyGuiApi;
 import io.zfzfg.mygui.api.OpenResult;
 import io.zfzfg.mygui.api.ValueSource;
+import io.zfzfg.mygui.common.Ids;
+import io.zfzfg.mygui.common.Limits;
 
 import io.zfzfg.mygui.server.storage.TextureStore;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.UUID;
 
@@ -30,6 +34,11 @@ final class ServerApi implements MyGuiApi {
 
     private void mainThread() {
         if (!platform.isMainThread()) throw new IllegalStateException("MyGUI API called off the main thread");
+    }
+
+    @Override
+    public int apiVersion() {
+        return API_VERSION;
     }
 
     @Override
@@ -101,6 +110,12 @@ final class ServerApi implements MyGuiApi {
         }
 
         @Override
+        public void asyncAction(String id, ActionInfo info, AsyncActionHandler handler) {
+            usable();
+            registry.addAction(extension, id, info, handler);
+        }
+
+        @Override
         public void values(ValueSource source) {
             usable();
             registry.setValues(extension, source);
@@ -125,13 +140,21 @@ final class ServerApi implements MyGuiApi {
         }
 
         @Override
+        public void fragment(String name, String json) {
+            usable();
+            if (!Ids.isValid(name)) throw new IllegalArgumentException("Invalid fragment name: " + name);
+            if (json == null || json.getBytes(StandardCharsets.UTF_8).length > Limits.MAX_GUI_JSON_BYTES) throw new IllegalArgumentException("Fragment " + name + " is missing or too large");
+            extension.fragments().put(name, json);
+        }
+
+        @Override
         /**
          * Register actions, values and lists first and install last: validation needs the {@code call} handlers and
          * {@code ext} values to exist at this moment. Links to other GUIs of the same namespace may still be missing.
          */
         public InstallResult installGui(String json, String pluginVersion) {
             usable();
-            return core.installGui(extension.owner(), extension.namespace(), json, pluginVersion);
+            return core.installGui(extension.owner(), extension.namespace(), json, pluginVersion, extension.fragments());
         }
 
         @Override

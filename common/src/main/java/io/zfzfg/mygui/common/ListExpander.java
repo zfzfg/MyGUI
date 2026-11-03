@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -18,6 +19,8 @@ import java.util.function.Function;
 public final class ListExpander {
     /** Stored ids cannot contain this character, so a generated row id never matches a real element. */
     public static final char ROW_SEPARATOR = '~';
+    /** Column of a data row that says which slot of a {@code list.slots} grid it fills. */
+    public static final String SLOT_COLUMN = "slot";
 
     private ListExpander() {}
 
@@ -52,12 +55,47 @@ public final class ListExpander {
         return kept;
     }
 
+    /**
+     * Rows of a slot grid in slot order, with empty rows for free slots. Clicks read rows by index, so this has to happen before anything else sees them.
+     *
+     * @param onBad told about each row without a free slot in range. It stays out, the others keep their place.
+     */
+    public static List<Map<String, String>> inSlots(List<Map<String, String>> rows, int slots, Consumer<String> onBad) {
+        int size = Math.clamp(slots, 0, Limits.MAX_LIST_LIMIT);
+        List<Map<String, String>> out = new ArrayList<>(java.util.Collections.nCopies(size, Map.<String, String>of()));
+        for (Map<String, String> row : rows) {
+            String raw = row.get(SLOT_COLUMN);
+            int slot;
+            try {
+                slot = raw == null ? -1 : Integer.parseInt(raw.strip());
+            } catch (NumberFormatException e) {
+                slot = -1;
+            }
+            if (slot < 0 || slot >= size || !out.get(slot).isEmpty()) onBad.accept(String.valueOf(raw));
+            else out.set(slot, row);
+        }
+        return out;
+    }
+
     public static String rowId(String templateId, int rowIndex) {
-        String suffix = ROW_SEPARATOR + String.valueOf(rowIndex);
-        String base = templateId == null || templateId.isEmpty() ? "r" : templateId;
+        return generatedId(templateId, ROW_SEPARATOR + String.valueOf(rowIndex));
+    }
+
+    private static String generatedId(String source, String suffix) {
+        String base = source == null || source.isEmpty() ? "r" : source;
         int maxBase = 32 - suffix.length();
         if (base.length() > maxBase) base = base.substring(0, maxBase);
         return base + suffix;
+    }
+
+    /** Placeholders stay in the text, the view resolves it like any other label. */
+    private static Element emptyLabel(Element scroll, int rowHeight) {
+        Rect r = scroll.rect == null ? new Rect() : scroll.rect;
+        Element label = new Element(generatedId(scroll.id, ROW_SEPARATOR + "empty"), ElementType.LABEL, new Rect(r.x, r.y, r.w, Math.clamp(rowHeight, 1, Math.max(1, r.h))));
+        label.parent = scroll.id;
+        label.text = scroll.list.emptyText;
+        label.style().align = "center";
+        return label;
     }
 
     /**
@@ -121,6 +159,7 @@ public final class ListExpander {
                     out.add(clone);
                 }
             }
+            if (count == 0 && s.list.emptyText != null && !s.list.emptyText.isBlank() && out.size() < Limits.MAX_VIEW_ELEMENTS) out.add(emptyLabel(s, rowHeight));
         }
         return out;
     }

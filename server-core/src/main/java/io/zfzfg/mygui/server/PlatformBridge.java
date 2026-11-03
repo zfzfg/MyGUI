@@ -116,6 +116,11 @@ public interface PlatformBridge {
 
     Logger logger();
 
+    /** Runs the task on the main thread, at once when already there. Dropped when the platform is shutting down. */
+    default void runOnMain(Runnable task) {
+        task.run();
+    }
+
     /** The API refuses calls from elsewhere, plugins can reach it from any thread. */
     default boolean isMainThread() {
         return true;

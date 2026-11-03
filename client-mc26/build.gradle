@@ -49,6 +49,13 @@ fabricApi {
     }
 }
 
+// What .\\test-env\\run.ps1 render passes on to MyGuiRender
+tasks.matching { it.name == 'runClientGameTest' }.configureEach {
+    ['mygui.render.file', 'mygui.render.values', 'mygui.render.out'].each { key ->
+        if (System.getProperty(key)) systemProperty key, System.getProperty(key)
+    }
+}
+
 java {
     sourceCompatibility = JavaVersion.VERSION_25
     targetCompatibility = JavaVersion.VERSION_25

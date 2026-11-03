@@ -1,0 +1,32 @@
+// What plugin authors run in their unit tests: the server's checks on their GUI files, no server and no Minecraft.
+apply plugin: 'maven-publish'
+
+java { withSourcesJar() }
+
+dependencies {
+    // Bundled in the jar, so a plugin's tests only need this one dependency
+    compileOnly project(':common')
+    // A test run has no Minecraft or Paper to bring it
+    api "com.google.code.gson:gson:${rootProject.gson_version}"
+    testImplementation project(':common')
+    testImplementation platform("org.junit:junit-bom:${rootProject.junit_version}")
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') { useJUnitPlatform() }
+
+jar {
+    archiveBaseName = 'mygui-testkit'
+    dependsOn ':common:jar'
+    from(project(':common').sourceSets.main.output)
+}
+
+publishing {
+    publications {
+        maven(MavenPublication) {
+            artifactId = 'mygui-testkit'
+            from components.java
+        }
+    }
+}

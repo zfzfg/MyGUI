@@ -100,6 +100,8 @@ Das prüft kein Test, das muss jemand ansehen:
 - Mod Menu zeigt den Einstellungseintrag.
 - PlaceholderAPI und `/mygui`-Befehle aus dem Spiel. Smoke sendet die Befehle nur über die Konsole und prüft nur, dass nichts abstürzt.
 - Verhalten mit mehreren Spielern gleichzeitig. Die Tests arbeiten mit einem Spieler.
+- Aussehen von `selected`, Varianten und `progress` in allen Designs, die Hervorhebung von `highlightDirty`, das „…“ bei langen deutschen Texten. `MyGuiE2E.statesOnOpen` prüft nur, was beim Client ankommt, nicht wie es aussieht. `run.ps1 render` macht schnell ein Bild davon.
+- Editor: neue Inspector-Felder (Stapel, Variante, feste Plätze, Dialogtexte), Mitglieder eines Stapels ziehen, Update-Hinweis beim Öffnen einer Plugin-GUI.
 - Plugin-GUIs im Editor: Schloss-Symbole und Hinweise, gesperrtes Element bewegen, eigenen Button in der Zone ergänzen, Plugin-Aktion aus der Liste wählen, „Zurücksetzen“.
 - Plugin-Update mit echter Admin-Änderung im Spiel. Die Regeln selbst prüfen `ProvidedGuiMergeTest` und `ProvidedGuiTest`, der Lauf mit neuem Jar auf echtem Server ist nicht automatisiert.
 - Plugin neu aktivieren ohne Server-Neustart. Getestet ist nur das Abschalten und der nächste Start.

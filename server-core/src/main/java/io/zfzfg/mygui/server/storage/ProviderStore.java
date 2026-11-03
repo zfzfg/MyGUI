@@ -1,10 +1,14 @@
 package io.zfzfg.mygui.server.storage;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import io.zfzfg.mygui.common.GuiBundleCheck;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Ids;
-import io.zfzfg.mygui.common.model.EditPolicy;
+import io.zfzfg.mygui.common.ProvidedGuiMerge;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.protocol.Chunks;
 
@@ -30,7 +34,7 @@ public final class ProviderStore {
     private static final String BASE = ".base.json", META = ".meta.json";
 
     /** @param sha256 of the base file's bytes */
-    public record Entry(String owner, String sha256, String pluginVersion, GuiDefinition base) {}
+    public record Entry(String owner, String sha256, String pluginVersion, GuiDefinition base, List<ProvidedGuiMerge.Note> notes) {}
 
     private final Path dir;
     private final Logger log;
@@ -68,7 +72,7 @@ public final class ProviderStore {
                 String version = meta.has("pluginVersion") ? meta.get("pluginVersion").getAsString() : null;
                 String raw = Files.readString(baseFile(id), StandardCharsets.UTF_8);
                 if (!hash.equals(Chunks.sha256(raw))) throw new IOException("the base file doesn't match its hash");
-                entries.put(id, new Entry(owner, hash, version, decode(raw)));
+                entries.put(id, new Entry(owner, hash, version, decode(raw), notes(meta)));
             } catch (IOException | RuntimeException | GuiCodec.CodecException e) {
                 broken.put(id, owner);
                 problems.add("providers/" + id);
@@ -78,17 +82,37 @@ public final class ProviderStore {
         return problems;
     }
 
-    /** A plugin's file without a policy releases nothing. Never null afterwards, so it can't read as a GUI without a plugin. */
     public static GuiDefinition decode(String raw) throws GuiCodec.CodecException {
-        GuiDefinition gui = GuiCodec.fromJson(raw);
-        if (gui.editPolicy == null) gui.editPolicy = new EditPolicy();
-        return gui;
+        return GuiBundleCheck.decode(raw);
+    }
+
+    /** Only a report for the admin. Something unreadable here leaves the provider files usable. */
+    private static List<ProvidedGuiMerge.Note> notes(JsonObject meta) {
+        List<ProvidedGuiMerge.Note> out = new ArrayList<>();
+        if (!(meta.get("notes") instanceof JsonArray rows)) return out;
+        for (JsonElement row : rows) {
+            if (!(row instanceof JsonObject note) || !(note.get("key") instanceof JsonPrimitive key) || !key.isString()) continue;
+            List<String> args = new ArrayList<>();
+            if (note.get("args") instanceof JsonArray values)
+                for (JsonElement value : values) if (value instanceof JsonPrimitive text) args.add(text.getAsString());
+            out.add(new ProvidedGuiMerge.Note(key.getAsString(), args, ""));
+        }
+        return out;
+    }
+
+    public static JsonObject noteTree(ProvidedGuiMerge.Note note) {
+        JsonObject tree = new JsonObject();
+        tree.addProperty("key", note.key());
+        JsonArray args = new JsonArray();
+        note.args().forEach(args::add);
+        tree.add("args", args);
+        return tree;
     }
 
     public synchronized Optional<Entry> get(String id) {
         Entry entry = id == null ? null : entries.get(id);
         if (entry == null) return Optional.empty();
-        return Optional.of(new Entry(entry.owner, entry.sha256, entry.pluginVersion, GuiCodec.copy(entry.base)));
+        return Optional.of(new Entry(entry.owner, entry.sha256, entry.pluginVersion, GuiCodec.copy(entry.base), entry.notes));
     }
 
     public synchronized boolean isBroken(String id) {
@@ -109,6 +133,11 @@ public final class ProviderStore {
 
     /** The base goes first: a crash in between leaves a pair that is reported, not one that passes for the old file. */
     public synchronized void save(String id, String raw, String owner, String pluginVersion) throws IOException, GuiCodec.CodecException {
+        save(id, raw, owner, pluginVersion, List.of());
+    }
+
+    /** @param notes what this update dropped, kept until the next one */
+    public synchronized void save(String id, String raw, String owner, String pluginVersion, List<ProvidedGuiMerge.Note> notes) throws IOException, GuiCodec.CodecException {
         if (!Ids.isValid(id)) throw new IllegalArgumentException("invalid id");
         GuiDefinition base = decode(raw);
         String hash = Chunks.sha256(raw);
@@ -116,9 +145,14 @@ public final class ProviderStore {
         meta.addProperty("owner", owner);
         meta.addProperty("sha256", hash);
         meta.addProperty("pluginVersion", pluginVersion);
+        if (!notes.isEmpty()) {
+            JsonArray rows = new JsonArray();
+            notes.forEach(note -> rows.add(noteTree(note)));
+            meta.add("notes", rows);
+        }
         AtomicFiles.write(baseFile(id), raw);
         AtomicFiles.write(metaFile(id), GuiCodec.GSON.toJson(meta));
-        entries.put(id, new Entry(owner, hash, pluginVersion, base));
+        entries.put(id, new Entry(owner, hash, pluginVersion, base, List.copyOf(notes)));
         broken.remove(id);
     }
 

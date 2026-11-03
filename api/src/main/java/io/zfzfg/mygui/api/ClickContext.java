@@ -1,6 +1,7 @@
 package io.zfzfg.mygui.api;
 
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.UUID;
 
 /**
@@ -12,4 +13,31 @@ import java.util.UUID;
  * @param args   the button's {@code args} with {@code {row.x}}, {@code {param.x}} and {@code {input.x}} filled in
  */
 public record ClickContext(UUID player, String guiId, String elementId, Map<String, String> params,
-                           Map<String, String> row, Map<String, String> inputs, Map<String, String> args) {}
+                           Map<String, String> row, Map<String, String> inputs, Map<String, String> args) {
+    /** The button's value, or null. */
+    public String arg(String name) {
+        return args.get(name);
+    }
+
+    /**
+     * For a value the GUI file has to set. A missing one is a mistake in the file: the click fails and the log names it.
+     *
+     * @throws IllegalArgumentException when the value is missing or empty
+     */
+    public String requireArg(String name) {
+        String value = args.get(name);
+        if (value == null || value.isEmpty()) throw new IllegalArgumentException("Argument " + name + " is missing on " + guiId + "/" + elementId);
+        return value;
+    }
+
+    /** Empty when the value is missing or no whole number, values from a list row can be anything. */
+    public OptionalInt intArg(String name) {
+        String value = args.get(name);
+        if (value == null) return OptionalInt.empty();
+        try {
+            return OptionalInt.of(Integer.parseInt(value.strip()));
+        } catch (NumberFormatException e) {
+            return OptionalInt.empty();
+        }
+    }
+}

@@ -1,0 +1,491 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "MyGUI GUI file, schema 9",
+  "$ref": "#/definitions/GuiDefinition",
+  "definitions": {
+    "Action": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "open_gui",
+            "close",
+            "open_url",
+            "run_player",
+            "run_console",
+            "call"
+          ]
+        },
+        "ref": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "more": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "url": {
+          "type": "string"
+        },
+        "permission": {
+          "type": "string"
+        },
+        "closeAfter": {
+          "type": "boolean"
+        },
+        "cooldown": {
+          "type": "integer"
+        },
+        "confirm": {
+          "type": "string"
+        },
+        "confirmDanger": {
+          "type": "boolean"
+        },
+        "confirmYes": {
+          "type": "string"
+        },
+        "confirmNo": {
+          "type": "string"
+        },
+        "feedback": {
+          "type": "string"
+        },
+        "whenDenied": {
+          "type": "string",
+          "enum": [
+            "normal",
+            "disabled",
+            "hidden"
+          ]
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Anim": {
+      "type": "object",
+      "properties": {
+        "preset": {
+          "type": "string"
+        },
+        "duration": {
+          "type": "integer"
+        },
+        "delay": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Background": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "string"
+        },
+        "color2": {
+          "type": "string"
+        },
+        "border": {
+          "type": "string"
+        },
+        "texture": {
+          "type": "string"
+        },
+        "skin": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Bindings": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string"
+        },
+        "min": {
+          "type": "string"
+        },
+        "max": {
+          "type": "string"
+        },
+        "visible": {
+          "type": "string"
+        },
+        "item": {
+          "type": "string"
+        },
+        "icon": {
+          "type": "string"
+        },
+        "selected": {
+          "type": "string"
+        },
+        "selectedValue": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "string"
+        },
+        "variant": {
+          "type": "string"
+        },
+        "count": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EditPolicy": {
+      "type": "object",
+      "properties": {
+        "gui": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "defaults": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "elements": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "zones": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Element": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "panel",
+            "label",
+            "button",
+            "image",
+            "toggle",
+            "slider",
+            "text_input",
+            "item",
+            "scroll",
+            "progress"
+          ]
+        },
+        "rect": {
+          "$ref": "#/definitions/Rect"
+        },
+        "text": {
+          "type": "string"
+        },
+        "style": {
+          "$ref": "#/definitions/Style"
+        },
+        "action": {
+          "$ref": "#/definitions/Action"
+        },
+        "playerEditable": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "value": {
+          "type": "number"
+        },
+        "step": {
+          "type": "integer"
+        },
+        "checked": {
+          "type": "boolean"
+        },
+        "placeholder": {
+          "type": "string"
+        },
+        "inputType": {
+          "type": "string"
+        },
+        "maxLength": {
+          "type": "integer"
+        },
+        "persist": {
+          "type": "boolean"
+        },
+        "item": {
+          "type": "string"
+        },
+        "tooltip": {
+          "type": "string"
+        },
+        "hoverSound": {
+          "type": "string"
+        },
+        "clickSound": {
+          "type": "string"
+        },
+        "group": {
+          "type": "string"
+        },
+        "parent": {
+          "type": "string"
+        },
+        "list": {
+          "$ref": "#/definitions/ListConfig"
+        },
+        "anim": {
+          "$ref": "#/definitions/Anim"
+        },
+        "bind": {
+          "$ref": "#/definitions/Bindings"
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "stack": {
+          "$ref": "#/definitions/StackConfig"
+        },
+        "stackIn": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "GuiDefinition": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "size": {
+          "$ref": "#/definitions/Size"
+        },
+        "background": {
+          "$ref": "#/definitions/Background"
+        },
+        "refresh": {
+          "type": "integer"
+        },
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Element"
+          }
+        },
+        "editPolicy": {
+          "$ref": "#/definitions/EditPolicy"
+        },
+        "access": {
+          "type": "object"
+        },
+        "include": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "fragment": {
+                "type": "string"
+              },
+              "dx": {
+                "type": "integer"
+              },
+              "dy": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "fragment"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ListConfig": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer"
+        },
+        "rowHeight": {
+          "type": "integer"
+        },
+        "columns": {
+          "type": "integer"
+        },
+        "columnWidth": {
+          "type": "integer"
+        },
+        "emptyText": {
+          "type": "string"
+        },
+        "slots": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Rect": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        },
+        "w": {
+          "type": "integer"
+        },
+        "h": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Size": {
+      "type": "object",
+      "properties": {
+        "w": {
+          "type": "integer"
+        },
+        "h": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "StackConfig": {
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "enum": [
+            "column",
+            "row"
+          ]
+        },
+        "gap": {
+          "type": "integer"
+        },
+        "padding": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Style": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "string"
+        },
+        "hoverColor": {
+          "type": "string"
+        },
+        "textColor": {
+          "type": "string"
+        },
+        "hoverTextColor": {
+          "type": "string"
+        },
+        "border": {
+          "type": "string"
+        },
+        "align": {
+          "type": "string",
+          "enum": [
+            "left",
+            "center",
+            "right"
+          ]
+        },
+        "scale": {
+          "type": "integer"
+        },
+        "shadow": {
+          "type": "boolean"
+        },
+        "icon": {
+          "type": "string"
+        },
+        "color2": {
+          "type": "string"
+        },
+        "fit": {
+          "type": "string",
+          "enum": [
+            "stretch",
+            "contain",
+            "cover"
+          ]
+        },
+        "skin": {
+          "type": "string"
+        },
+        "variant": {
+          "type": "string",
+          "enum": [
+            "danger",
+            "warning",
+            "success"
+          ]
+        },
+        "selectedColor": {
+          "type": "string"
+        },
+        "barColor": {
+          "type": "string"
+        },
+        "highlightDirty": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

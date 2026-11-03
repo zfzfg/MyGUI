@@ -8,8 +8,14 @@ import java.util.UUID;
  * Every method must be called on the server main thread and throws {@link IllegalStateException} elsewhere.
  */
 public interface MyGuiApi {
-    /** Raised when the API changes in a way plugins have to know about. */
-    int API_VERSION = 1;
+    /**
+     * The version a plugin was compiled against. Java copies this into the plugin, so it says nothing about the server: ask {@link #apiVersion()}.
+     * Raised when the API changes in a way plugins have to know about.
+     */
+    int API_VERSION = 2;
+
+    /** The version the server runs. Safe from any thread. */
+    int apiVersion();
 
     /**
      * Starts the registrations of one plugin. Everything is removed again when {@code owner} is disabled.

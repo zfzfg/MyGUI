@@ -3,6 +3,7 @@ package io.zfzfg.mygui.common;
 import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.GuiDefinition;
+import io.zfzfg.mygui.common.model.Style;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -22,6 +23,44 @@ public final class PreviewView {
 
     private PreviewView() {}
 
+    /** A slot grid shows its free slots too, that's most of what it looks like. */
+    private static List<Map<String, String>> sampleRows(Element scroll) {
+        if (scroll.list.slots == null) return SAMPLE_ROWS;
+        List<Map<String, String>> rows = new ArrayList<>();
+        for (int slot = 0; slot < Math.clamp(scroll.list.slots, 0, Limits.MAX_LIST_LIMIT); slot++)
+            rows.add(slot < SAMPLE_ROWS.size() ? SAMPLE_ROWS.get(slot) : Map.of());
+        return rows;
+    }
+
+    /** A sample text says nothing about a state, so only real values can grey an element out. */
+    private static void preview(Element element, Function<String, String> value, Map<String, String> real) {
+        element.selected = null;
+        element.count = null;
+        Element.Bindings bind = element.bind;
+        if (bind == null) return;
+        if (bind.count != null) element.count = Element.Bindings.shownCount(value.apply(bind.count));
+        if (bind.value != null && real.containsKey(bind.value)) previewValue(element, real.get(bind.value));
+        if (bind.selected != null && bind.selects(value.apply(bind.selected))) element.selected = true;
+        if (bind.enabled != null && real.containsKey(bind.enabled) && !"true".equalsIgnoreCase(real.get(bind.enabled))) element.disabled = true;
+        if (bind.variant != null && real.containsKey(bind.variant)) element.style().variant = Style.VARIANTS.contains(real.get(bind.variant)) ? real.get(bind.variant) : null;
+    }
+
+    /** The range stays as authored, a preview only has to look right. */
+    private static void previewValue(Element element, String value) {
+        switch (element.type) {
+            case SLIDER, PROGRESS -> {
+                try {
+                    element.value = Double.parseDouble(value.strip());
+                } catch (NumberFormatException e) {
+                    // Keeps the authored value, as the server would
+                }
+            }
+            case TOGGLE -> element.checked = Boolean.parseBoolean(value);
+            case TEXT_INPUT -> element.text = value;
+            default -> { }
+        }
+    }
+
     public static GuiDefinition sample(GuiDefinition gui) {
         return sample(gui, Map.of());
     }
@@ -31,17 +70,19 @@ public final class PreviewView {
         GuiDefinition copy = GuiCodec.copy(gui);
         copy.editPolicy = null;
         if (copy.elements == null) return copy;
-        Function<String, String> value = key -> real.containsKey(key) ? real.get(key) : Placeholders.previewValue(key);
+        Function<String, String> value = key -> real.containsKey(key) ? real.get(key) : Placeholders.GUI_ID.equals(key) ? gui.id : Placeholders.previewValue(key);
         if (copy.title != null) copy.title = Placeholders.replace(copy.title, value);
 
-        List<Element> expanded = ListExpander.expand(ListExpander.withoutHidden(copy.elements), s -> SAMPLE_ROWS, value);
+        List<Element> expanded = ListExpander.expand(ListExpander.withoutHidden(copy.elements), PreviewView::sampleRows, value);
 
         List<Element> kept = new ArrayList<>();
         for (Element element : expanded) {
             if (element == null || element.id == null || Boolean.TRUE.equals(element.hidden)) continue;
+            if (element.bind != null && element.bind.visible != null && real.containsKey(element.bind.visible) && !"true".equalsIgnoreCase(real.get(element.bind.visible))) continue;
             element.group = null;
             // The live value is unknown here, and a bound item often has no authored id
             if (element.bind != null && element.bind.item != null && !Ids.isResource(element.item)) element.item = "minecraft:stone";
+            preview(element, value, real);
             element.bind = null;
             element.hidden = null;
             if (element.rowIndex == null) {
@@ -59,6 +100,11 @@ public final class PreviewView {
         }
 
         copy.elements = kept;
+        StackLayout.apply(copy.elements);
+        for (Element element : copy.elements) {
+            element.stack = null;
+            element.stackIn = null;
+        }
         return copy;
     }
 }

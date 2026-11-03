@@ -8,9 +8,11 @@ import io.zfzfg.mygui.common.InputRules;
 import io.zfzfg.mygui.common.ListExpander;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.Placeholders;
+import io.zfzfg.mygui.common.StackLayout;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
+import io.zfzfg.mygui.common.model.Style;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -57,7 +59,7 @@ public final class PlayerView {
         GuiDefinition copy = GuiCodec.copy(gui);
         copy.editPolicy = null;
         if (copy.elements == null) return copy;
-        Function<String, String> scalar = key -> resolveScalar(player, key, bridge, params, extensions);
+        Function<String, String> scalar = key -> Placeholders.GUI_ID.equals(key) ? gui.id : resolveScalar(player, key, bridge, params, extensions);
         Map<String, List<Map<String, String>>> listData = outListData != null ? outListData : new HashMap<>();
 
         if (bridge != null && copy.title != null) {
@@ -85,6 +87,9 @@ public final class PlayerView {
             // A hand-edited file can get here with holes. The copy above already filled in rect and type.
             if (element == null || element.id == null || Boolean.TRUE.equals(element.hidden)) continue;
             element.group = null;
+            // Only the server sets it, a hand-edited file can hold anything
+            element.selected = null;
+            element.count = null;
             Element.Bindings bind = element.bind;
             element.bind = null;
             element.hidden = null;
@@ -100,6 +105,8 @@ public final class PlayerView {
 
             // After the placeholders, so a value is data and never read again
             if (bind != null) applyBind(element, bind, bound);
+            // A free slot holds nothing a handler could work on
+            if (isFreeSlot(element, copy, listData)) element.action = null;
 
             boolean blocked = denied != null && denied.test(element);
             String mode = element.action == null ? null : element.action.whenDenied;
@@ -110,7 +117,21 @@ public final class PlayerView {
         }
 
         copy.elements = kept;
+        // After everything that can leave an element out, so what is left closes up
+        StackLayout.apply(copy.elements);
+        for (Element element : copy.elements) {
+            element.stack = null;
+            element.stackIn = null;
+        }
         return copy;
+    }
+
+    private static boolean isFreeSlot(Element element, GuiDefinition gui, Map<String, List<Map<String, String>>> listData) {
+        if (element.rowIndex == null || element.action == null) return false;
+        Element list = gui.find(element.parent).orElse(null);
+        if (list == null || list.list == null || list.list.slots == null) return false;
+        List<Map<String, String>> rows = listData.get(element.parent);
+        return rows != null && element.rowIndex < rows.size() && rows.get(element.rowIndex).isEmpty();
     }
 
     /** Fails closed, because a missing value must not reveal or enable anything. */
@@ -126,7 +147,7 @@ public final class PlayerView {
 
     /** Null means no answer: the authored value stays. A field type that doesn't fit is ignored, a hand-edited file can hold one. */
     private static void applyBind(Element e, Element.Bindings bind, Function<String, String> values) {
-        boolean slider = e.type == ElementType.SLIDER;
+        boolean slider = e.type == ElementType.SLIDER || e.type == ElementType.PROGRESS;
         if (slider || (e.type == ElementType.TEXT_INPUT && InputRules.INTEGER.equals(e.inputType))) {
             Double min = bind.min == null ? null : number(values.apply(bind.min));
             Double max = bind.max == null ? null : number(values.apply(bind.max));
@@ -140,7 +161,7 @@ public final class PlayerView {
         if (bind.value != null) {
             String value = values.apply(bind.value);
             switch (e.type) {
-                case SLIDER -> {
+                case SLIDER, PROGRESS -> {
                     Double number = number(value);
                     if (number != null) e.value = number;
                 }
@@ -162,6 +183,13 @@ public final class PlayerView {
         if (bind.icon != null && (e.type == ElementType.BUTTON || e.type == ElementType.IMAGE)) {
             String icon = values.apply(bind.icon);
             if (Ids.isHash(icon)) e.style().icon = icon;
+        }
+        if (bind.selected != null && bind.selects(values.apply(bind.selected))) e.selected = true;
+        if (bind.count != null && e.type == ElementType.ITEM) e.count = Element.Bindings.shownCount(values.apply(bind.count));
+        if (bind.enabled != null && e.type.isClickable() && !isVisible(values.apply(bind.enabled))) e.disabled = true;
+        if (bind.variant != null) {
+            String variant = values.apply(bind.variant);
+            if (variant != null) e.style().variant = Style.VARIANTS.contains(variant) ? variant : null;
         }
     }
 
@@ -202,7 +230,10 @@ public final class PlayerView {
                 });
                 copy.add(Map.copyOf(clean));
             }
-            return copy;
+            if (scroll.list.slots == null) return copy;
+            return ListExpander.inSlots(copy, scroll.list.slots, slot -> {
+                if (bridge != null) bridge.logger().warning("Data source " + scroll.list.source + " returned a row without a free slot: " + slot);
+            });
         } catch (RuntimeException | LinkageError e) {
             if (bridge != null) bridge.logger().warning("Data source " + scroll.list.source + " failed: " + e);
             return List.of();

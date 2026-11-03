@@ -8,6 +8,8 @@ import java.util.List;
 public class Style {
     /** Eigenschaften, die ein Creator für Spieler freigeben kann. */
     public static final List<String> PLAYER_EDITABLE = List.of("style.color", "style.hoverColor", "style.textColor", "style.border");
+    /** Named states with a meaning. They fit every design, which a colour bound from outside could not. */
+    public static final List<String> VARIANTS = List.of("danger", "warning", "success");
 
     public String color;
     public String hoverColor;
@@ -27,6 +29,14 @@ public class Style {
     public String fit;
     /** Own pixel design, see {@code Skins}. {@code null} follows the GUI, {@code flat} is the plain look. */
     public String skin;
+    /** One of {@link #VARIANTS}. Colours buttons and panels, and the text of labels. Wins over {@link #color}. */
+    public String variant;
+    /** Fill while selected, see {@code bind.selected}. {@code null} keeps the fill and only marks the outline. */
+    public String selectedColor;
+    /** progress: colour of the filled part. {@code null} takes the variant, then the design's accent. */
+    public String barColor;
+    /** button: marks it while a field it reads holds input not sent yet. */
+    public Boolean highlightDirty;
 
     public String get(String path) {
         return switch (path) {

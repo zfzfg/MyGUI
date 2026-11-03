@@ -11,7 +11,8 @@ public enum ElementType {
     @SerializedName("slider") SLIDER(80, 12),
     @SerializedName("text_input") TEXT_INPUT(80, 16),
     @SerializedName("item") ITEM(16, 16),
-    @SerializedName("scroll") SCROLL(100, 80);
+    @SerializedName("scroll") SCROLL(100, 80),
+    @SerializedName("progress") PROGRESS(80, 10);
 
     /** Startgröße, wenn das Element aus der Palette gezogen wird. */
     public final int defaultWidth, defaultHeight;

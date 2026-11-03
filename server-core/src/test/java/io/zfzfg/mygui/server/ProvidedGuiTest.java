@@ -9,6 +9,7 @@ import io.zfzfg.mygui.api.GuiExtension;
 import io.zfzfg.mygui.api.InstallResult;
 import io.zfzfg.mygui.api.InstallResult.Status;
 import io.zfzfg.mygui.common.GuiCodec;
+import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.model.Action;
 import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.EditPolicy;
@@ -116,6 +117,125 @@ class ProvidedGuiTest {
         Element button = new Element("custom_go", ElementType.BUTTON, new Rect(0, 60, 20, 10));
         button.action = new Action(ActionType.CALL, "demo:stop");
         return button;
+    }
+
+    private static final String PAGE = "{\"schema\":9,\"id\":\"" + ID + "\",\"title\":\"t\",\"size\":{\"w\":200,\"h\":150},\"include\":[{\"fragment\":\"nav\",\"dy\":5}],"
+            + "\"elements\":[{\"id\":\"own\",\"type\":\"label\",\"text\":\"x\",\"rect\":{\"x\":0,\"y\":40,\"w\":50,\"h\":10}}]}";
+
+    private static String nav(String text) {
+        return "{\"elements\":[{\"id\":\"tab\",\"type\":\"label\",\"text\":\"" + text + "\",\"rect\":{\"x\":0,\"y\":0,\"w\":50,\"h\":10}}]}";
+    }
+
+    @Test
+    void aChangedFragmentCountsAsAnUpdateAndAnUnchangedOneDoesnt() throws Exception {
+        ext.fragment("nav", nav("One"));
+        assertEquals(Status.INSTALLED, ext.installGui(PAGE, "1").status());
+        assertEquals("One", live().find("tab").orElseThrow().text);
+        assertEquals(5, live().find("tab").orElseThrow().rect.y);
+        assertEquals(Status.UNCHANGED, ext.installGui(PAGE, "1").status());
+        ext.fragment("nav", nav("Two"));
+        assertEquals(Status.UPDATED, ext.installGui(PAGE, "2").status());
+        assertEquals("Two", live().find("tab").orElseThrow().text);
+        assertFalse(GuiCodec.toJson(live()).contains("include"), "what is stored is a plain GUI");
+    }
+
+    @Test
+    void aDevFileInstallsLikeThePluginsOwn() throws Exception {
+        ext.fragment("nav", nav("Dev"));
+        Files.createDirectories(dir.resolve("dev"));
+        Files.writeString(dir.resolve("dev/" + ID + ".json"), PAGE);
+        assertEquals(Status.INSTALLED, t.server.installDevFile(ID).status());
+        assertEquals("Dev", live().find("tab").orElseThrow().text);
+        assertEquals("Demo", t.server.providers().get(ID).orElseThrow().owner());
+        assertEquals(Status.UNCHANGED, t.server.installDevFile(ID).status());
+    }
+
+    @Test
+    void aDevFileNeedsAPluginAndASaneFile() throws Exception {
+        assertTrue(t.server.installDevFile("../evil").problems().getFirst().contains("Invalid"));
+        assertTrue(t.server.installDevFile("nodash").problems().getFirst().contains("namespace"));
+        assertTrue(t.server.installDevFile("other-gui").problems().getFirst().contains("namespace"));
+        assertTrue(t.server.installDevFile(ID).problems().getFirst().contains("No file"));
+        Files.createDirectories(dir.resolve("dev"));
+        Files.writeString(dir.resolve("dev/" + ID + ".json"), "x".repeat(Limits.MAX_GUI_JSON_BYTES + 1));
+        assertTrue(t.server.installDevFile(ID).problems().getFirst().contains("too large"));
+        Files.writeString(dir.resolve("dev/" + ID + ".json"), "{ nope");
+        assertEquals(Status.REJECTED, t.server.installDevFile(ID).status());
+        assertEquals(List.of(), t.platform.severe);
+    }
+
+    @Test
+    void whatAnUpdateDroppedReachesTheEditorAndSurvivesARestart() throws Exception {
+        GuiDefinition first = bundle();
+        first.editPolicy.defaults = new ArrayList<>(List.of(EditPolicy.TEXT));
+        install(first);
+        // The admin's text, as a save would store it
+        GuiDefinition edited = GuiCodec.copy(first);
+        edited.find("header").orElseThrow().text = "Mine";
+        assertEquals(Protocol.EDITOR_SAVED, save(edited, true).type());
+        GuiDefinition second = bundle();
+        second.title = "Second";
+        install(second);
+
+        var entry = t.server.providers().get(ID).orElseThrow();
+        assertEquals("mygui.update.not_released", entry.notes().getFirst().key());
+        assertEquals(List.of("header", "text"), entry.notes().getFirst().args());
+
+        t.platform.perms.add(Permissions.CREATOR);
+        JsonObject load = new JsonObject();
+        load.addProperty("gui", ID);
+        t.receive(Protocol.EDITOR_LOAD, load);
+        assertEquals("mygui.update.not_released", t.last().body().getAsJsonArray("updateNotes").get(0).getAsJsonObject().get("key").getAsString());
+        assertEquals(entry.sha256(), t.last().body().get("updateId").getAsString());
+
+        TestServer again = new TestServer(dir);
+        assertEquals(entry.notes().getFirst().args(), again.server.providers().get(ID).orElseThrow().notes().getFirst().args());
+
+        // The next clean update has nothing to report any more
+        GuiDefinition third = bundle();
+        third.title = "Third";
+        third.find("header").orElseThrow().text = "Mine";
+        third.editPolicy.defaults = new ArrayList<>(List.of(EditPolicy.TEXT));
+        install(third);
+        assertEquals(List.of(), t.server.providers().get(ID).orElseThrow().notes());
+    }
+
+    @Test
+    void unreadableNotesLeaveTheProviderFilesUsable() throws Exception {
+        install(bundle());
+        var meta = dir.resolve("providers/" + ID + ".meta.json");
+        JsonObject tree = com.google.gson.JsonParser.parseString(Files.readString(meta)).getAsJsonObject();
+        com.google.gson.JsonArray notes = new com.google.gson.JsonArray();
+        notes.add(1);
+        notes.add(new JsonObject());
+        JsonObject good = new JsonObject();
+        good.addProperty("key", "mygui.update.draft_kept");
+        good.addProperty("args", "not a list");
+        notes.add(good);
+        tree.add("notes", notes);
+        Files.writeString(meta, tree.toString());
+        TestServer again = new TestServer(dir);
+        var entry = again.server.providers().get(ID).orElseThrow();
+        assertEquals(1, entry.notes().size());
+        assertEquals(List.of(), entry.notes().getFirst().args());
+    }
+
+    @Test
+    void aBadFragmentIsARefusalNotAnException() {
+        InstallResult missing = ext.installGui(PAGE, "1");
+        assertEquals(Status.REJECTED, missing.status());
+        assertTrue(missing.problems().getFirst().contains("nav"));
+        assertThrows(IllegalArgumentException.class, () -> ext.fragment("Bad Name", "{}"));
+        assertThrows(IllegalArgumentException.class, () -> ext.fragment("nav", null));
+        assertThrows(IllegalArgumentException.class, () -> ext.fragment("nav", "x".repeat(Limits.MAX_GUI_JSON_BYTES + 1)));
+    }
+
+    @Test
+    void aFileTooLargeWithItsFragmentsIsRefused() {
+        ext.fragment("nav", nav("x".repeat(Limits.MAX_GUI_JSON_BYTES - 200)));
+        ext.fragment("other", nav("y".repeat(Limits.MAX_GUI_JSON_BYTES - 200)));
+        String page = PAGE.replace("{\"fragment\":\"nav\",\"dy\":5}", "{\"fragment\":\"nav\"},{\"fragment\":\"other\"}");
+        assertTrue(ext.installGui(page, "1").problems().getFirst().contains("too large"));
     }
 
     @Test

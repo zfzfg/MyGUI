@@ -23,6 +23,106 @@ import static org.junit.jupiter.api.Assertions.*;
  * removing most colour checks or moving most limits by one broke no test before.
  */
 class ValidatorRulesTest {
+    private static List<String> stateIssues(ElementType type, java.util.function.Consumer<Element> setup) {
+        Element e = new Element("e", type, new Rect(0, 0, 20, 20));
+        setup.accept(e);
+        GuiDefinition g = new GuiDefinition();
+        g.id = "gui";
+        g.size = new GuiDefinition.Size(100, 100);
+        g.elements.add(e);
+        return GuiValidator.validate(g, null, null).stream().map(ValidationIssue::key).toList();
+    }
+
+    @Test
+    void stateBindingsOnlyFitTheirTypes() {
+        assertEquals(List.of(), stateIssues(ElementType.BUTTON, e -> {
+            e.bind = new Element.Bindings();
+            e.bind.selected = "gui.id";
+            e.bind.selectedValue = "any text, also with spaces";
+            e.bind.enabled = "param.ok";
+            e.bind.variant = "param.state";
+        }));
+        assertTrue(stateIssues(ElementType.LABEL, e -> {
+            e.bind = new Element.Bindings();
+            e.bind.selected = "gui.id";
+        }).contains("mygui.validation.bind_type"));
+        assertTrue(stateIssues(ElementType.LABEL, e -> {
+            e.bind = new Element.Bindings();
+            e.bind.enabled = "param.ok";
+        }).contains("mygui.validation.bind_type"));
+        assertTrue(stateIssues(ElementType.IMAGE, e -> {
+            e.bind = new Element.Bindings();
+            e.bind.variant = "param.ok";
+        }).contains("mygui.validation.bind_type"));
+    }
+
+    @Test
+    void aComparedTextNeedsSomethingToCompare() {
+        assertTrue(stateIssues(ElementType.BUTTON, e -> {
+            e.bind = new Element.Bindings();
+            e.bind.selectedValue = "x";
+        }).contains("mygui.validation.bind_selected_value"));
+        assertTrue(stateIssues(ElementType.BUTTON, e -> {
+            e.bind = new Element.Bindings();
+            e.bind.selected = "gui.id";
+            e.bind.selectedValue = "x".repeat(Limits.MAX_TEXT_LENGTH + 1);
+        }).contains("mygui.validation.bind_selected_value"));
+    }
+
+    @Test
+    void variantsAndSelectedColorsAreChecked() {
+        assertEquals(List.of(), stateIssues(ElementType.BUTTON, e -> e.style.variant = "danger"));
+        assertEquals(List.of("mygui.validation.variant"), stateIssues(ElementType.BUTTON, e -> e.style.variant = "pink"));
+        assertEquals(List.of("mygui.validation.color"), stateIssues(ElementType.BUTTON, e -> e.style.selectedColor = "red"));
+    }
+
+    @Test
+    void aProgressBarIsCheckedLikeARange() {
+        assertEquals(List.of(), stateIssues(ElementType.PROGRESS, e -> {
+            e.value = 500.0;
+            e.bind = new Element.Bindings();
+            e.bind.value = "param.v";
+            e.bind.min = "param.lo";
+            e.bind.max = "param.hi";
+            e.bind.variant = "param.state";
+        }), "a value outside the range is only drawn full");
+        assertTrue(stateIssues(ElementType.PROGRESS, e -> {
+            e.min = 10.0;
+            e.max = 5.0;
+        }).contains("mygui.validation.slider_range"));
+        assertTrue(stateIssues(ElementType.PROGRESS, e -> e.style.barColor = "red").contains("mygui.validation.color"));
+        assertTrue(stateIssues(ElementType.PROGRESS, e -> {
+            e.bind = new Element.Bindings();
+            e.bind.enabled = "param.a";
+        }).contains("mygui.validation.bind_type"));
+        assertFalse(InputRules.isInput(new Element("p", ElementType.PROGRESS, new Rect())), "nothing for a click to read");
+    }
+
+    @Test
+    void onlyAnItemHasACount() {
+        assertEquals(List.of(), stateIssues(ElementType.ITEM, e -> {
+            e.item = "minecraft:stone";
+            e.bind = new Element.Bindings();
+            e.bind.count = "param.n";
+        }));
+        assertTrue(stateIssues(ElementType.BUTTON, e -> {
+            e.bind = new Element.Bindings();
+            e.bind.count = "param.n";
+        }).contains("mygui.validation.bind_type"));
+    }
+
+    @Test
+    void dialogTextsAreLimited() {
+        String tooLong = "x".repeat(Limits.MAX_TEXT_LENGTH + 1);
+        assertEquals(List.of("mygui.validation.text_length"), stateIssues(ElementType.BUTTON, e -> {
+            e.action = new Action(ActionType.CLOSE, null);
+            e.action.confirmYes = tooLong;
+        }));
+        assertEquals(List.of("mygui.validation.text_length"), stateIssues(ElementType.BUTTON, e -> {
+            e.action = new Action(ActionType.CLOSE, null);
+            e.action.confirmNo = tooLong;
+        }));
+    }
     private static final String BAD_COLOR = "red", GOOD_COLOR = "#FF112233";
     private static final String HASH = "ab".repeat(32);
 

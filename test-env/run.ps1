@@ -6,7 +6,12 @@
 #   .\test-env\run.ps1 smoke      real server without a client: fresh start, damaged data, restart. Checks the log.
 #   .\test-env\run.ps1 e2e-full   starts a clean server, runs the client test, stops the server, checks the log
 #   .\test-env\run.ps1 release-check   build with all tests, then smoke and e2e-full. Run before every release.
-param([Parameter(Mandatory)][ValidateSet('setup', 'server', 'client', 'e2e', 'smoke', 'e2e-full', 'release-check')][string] $Action)
+#   .\test-env\run.ps1 render -File x.json [-Values v.json]   picture of a GUI file with the real painter, in test-env\render. No server needed.
+param(
+    [Parameter(Mandatory)][ValidateSet('setup', 'server', 'client', 'e2e', 'smoke', 'e2e-full', 'release-check', 'render')][string] $Action,
+    [string] $File,
+    [string] $Values
+)
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
 $Server = Join-Path $PSScriptRoot 'server'
@@ -253,9 +258,21 @@ function Invoke-E2eFull {
     if ($log.IndexOf('chain-one') -gt $log.IndexOf('chain-two')) { throw 'e2e: the chain ran in the wrong order' }
     Assert-Sample $log 'INSTALLED' 'e2e'
     if ($log -notmatch 'demo-bump-alpha-1') { throw "e2e: the plugin action never ran`n$log" }
+    if ($log -notmatch 'demo-slow-done-\d+') { throw "e2e: the slow action never finished`n$log" }
     if ($log -match 'demo-bump-alpha-2') { throw "e2e: the plugin action ran after its plugin was disabled`n$log" }
     if ($log -notmatch 'demo-disabled: namespace demo is free again') { throw "e2e: disabling the plugin kept its registrations`n$log" }
     Write-Host 'E2E test passed'
+}
+
+function Invoke-Render {
+    if (-not $File) { throw 'render needs -File <gui.json>' }
+    $source = (Resolve-Path $File).Path
+    $out = Join-Path $PSScriptRoot "render\$([IO.Path]::GetFileNameWithoutExtension($source)).png"
+    $arguments = @(':client-mc26:runClientGameTest', "-Dmygui.render.file=$source", "-Dmygui.render.out=$out", '--console=plain')
+    if ($Values) { $arguments += "-Dmygui.render.values=$((Resolve-Path $Values).Path)" }
+    & $Gradle -p $Root @arguments
+    if ($LASTEXITCODE) { throw 'The render run failed' }
+    Write-Host "Picture: $out"
 }
 
 switch ($Action) {
@@ -267,6 +284,7 @@ switch ($Action) {
     }
     'client' { & $Gradle -p $Root :client-mc26:runClient --console=plain }
     'e2e' { & $Gradle -p $Root :client-mc26:runClientGameTest --console=plain }
+    'render' { Invoke-Render }
     'smoke' { Invoke-Smoke }
     'e2e-full' { Invoke-E2eFull }
     'release-check' {

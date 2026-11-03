@@ -11,6 +11,9 @@ public sealed interface ClickResult {
     /** The action did not happen and the text says why. */
     record Error(String text) implements ClickResult {}
 
+    /** Like {@link Error}, and it also marks a field the action read, so the player sees what to fix. */
+    record FieldError(String elementId, String text) implements ClickResult {}
+
     record Close() implements ClickResult {}
 
     record Open(String guiId, Map<String, String> params) implements ClickResult {}
@@ -25,6 +28,10 @@ public sealed interface ClickResult {
 
     static ClickResult error(String text) {
         return new Error(text);
+    }
+
+    static ClickResult fieldError(String elementId, String text) {
+        return new FieldError(elementId, text);
     }
 
     static ClickResult close() {

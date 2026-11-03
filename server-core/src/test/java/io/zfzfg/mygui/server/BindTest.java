@@ -136,6 +136,357 @@ class BindTest {
         return sent(Protocol.GUI_UPDATE).getLast().body();
     }
 
+    // ---- States
+
+    @Test
+    void selectedComparesWithItsText() throws Exception {
+        values.put("mode", "follow");
+        open(bound("a", ElementType.BUTTON, b -> { b.selected = "ext:demo.mode"; b.selectedValue = "follow"; }),
+                bound("b", ElementType.BUTTON, b -> { b.selected = "ext:demo.mode"; b.selectedValue = "stay"; }),
+                bound("plain", ElementType.BUTTON, b -> b.selected = "ext:demo.mode"),
+                bound("tab", ElementType.BUTTON, b -> { b.selected = "gui.id"; b.selectedValue = "shop"; }),
+                bound("missing", ElementType.BUTTON, b -> { b.selected = "ext:demo.none"; b.selectedValue = "x"; }));
+        GuiDefinition v = view();
+        assertEquals(true, v.find("a").orElseThrow().selected);
+        assertNull(v.find("b").orElseThrow().selected);
+        assertNull(v.find("plain").orElseThrow().selected, "without a text the value has to be true");
+        assertEquals(true, v.find("tab").orElseThrow().selected, "a tab knows the page it is on");
+        assertNull(v.find("missing").orElseThrow().selected);
+    }
+
+    @Test
+    void aSelectedStateFromAFileIsNotBelieved() throws Exception {
+        Element e = el("a", ElementType.BUTTON);
+        e.selected = true;
+        open(e);
+        assertNull(view().find("a").orElseThrow().selected);
+    }
+
+    @Test
+    void anUpdateCarriesStates() throws Exception {
+        values.putAll(Map.of("mode", "stay", "can", "true", "state", "danger"));
+        open(bound("a", ElementType.BUTTON, b -> { b.selected = "ext:demo.mode"; b.selectedValue = "follow"; b.enabled = "ext:demo.can"; b.variant = "ext:demo.state"; }));
+        assertEquals("danger", view().find("a").orElseThrow().style.variant);
+        values.putAll(Map.of("mode", "follow", "can", "false", "state", "nonsense"));
+        api.refresh(TestServer.PLAYER);
+        t.server.tick();
+        JsonObject v = lastUpdate().getAsJsonObject("values").getAsJsonObject("a");
+        assertTrue(v.get("selected").getAsBoolean());
+        assertTrue(v.get("disabled").getAsBoolean());
+        assertEquals("", v.get("variant").getAsString(), "an unknown variant removes it");
+    }
+
+    @Test
+    void aMissingVariantValueKeepsTheAuthoredOne() throws Exception {
+        Element e = bound("a", ElementType.BUTTON, b -> b.variant = "ext:demo.none");
+        e.style.variant = "warning";
+        open(e);
+        assertEquals("warning", view().find("a").orElseThrow().style.variant);
+    }
+
+    @Test
+    void enabledFailsClosedAndAGreyedElementCantBeClicked() throws Exception {
+        open(call(bound("go", ElementType.BUTTON, b -> b.enabled = "ext:demo.can")));
+        assertEquals(true, view().find("go").orElseThrow().disabled, "no value: not enabled");
+        click("go", null);
+        assertEquals(List.of(), calls);
+
+        values.put("can", "TRUE");
+        api.refresh(TestServer.PLAYER);
+        t.server.tick();
+        click("go", null);
+        assertEquals(1, calls.size());
+
+        values.put("can", "nope");
+        api.refresh(TestServer.PLAYER);
+        t.server.tick();
+        t.clock.addAndGet(1000);
+        click("go", null);
+        assertEquals(1, calls.size());
+    }
+
+    @Test
+    void aGreyedRowCopyCantBeClicked() throws Exception {
+        rows.add(Map.of("can", "false"));
+        rows.add(Map.of("can", "true"));
+        Element list = el("list", ElementType.SCROLL);
+        list.list = new Element.ListConfig("demo-rows", 10, 12);
+        Element button = call(bound("go", ElementType.BUTTON, b -> b.enabled = "row.can"));
+        button.parent = "list";
+        open(list, button);
+        click("go~0", null);
+        assertEquals(List.of(), calls);
+        click("go~1", null);
+        assertEquals(1, calls.size());
+    }
+
+    @Test
+    void anEmptyListShowsItsTextWithLiveValues() throws Exception {
+        values.put("who", "Bob");
+        Element list = el("list", ElementType.SCROLL);
+        list.list = new Element.ListConfig("demo-rows", 10, 12);
+        list.list.emptyText = "None for {ext:demo.who}";
+        open(list);
+        assertEquals("None for Bob", view().find("list~empty").orElseThrow().text);
+        rows.add(Map.of());
+        api.refresh(TestServer.PLAYER);
+        t.server.tick();
+        assertTrue(lastUpdate().has("elements"), "the text leaving changes the structure");
+    }
+
+    @Test
+    void aProgressBarFollowsItsValues() throws Exception {
+        values.putAll(Map.of("hp", "5", "max", "20", "state", "danger"));
+        open(bound("bar", ElementType.PROGRESS, b -> { b.value = "ext:demo.hp"; b.max = "ext:demo.max"; b.variant = "ext:demo.state"; }));
+        Element bar = view().find("bar").orElseThrow();
+        assertEquals(5.0, bar.value);
+        assertEquals(20.0, bar.max);
+        assertEquals("danger", bar.style.variant);
+        values.put("hp", "6");
+        api.refresh(TestServer.PLAYER);
+        t.server.tick();
+        assertEquals(6.0, lastUpdate().getAsJsonObject("values").getAsJsonObject("bar").get("value").getAsDouble());
+    }
+
+    @Test
+    void aCountOnlyShowsWhatMeansSomething() throws Exception {
+        rows.add(Map.of("n", "32"));
+        rows.add(Map.of("n", "1"));
+        Element list = el("list", ElementType.SCROLL);
+        list.list = new Element.ListConfig("demo-rows", 10, 12);
+        Element item = bound("slot", ElementType.ITEM, b -> b.count = "row.n");
+        item.item = "minecraft:stone";
+        item.parent = "list";
+        Element fixed = bound("fixed", ElementType.ITEM, b -> b.count = "ext:demo.n");
+        fixed.item = "minecraft:stone";
+        fixed.count = "99";
+        values.put("n", "bad");
+        open(list, item, fixed);
+        assertEquals("32", view().find("slot~0").orElseThrow().count);
+        assertNull(view().find("slot~1").orElseThrow().count);
+        assertNull(view().find("fixed").orElseThrow().count, "nothing from a file counts");
+        values.put("n", "64");
+        api.refresh(TestServer.PLAYER);
+        t.server.tick();
+        assertEquals("64", lastUpdate().getAsJsonObject("values").getAsJsonObject("fixed").get("count").getAsString());
+    }
+
+    @Test
+    void slotsFillAGridAndAFreeOneCantBeClicked() throws Exception {
+        rows.add(Map.of("slot", "1", "id", "a"));
+        rows.add(Map.of("slot", "1", "id", "twice"));
+        Element list = el("list", ElementType.SCROLL);
+        list.list = new Element.ListConfig("demo-rows", 3, 12);
+        list.list.slots = 3;
+        Element button = call(el("go", ElementType.BUTTON));
+        button.parent = "list";
+        button.action.args = Map.of("id", "{row.id}");
+        open(list, button);
+        GuiDefinition v = view();
+        assertNull(v.find("go~0").orElseThrow().action);
+        assertNotNull(v.find("go~1").orElseThrow().action);
+        assertNull(v.find("go~2").orElseThrow().action);
+        click("go~0", null);
+        assertEquals(List.of(), calls);
+        click("go~1", null);
+        assertEquals("a", calls.getFirst().args().get("id"));
+        assertTrue(t.platform.warnings().stream().anyMatch(line -> line.contains("without a free slot")), t.platform.warnings().toString());
+    }
+
+    @Test
+    void aFieldErrorNamesOnlyAFieldTheActionReads() throws Exception {
+        Element field = el("name", ElementType.TEXT_INPUT);
+        field.rect = new Rect(0, 20, 30, 10);
+        Element button = call(el("go", ElementType.BUTTON));
+        button.action.args = Map.of("n", "{input.name}");
+        open(field, button);
+        answer = ClickResult.fieldError("name", "Taken");
+        click("go", Map.of("name", "Bob"));
+        JsonObject error = sent(Protocol.ERROR).getLast().body();
+        assertEquals("mygui.error.plugin", error.get("key").getAsString());
+        assertEquals("Taken", error.getAsJsonArray("args").get(0).getAsString());
+        assertEquals("name", error.get("field").getAsString());
+
+        t.clock.addAndGet(1000);
+        answer = ClickResult.fieldError("elsewhere", null);
+        click("go", Map.of("name", "Bob"));
+        assertFalse(sent(Protocol.ERROR).getLast().body().has("field"));
+    }
+
+    @Test
+    void aMemberLeftOutClosesTheStackForThisPlayerAndComesBack() throws Exception {
+        values.put("on", "false");
+        Element box = el("box", ElementType.PANEL);
+        box.rect = new Rect(0, 0, 50, 50);
+        box.stack = new Element.StackConfig();
+        Element first = visibleIf("first", "ext:demo.on");
+        first.stackIn = "box";
+        Element second = el("second", ElementType.LABEL);
+        second.stackIn = "box";
+        open(box, first, second);
+        Element shown = view().find("second").orElseThrow();
+        assertEquals(0, shown.rect.y);
+        assertNull(shown.stackIn, "the client gets finished rectangles");
+        assertNull(view().find("box").orElseThrow().stack);
+
+        values.put("on", "true");
+        api.refresh(TestServer.PLAYER);
+        t.server.tick();
+        JsonObject update = lastUpdate();
+        assertTrue(update.has("elements"));
+        assertTrue(update.getAsJsonArray("elements").toString().contains("\"y\":10"), update.toString());
+    }
+
+    // ---- Async actions
+
+    private final List<java.util.concurrent.CompletableFuture<ClickResult>> futures = new ArrayList<>();
+
+    private Element asyncButton() {
+        ext.asyncAction("slow", ActionInfo.of("Slow"), click -> {
+            calls.add(click);
+            var future = new java.util.concurrent.CompletableFuture<ClickResult>();
+            futures.add(future);
+            return future;
+        });
+        Element button = el("slow", ElementType.BUTTON);
+        button.action = new Action(ActionType.CALL, "demo:slow");
+        return button;
+    }
+
+    private void tickRefresh() {
+        t.server.tick();
+    }
+
+    private boolean disabledInLastUpdate(String id) throws Exception {
+        return lastUpdate().getAsJsonObject("values").getAsJsonObject(id).get("disabled").getAsBoolean();
+    }
+
+    @Test
+    void aSlowActionGreysItsButtonAndRefusesASecondClick() throws Exception {
+        open(asyncButton());
+        click("slow", null);
+        assertEquals(1, calls.size());
+        tickRefresh();
+        assertTrue(disabledInLastUpdate("slow"));
+        t.clock.addAndGet(1000);
+        click("slow", null);
+        assertEquals(1, calls.size(), "still running");
+
+        futures.getFirst().complete(ClickResult.toast("Done"));
+        assertTrue(t.last().body().toString().contains("Done"), t.last().body().toString());
+        tickRefresh();
+        assertFalse(disabledInLastUpdate("slow"));
+        t.clock.addAndGet(1000);
+        click("slow", null);
+        assertEquals(2, calls.size());
+    }
+
+    @Test
+    void aRebuiltViewKeepsTheRunningButtonGrey() throws Exception {
+        values.put("tip", "one");
+        Element button = asyncButton();
+        button.tooltip = "{ext:demo.tip}";
+        open(button);
+        click("slow", null);
+        tickRefresh();
+        values.put("tip", "two");
+        api.refresh(TestServer.PLAYER);
+        tickRefresh();
+        assertTrue(disabledInLastUpdate("slow"));
+    }
+
+    @Test
+    void aFailedFutureAndAThrowingStartAreReported() throws Exception {
+        open(asyncButton());
+        click("slow", null);
+        futures.getFirst().completeExceptionally(new IllegalStateException("boom"));
+        assertEquals("mygui.error.command_failed", sent(Protocol.ERROR).getLast().body().get("key").getAsString());
+
+        ext.asyncAction("bad", ActionInfo.of("Bad"), click -> { throw new IllegalStateException("boom"); });
+        Element bad = el("bad", ElementType.BUTTON);
+        bad.action = new Action(ActionType.CALL, "demo:bad");
+        int errors = sent(Protocol.ERROR).size();
+        open(bad);
+        click("bad", null);
+        assertEquals(errors + 1, sent(Protocol.ERROR).size());
+    }
+
+    @Test
+    void noFutureCountsAsDone() throws Exception {
+        AtomicInteger runs = new AtomicInteger();
+        ext.asyncAction("none", ActionInfo.of("None"), click -> {
+            runs.incrementAndGet();
+            return null;
+        });
+        Element button = el("none", ElementType.BUTTON);
+        button.action = new Action(ActionType.CALL, "demo:none");
+        open(button);
+        click("none", null);
+        t.clock.addAndGet(1000);
+        click("none", null);
+        assertEquals(2, runs.get());
+    }
+
+    @Test
+    void anAnswerAfterTheTimeoutOrAfterClosingIsDropped() throws Exception {
+        open(asyncButton());
+        click("slow", null);
+        t.clock.addAndGet(31_000);
+        t.server.tick();
+        assertEquals("mygui.error.plugin_timeout", sent(Protocol.ERROR).getLast().body().get("key").getAsString());
+        int packets = t.platform.sent.size();
+        futures.getFirst().complete(ClickResult.toast("Late"));
+        assertFalse(t.last().body().toString().contains("Late"));
+        assertEquals(packets, t.platform.sent.size());
+
+        click("slow", null);
+        api.close(TestServer.PLAYER);
+        futures.getLast().complete(ClickResult.toast("Gone"));
+        assertFalse(t.last().body().toString().contains("Gone"));
+    }
+
+    @Test
+    void aRunningActionStaysGreyWhenTheGuiOpensAgain() throws Exception {
+        open(asyncButton());
+        click("slow", null);
+        api.close(TestServer.PLAYER);
+        assertEquals(OpenResult.OK, api.open(TestServer.PLAYER, "shop", Map.of()));
+        t.server.tick();
+        api.refresh(TestServer.PLAYER);
+        t.server.tick();
+        assertEquals(1, calls.size());
+        t.clock.addAndGet(1000);
+        click("slow", null);
+        assertEquals(1, calls.size());
+    }
+
+    @Test
+    void asyncRegistrationChecksLikeTheOther() {
+        assertThrows(IllegalArgumentException.class, () -> ext.asyncAction("Bad Id", ActionInfo.of("x"), c -> null));
+        assertThrows(IllegalArgumentException.class, () -> ext.asyncAction("a", null, c -> null));
+        assertThrows(IllegalArgumentException.class, () -> ext.asyncAction("a", ActionInfo.of("x"), null));
+        assertThrows(IllegalArgumentException.class, () -> ext.asyncAction("go", ActionInfo.of("x"), c -> null));
+        assertTrue(t.server.extensions().action("demo:go").isPresent());
+    }
+
+    @Test
+    void clickHelpersReadTheButtonsValues() {
+        ClickContext context = new ClickContext(TestServer.PLAYER, "g", "e", Map.of(), Map.of(), Map.of(), Map.of("n", " 12 ", "bad", "x", "empty", ""));
+        assertEquals(" 12 ", context.arg("n"));
+        assertNull(context.arg("none"));
+        assertEquals(12, context.intArg("n").orElseThrow());
+        assertTrue(context.intArg("bad").isEmpty());
+        assertTrue(context.intArg("none").isEmpty());
+        assertEquals("x", context.requireArg("bad"));
+        assertThrows(IllegalArgumentException.class, () -> context.requireArg("empty"));
+        assertThrows(IllegalArgumentException.class, () -> context.requireArg("none"));
+    }
+
+    @Test
+    void theServerSaysWhichApiItRuns() {
+        assertEquals(MyGuiApi.API_VERSION, api.apiVersion());
+    }
+
     // ---- What the view holds
 
     @Test

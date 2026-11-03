@@ -36,8 +36,14 @@ public final class ProvidedGuiMerge {
     /** Only sorts elements in the editor, players never see it. */
     private static final String FREE_FIELD = "group";
 
-    /** @param notes readable lines about what the update dropped */
-    public record Result(GuiDefinition gui, List<String> notes) {}
+    /** What an update dropped, in the admin's language through {@code key} and readable for the log through {@code text}. */
+    public record Note(String key, List<String> args, String text) {
+        public static Note of(String key, String text, String... args) {
+            return new Note(key, List.of(args), text);
+        }
+    }
+
+    public record Result(GuiDefinition gui, List<Note> notes) {}
 
     private ProvidedGuiMerge() {}
 
@@ -50,17 +56,17 @@ public final class ProvidedGuiMerge {
         GuiDefinition old = oldBase == null ? base : GuiCodec.copy(oldBase);
         GuiDefinition now = current == null ? old : GuiCodec.copy(current);
         EditPolicy policy = base.editPolicy;
-        List<String> notes = new ArrayList<>();
+        List<Note> notes = new ArrayList<>();
 
         JsonObject out = GuiCodec.toTree(base);
         JsonObject oldTree = GuiCodec.toTree(old), nowTree = GuiCodec.toTree(now);
         for (String field : GUI_FIELDS) {
             if (same(nowTree.get(field), oldTree.get(field))) continue;
             if (EditPolicy.allowsGui(policy, field)) put(out, field, nowTree.get(field));
-            else notes.add("GUI " + field + ": the admin's change was dropped, the plugin no longer releases it");
+            else notes.add(Note.of("mygui.update.gui_not_released", "GUI " + field + ": the admin's change was dropped, the plugin no longer releases it", field));
         }
         for (String field : guiLockedFields(nowTree)) {
-            if (!same(nowTree.get(field), oldTree.get(field))) notes.add("GUI " + field + ": the admin's change was dropped, only the plugin sets it");
+            if (!same(nowTree.get(field), oldTree.get(field))) notes.add(Note.of("mygui.update.gui_plugin_only", "GUI " + field + ": the admin's change was dropped, only the plugin sets it", field));
         }
 
         Map<String, JsonObject> oldElements = trees(old), nowElements = trees(now), baseElements = trees(base);
@@ -78,8 +84,8 @@ public final class ProvidedGuiMerge {
             String id = entry.getKey();
             if (baseElements.containsKey(id) || isCustom(id)) continue;
             JsonObject before = oldElements.get(id);
-            if (before == null) notes.add("Element " + id + ": not part of the plugin's file and without the custom prefix, dropped");
-            else if (!same(before, entry.getValue())) notes.add("Element " + id + ": the plugin removed it, the admin's changes went with it");
+            if (before == null) notes.add(Note.of("mygui.update.not_custom", "Element " + id + ": not part of the plugin's file and without the custom prefix, dropped", id));
+            else if (!same(before, entry.getValue())) notes.add(Note.of("mygui.update.removed", "Element " + id + ": the plugin removed it, the admin's changes went with it", id));
         }
         dropUnfitting(customs, base, notes);
         for (String id : customs.keySet()) elements.add(nowElements.get(id));
@@ -88,28 +94,28 @@ public final class ProvidedGuiMerge {
         return new Result(GuiCodec.GSON.fromJson(out, GuiDefinition.class), notes);
     }
 
-    private static JsonObject mergeElement(String id, JsonObject base, JsonObject old, JsonObject now, EditPolicy policy, List<String> notes) {
+    private static JsonObject mergeElement(String id, JsonObject base, JsonObject old, JsonObject now, EditPolicy policy, List<Note> notes) {
         if (now == null) {
-            if (old != null) notes.add("Element " + id + ": missing from the admin's version, the plugin's is back");
+            if (old != null) notes.add(Note.of("mygui.update.restored", "Element " + id + ": missing from the admin's version, the plugin's is back", id));
             return base;
         }
         if (old == null) {
-            if (!same(now, base)) notes.add("Element " + id + ": the plugin added this id, it replaces the element that had it");
+            if (!same(now, base)) notes.add(Note.of("mygui.update.replaced", "Element " + id + ": the plugin added this id, it replaces the element that had it", id));
             return base;
         }
         for (var group : GROUP_FIELDS.entrySet()) {
             for (String field : group.getValue()) {
                 if (same(now.get(field), old.get(field))) continue;
                 if (EditPolicy.allows(policy, id, group.getKey())) put(base, field, now.get(field));
-                else notes.add("Element " + id + ": change to " + field + " dropped, the plugin doesn't release " + group.getKey());
+                else notes.add(Note.of("mygui.update.not_released", "Element " + id + ": change to " + field + " dropped, the plugin doesn't release " + group.getKey(), id, field));
             }
         }
-        if (!same(function(now), function(old))) notes.add("Element " + id + ": change to its function dropped, only the plugin sets that");
+        if (!same(function(now), function(old))) notes.add(Note.of("mygui.update.function", "Element " + id + ": change to its function dropped, only the plugin sets that", id));
         return base;
     }
 
     /** Parents can depend on each other, so this repeats until nothing more goes. */
-    private static void dropUnfitting(Map<String, Element> customs, GuiDefinition base, List<String> notes) {
+    private static void dropUnfitting(Map<String, Element> customs, GuiDefinition base, List<Note> notes) {
         boolean changed = true;
         while (changed) {
             changed = false;
@@ -117,7 +123,7 @@ public final class ProvidedGuiMerge {
                 Element element = it.next().getValue();
                 boolean zone = insideZone(element, base);
                 if (zone && parentAllowed(element, base, customs.keySet())) continue;
-                notes.add("Element " + element.id + ": " + (zone ? "the element it was placed in is gone" : "no longer inside a zone") + ", dropped");
+                notes.add(Note.of(zone ? "mygui.update.parent_gone" : "mygui.update.zone_gone", "Element " + element.id + ": " + (zone ? "the element it was placed in is gone" : "no longer inside a zone") + ", dropped", element.id));
                 it.remove();
                 changed = true;
             }

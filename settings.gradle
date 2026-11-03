@@ -11,7 +11,7 @@ pluginManagement {
 
 rootProject.name = 'MyGUI'
 
-include 'api', 'common', 'server-core', 'server-paper', 'client-common', 'client-mc26'
+include 'api', 'common', 'server-core', 'server-paper', 'client-common', 'client-mc26', 'testkit'
 // Example and test fixture for the plugin API, only test-env/run.ps1 deploys it
 include 'sample-plugin'
 project(':sample-plugin').projectDir = file('test-env/sample-plugin')

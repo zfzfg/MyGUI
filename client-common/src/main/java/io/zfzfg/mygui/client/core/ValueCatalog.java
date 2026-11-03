@@ -35,7 +35,7 @@ public final class ValueCatalog {
     public record ValueEntry(String key, String label, String sample) {}
 
     /** Ordered for reading, {@code Placeholders} only has unordered sets. */
-    static final List<String> BUILT_IN = List.of("player", "online", "max_players", "world", "ping", "tps",
+    static final List<String> BUILT_IN = List.of("player", "online", "max_players", "world", "ping", "tps", "gui.id",
             "stat:deaths", "stat:mob_kills", "stat:player_kills", "stat:play_time", "stat:jump");
     private static final List<String> DEFAULT_COLUMNS = List.of("rank", "name", "value");
 

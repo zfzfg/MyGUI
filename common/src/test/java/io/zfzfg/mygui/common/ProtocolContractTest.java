@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * raise {@link Protocol#VERSION} and update docs/ARCHITEKTUR.md. Either way, update the lists here on purpose.
  */
 class ProtocolContractTest {
-    private static final int VERSION = 6;
+    private static final int VERSION = 7;
 
     private static final Map<String, String> CONSTANTS = Map.ofEntries(
             Map.entry("NAMESPACE", "mygui"), Map.entry("CHANNEL", "mygui:main"),
@@ -73,7 +73,7 @@ class ProtocolContractTest {
         body.addProperty("locale", "de_de");
         byte[] packet = EnvelopeCodec.encode(new Envelope(VERSION, "hello", "r1", body));
         assertEquals(0, packet[0]);
-        assertEquals("{\"p\":6,\"t\":\"hello\",\"id\":\"r1\",\"body\":{\"protocol\":6,\"locale\":\"de_de\"}}",
+        assertEquals("{\"p\":7,\"t\":\"hello\",\"id\":\"r1\",\"body\":{\"protocol\":7,\"locale\":\"de_de\"}}",
                 new String(packet, 1, packet.length - 1, StandardCharsets.UTF_8));
     }
 

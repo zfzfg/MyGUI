@@ -73,13 +73,14 @@ class SchemaGoldenTest {
         List<String> unused = new ArrayList<>();
         check(GuiDefinition.class, List.of(gui), Set.of(), unused);
         check(GuiDefinition.Background.class, List.of(gui.background), Set.of(), unused);
-        check(Element.class, gui.elements, Set.of("disabled", "rowIndex", "rowTemplate"), unused);
+        check(Element.class, gui.elements, Set.of("disabled", "selected", "count", "rowIndex", "rowTemplate"), unused);
         check(Element.Bindings.class, gui.elements.stream().map(e -> e.bind).filter(Objects::nonNull).toList(), Set.of(), unused);
         check(EditPolicy.class, List.of(gui.editPolicy), Set.of(), unused);
         check(Style.class, gui.elements.stream().map(e -> e.style).toList(), Set.of(), unused);
         check(Action.class, gui.elements.stream().map(e -> e.action).filter(Objects::nonNull).toList(), Set.of("inputs"), unused);
         check(Anim.class, gui.elements.stream().map(e -> e.anim).filter(Objects::nonNull).toList(), Set.of(), unused);
         check(Element.ListConfig.class, gui.elements.stream().map(e -> e.list).filter(Objects::nonNull).toList(), Set.of(), unused);
+        check(Element.StackConfig.class, gui.elements.stream().map(e -> e.stack).filter(Objects::nonNull).toList(), Set.of(), unused);
         assertEquals(List.of(), unused, "add these to the newest schema/vN.json");
     }
 

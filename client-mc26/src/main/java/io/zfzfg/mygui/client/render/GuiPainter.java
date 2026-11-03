@@ -5,6 +5,7 @@ import io.zfzfg.mygui.client.core.AnimFrame;
 import io.zfzfg.mygui.client.core.ImageFit;
 import io.zfzfg.mygui.client.core.Skin;
 import io.zfzfg.mygui.client.core.StyleResolver;
+import io.zfzfg.mygui.client.core.TextFit;
 import io.zfzfg.mygui.client.ui.Tr;
 import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.common.Colors;
@@ -49,6 +50,8 @@ public final class GuiPainter {
         public final Map<String, Integer> scrolls = new HashMap<>();
         /** When the GUI opened, 0 = no appear effects. */
         public long openedAt;
+        /** Whether a field this button reads holds input not sent yet. */
+        public java.util.function.Predicate<Element> hasUnsaved = e -> false;
 
         /** What a field holds right now, in the form the server expects. */
         public String value(Element e) {
@@ -222,9 +225,11 @@ public final class GuiPainter {
                 }
             }
             case BUTTON -> {
-                if (pressed) SkinPainter.inset(g, r.x, r.y, r.w, r.h, color, edge);
+                // Selected looks held down, like the tab of the open page
+                boolean down = pressed || StyleResolver.isSelected(e);
+                if (down) SkinPainter.inset(g, r.x, r.y, r.w, r.h, color, edge);
                 else SkinPainter.raised(g, r.x, r.y, r.w, r.h, color, edge, 1);
-                if (!hovered && !pressed) skinSurface(g, e, skin, r, color);
+                if (!hovered && !down) skinSurface(g, e, skin, r, color);
                 return false;
             }
             case TOGGLE -> {
@@ -296,6 +301,7 @@ public final class GuiPainter {
                     pose.translate(r.x + (r.w - 16 * s) / 2, r.y + (r.h - 16 * s) / 2);
                     pose.scale(s, s);
                     g.item(stack, 0, 0);
+                    if (e.count != null) g.itemDecorations(font, stack, 0, 0, e.count);
                     pose.popMatrix();
                 }
             }
@@ -309,6 +315,16 @@ public final class GuiPainter {
                     textLeft = r.x + 5 + s;
                 }
                 textBlock(g, font, e, text, textLeft, r.y + (pressed ? 1 : 0), r.right() - 4 - textLeft, r.h, textColor, true, skin);
+            }
+            case PROGRESS -> {
+                if (skin != null) SkinPainter.inset(g, r.x, r.y, r.w, r.h, color, border);
+                else box(g, r, color, border);
+                long min = InputRules.min(e), max = InputRules.max(e);
+                double v = e.value == null || e.value.isNaN() ? min : e.value;
+                double t = max > min ? Math.clamp((v - min) / (max - min), 0, 1) : 0;
+                int inner = Math.max(0, r.w - 2), filled = (int) Math.round(t * inner);
+                if (filled > 0 && r.h > 2) g.fill(r.x + 1, r.y + 1, r.x + 1 + filled, r.bottom() - 1, a(StyleResolver.barColor(e, skin)));
+                textBlock(g, font, e, text, r.x + 2, r.y, r.w - 4, r.h, textColor, true, skin);
             }
             case LABEL -> {
                 if ((color >>> 24) != 0) g.fill(r.x, r.y, r.right(), r.bottom(), color);
@@ -362,6 +378,7 @@ public final class GuiPainter {
                 }
             }
         }
+        if (state != null && e.style != null && Boolean.TRUE.equals(e.style.highlightDirty) && state.hasUnsaved.test(e)) g.outline(r.x, r.y, r.w, r.h, a(StyleResolver.accent(skin)));
         if (Boolean.TRUE.equals(e.disabled)) g.fill(r.x, r.y, r.right(), r.bottom(), 0x880B1017);
     }
 
@@ -405,7 +422,7 @@ public final class GuiPainter {
         int innerW = w / scale, innerH = h / scale;
         List<FormattedCharSequence> lines = font.split(Component.literal(text), Math.max(1, innerW));
         int maxLines = Math.max(1, (innerH + 1) / 10);
-        if (lines.size() > maxLines) lines = lines.subList(0, maxLines);
+        if (lines.size() > maxLines) lines = cutLines(font, text, lines, maxLines, innerW);
         int blockH = lines.size() * 10 - 2;
         int top = centerVertically || lines.size() == 1 ? (innerH - blockH) / 2 : 0;
         // Scissor vor der eigenen Verschiebung setzen – er wird mit der aktuellen Pose umgerechnet
@@ -426,6 +443,16 @@ public final class GuiPainter {
         }
         pose.popMatrix();
         g.disableScissor();
+    }
+
+    /** What doesn't fit ends in an ellipsis, so a cut text doesn't look finished. */
+    private static List<FormattedCharSequence> cutLines(Font font, String text, List<FormattedCharSequence> lines, int maxLines, int width) {
+        List<FormattedCharSequence> out = new java.util.ArrayList<>(lines.subList(0, maxLines));
+        var plain = font.getSplitter().splitLines(text, Math.max(1, width), net.minecraft.network.chat.Style.EMPTY);
+        if (plain.size() < maxLines) return out;
+        String last = TextFit.ellipsize(plain.get(maxLines - 1).getString(), font::width, width);
+        out.set(maxLines - 1, Component.literal(last).getVisualOrderText());
+        return out;
     }
 
     /** Für Editor-Hinweise: Name eines Elementtyps. */

@@ -57,6 +57,10 @@ public class MyGuiE2E implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext ctx) {
+        if (System.getProperty(MyGuiRender.FILE) != null) {
+            MyGuiRender.leaveQuickPlay(ctx);
+            return;
+        }
         // The run inherits --quickPlayMultiplayer from the client config, so the game is already connecting
         ctx.waitFor(mc -> mc.player != null && ClientSession.isCreator(), 1200);
 
@@ -372,6 +376,17 @@ public class MyGuiE2E implements FabricClientGameTest {
         if (opened.find("on_note").isPresent()) throw new AssertionError("visible:false reached the player");
         if (opened.find("bump").orElseThrow().action.ref != null || opened.editPolicy != null) throw new AssertionError("the player view keeps server-side fields: " + GuiCodec.toJson(opened));
         ctx.takeScreenshot("plugin_gui_open");
+        statesOnOpen(ctx, opened);
+
+        // A greyed button refuses a click, however it gets sent. A count of 1 below would be the first sign it ran.
+        click(ctx, opened, "locked");
+        ctx.waitTicks(10);
+        if (!showsText(shownGui(ctx), "Clicks: 0")) throw new AssertionError("a click on a greyed button ran");
+
+        // The player moves a bound slider without saving. What the server sends next must not take it back.
+        mouseClick(ctx, opened, 180, 168);
+        ctx.waitTicks(2);
+        String moved = fieldValue(ctx, "kept");
 
         // run.ps1 e2e-full finds this click in the server log
         click(ctx, opened, "bump");
@@ -379,6 +394,17 @@ public class MyGuiE2E implements FabricClientGameTest {
         waitForShown(ctx, gui -> Boolean.TRUE.equals(gui.find("on").map(e -> e.checked).orElse(null)), "the bound toggle did not follow");
         waitForShown(ctx, gui -> gui.find("on_note").isPresent(), "the bound element did not appear");
         ctx.takeScreenshot("plugin_gui_after_click");
+        if (!moved.equals(fieldValue(ctx, "kept"))) throw new AssertionError("an update reset unsaved input: " + moved + " became " + fieldValue(ctx, "kept"));
+        waitForShown(ctx, gui -> !Boolean.TRUE.equals(gui.find("locked").orElseThrow().disabled), "the button did not become active");
+        waitForShown(ctx, gui -> gui.find("only_on").map(e -> e.rect.y).orElse(0) == 205 && gui.find("always").orElseThrow().rect.y == 216, "the stack did not open up");
+        if (!"success".equals(shownGui(ctx).find("bar").orElseThrow().style.variant)) throw new AssertionError("the bound variant did not change");
+
+        // Answers from another thread: the button goes grey, comes back, and the value went out
+        GuiDefinition slowGui = shownGui(ctx);
+        click(ctx, slowGui, "save");
+        waitForShown(ctx, gui -> Boolean.TRUE.equals(gui.find("save").orElseThrow().disabled), "the running action did not grey its button");
+        ctx.takeScreenshot("plugin_gui_running");
+        waitForShown(ctx, gui -> !Boolean.TRUE.equals(gui.find("save").orElseThrow().disabled), "the button stayed grey after the answer");
 
         // The GUI stays, but what the plugin answered is gone: its value shows as a placeholder and its button does nothing
         ctx.runOnClient(mc -> mc.player.connection.sendCommand("demo disable"));
@@ -441,6 +467,38 @@ public class MyGuiE2E implements FabricClientGameTest {
             s.mouseClicked(event, false);
             s.mouseReleased(event);
         });
+    }
+
+    /** What the first view of the sample's GUI has to hold, for each thing a plugin can ask for. */
+    private void statesOnOpen(ClientGameTestContext ctx, GuiDefinition opened) {
+        if (!Boolean.TRUE.equals(opened.find("tab").orElseThrow().selected)) throw new AssertionError("the fragment's tab doesn't know its page: " + GuiCodec.toJson(opened));
+        if (!Boolean.TRUE.equals(opened.find("locked").orElseThrow().disabled)) throw new AssertionError("bind.enabled did not grey the button");
+        if (!"warning".equals(opened.find("bar").orElseThrow().style.variant)) throw new AssertionError("bind.variant did not reach the bar");
+        if (!showsText(opened, "Nothing here")) throw new AssertionError("the empty list shows no text");
+        if (opened.find("slot~0").orElseThrow().item != null || opened.find("slot~0").orElseThrow().action != null) throw new AssertionError("a free slot is not empty");
+        if (!"minecraft:diamond".equals(opened.find("slot~1").orElseThrow().item) || !"32".equals(opened.find("slot~1").orElseThrow().count)) throw new AssertionError("the slot lost its row");
+        if (opened.find("slot~3").orElseThrow().count != null) throw new AssertionError("a count of one shows a number");
+        if (opened.find("only_on").isPresent() || opened.find("always").orElseThrow().rect.y != 205) throw new AssertionError("the stack left a gap");
+        if (opened.find("stack").orElseThrow().stack != null) throw new AssertionError("the stack settings reached the player");
+    }
+
+    private String fieldValue(ClientGameTestContext ctx, String id) {
+        return ctx.computeOnClient(mc -> {
+            try {
+                var field = PlayerGuiScreen.class.getDeclaredField("state");
+                field.setAccessible(true);
+                io.zfzfg.mygui.client.render.GuiPainter.State state = (io.zfzfg.mygui.client.render.GuiPainter.State) field.get(mc.gui.screen());
+                return state.value(shownGui0(mc).find(id).orElseThrow());
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+    }
+
+    private static GuiDefinition shownGui0(net.minecraft.client.Minecraft mc) throws ReflectiveOperationException {
+        var field = PlayerGuiScreen.class.getDeclaredField("gui");
+        field.setAccessible(true);
+        return (GuiDefinition) field.get(mc.gui.screen());
     }
 
     private void click(ClientGameTestContext ctx, GuiDefinition g, String id) {

@@ -7,6 +7,7 @@ import io.zfzfg.mygui.common.InputRules;
 import io.zfzfg.mygui.common.Skins;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.Placeholders;
+import io.zfzfg.mygui.common.StackLayout;
 import io.zfzfg.mygui.common.model.Action;
 import io.zfzfg.mygui.common.model.Anim;
 import io.zfzfg.mygui.common.model.ActionType;
@@ -95,6 +96,11 @@ public final class GuiValidator {
                     } else if (context.sourceExists() != null && !context.sourceExists().test(e.list.source)) {
                         out.add(new ValidationIssue(id, "mygui.validation.list_source", e.list.source));
                     }
+                    if (e.list.emptyText != null && e.list.emptyText.length() > Limits.MAX_TEXT_LENGTH)
+                        out.add(new ValidationIssue(id, "mygui.validation.text_length", Limits.MAX_TEXT_LENGTH));
+                    checkPlaceholders(out, id, e.list.emptyText, e, gui, context, false);
+                    if (e.list.slots != null && (e.list.slots < 1 || e.list.limit == null || e.list.slots > e.list.limit))
+                        out.add(new ValidationIssue(id, "mygui.validation.list_slots"));
                     if (e.list.limit == null || e.list.limit < 1 || e.list.limit > Limits.MAX_LIST_LIMIT) {
                         out.add(new ValidationIssue(id, "mygui.validation.list_limit", Limits.MAX_LIST_LIMIT));
                     }
@@ -118,6 +124,9 @@ public final class GuiValidator {
                 color(out, id, s.hoverTextColor);
                 color(out, id, s.border);
                 color(out, id, s.color2);
+                color(out, id, s.selectedColor);
+                color(out, id, s.barColor);
+                if (s.variant != null && !Style.VARIANTS.contains(s.variant)) out.add(new ValidationIssue(id, "mygui.validation.variant"));
                 if (s.fit != null && !FITS.contains(s.fit)) out.add(new ValidationIssue(id, "mygui.validation.fit"));
                 texture(out, id, s.icon);
                 if (s.skin != null && !Skins.isValid(s.skin)) out.add(new ValidationIssue(id, "mygui.validation.skin"));
@@ -138,6 +147,7 @@ public final class GuiValidator {
                 out.add(new ValidationIssue(id, "mygui.validation.anim", Limits.MAX_ANIM_MS));
             if (e.group != null && !Ids.isValid(e.group)) out.add(new ValidationIssue(id, "mygui.validation.group"));
             input(out, id, e);
+            stack(out, id, e, gui);
             if (e.playerEditable != null) {
                 for (String p : e.playerEditable)
                     if (p == null || !Style.PLAYER_EDITABLE.contains(p)) out.add(new ValidationIssue(id, "mygui.validation.player_editable"));
@@ -157,8 +167,9 @@ public final class GuiValidator {
     private static void bindings(List<ValidationIssue> out, String id, Element e, GuiDefinition gui, ValidationContext context) {
         Element.Bindings b = e.bind;
         if (b == null) return;
-        boolean input = e.type == ElementType.SLIDER || e.type == ElementType.TOGGLE || e.type == ElementType.TEXT_INPUT;
-        boolean ranged = e.type == ElementType.SLIDER || (e.type == ElementType.TEXT_INPUT && InputRules.INTEGER.equals(e.inputType));
+        boolean progress = e.type == ElementType.PROGRESS;
+        boolean input = progress || e.type == ElementType.SLIDER || e.type == ElementType.TOGGLE || e.type == ElementType.TEXT_INPUT;
+        boolean ranged = progress || e.type == ElementType.SLIDER || (e.type == ElementType.TEXT_INPUT && InputRules.INTEGER.equals(e.inputType));
         boolean icon = e.type == ElementType.BUTTON || e.type == ElementType.IMAGE;
         bindKey(out, id, b.value, input, e, gui, context);
         bindKey(out, id, b.min, ranged, e, gui, context);
@@ -166,6 +177,14 @@ public final class GuiValidator {
         bindKey(out, id, b.visible, true, e, gui, context);
         bindKey(out, id, b.item, e.type == ElementType.ITEM, e, gui, context);
         bindKey(out, id, b.icon, icon, e, gui, context);
+        boolean mark = e.type == ElementType.BUTTON || e.type == ElementType.PANEL || e.type == ElementType.IMAGE || e.type == ElementType.ITEM;
+        boolean tinted = progress || e.type == ElementType.BUTTON || e.type == ElementType.PANEL || e.type == ElementType.LABEL;
+        bindKey(out, id, b.selected, mark, e, gui, context);
+        bindKey(out, id, b.enabled, e.type.isClickable(), e, gui, context);
+        bindKey(out, id, b.variant, tinted, e, gui, context);
+        bindKey(out, id, b.count, e.type == ElementType.ITEM, e, gui, context);
+        if (b.selectedValue != null && (b.selected == null || b.selectedValue.length() > Limits.MAX_TEXT_LENGTH))
+            out.add(new ValidationIssue(id, "mygui.validation.bind_selected_value", Limits.MAX_TEXT_LENGTH));
     }
 
     private static void bindKey(List<ValidationIssue> out, String id, String key, boolean fits, Element e, GuiDefinition gui, ValidationContext context) {
@@ -185,7 +204,7 @@ public final class GuiValidator {
         if (outsideBounds(e.min) || outsideBounds(e.max) || outsideBounds(e.value))
             out.add(new ValidationIssue(id, "mygui.validation.input_bounds", InputRules.MAX_BOUND));
         // A slider without values falls back to the defaults, so one value alone can already conflict with them
-        boolean ranged = slider || (number && e.min != null && e.max != null);
+        boolean ranged = slider || e.type == ElementType.PROGRESS || (number && e.min != null && e.max != null);
         if ((e.min != null && e.max != null && e.min >= e.max) || (ranged && InputRules.min(e) >= InputRules.max(e)))
             out.add(new ValidationIssue(id, "mygui.validation.slider_range"));
         else if (ranged && e.step != null && (e.step < 1 || e.step > InputRules.max(e) - InputRules.min(e)))
@@ -195,6 +214,29 @@ public final class GuiValidator {
         if (e.maxLength != null && (e.maxLength < 1 || e.maxLength > Limits.MAX_TEXT_LENGTH))
             out.add(new ValidationIssue(id, "mygui.validation.input_length", Limits.MAX_TEXT_LENGTH));
         if (Boolean.TRUE.equals(e.persist) && !InputRules.canPersist(e)) out.add(new ValidationIssue(id, "mygui.validation.input_persist"));
+    }
+
+    private static void stack(List<ValidationIssue> out, String id, Element e, GuiDefinition gui) {
+        if (e.stack != null) {
+            boolean fits = e.type == ElementType.PANEL || (e.type == ElementType.SCROLL && e.list == null);
+            if (!fits) out.add(new ValidationIssue(id, "mygui.validation.stack_type"));
+            boolean known = e.stack.dir == null || StackLayout.COLUMN.equals(e.stack.dir) || StackLayout.ROW.equals(e.stack.dir);
+            if (!known || outsideSpacing(e.stack.gap) || outsideSpacing(e.stack.padding)) out.add(new ValidationIssue(id, "mygui.validation.stack_values", StackLayout.MAX_SPACING));
+            // A scroll grows downward, so only its width can run out
+            boolean row = StackLayout.ROW.equals(e.stack.dir);
+            if (fits && e.rect != null && (e.type == ElementType.PANEL || row) && StackLayout.extent(e, gui.elements) > (row ? e.rect.w : e.rect.h))
+                out.add(new ValidationIssue(id, "mygui.validation.stack_overflow"));
+        }
+        if (e.stackIn == null) return;
+        Element container = gui.find(e.stackIn).orElse(null);
+        boolean scroll = container != null && container.type == ElementType.SCROLL;
+        // A scroll's members have to be its children to scroll along, a panel has no children
+        boolean placed = container != null && container.stack != null && e.stack == null && (scroll ? e.stackIn.equals(e.parent) : e.parent == null);
+        if (!placed) out.add(new ValidationIssue(id, "mygui.validation.stack_target", e.stackIn));
+    }
+
+    private static boolean outsideSpacing(Integer value) {
+        return value != null && (value < 0 || value > StackLayout.MAX_SPACING);
     }
 
     private static boolean outsideBounds(Double value) {
@@ -291,6 +333,8 @@ public final class GuiValidator {
         if (a.confirm != null && a.confirm.length() > Limits.MAX_TEXT_LENGTH)
             out.add(new ValidationIssue(id, "mygui.validation.text_length", Limits.MAX_TEXT_LENGTH));
         if (a.feedback != null && a.feedback.length() > Limits.MAX_TEXT_LENGTH)
+            out.add(new ValidationIssue(id, "mygui.validation.text_length", Limits.MAX_TEXT_LENGTH));
+        if ((a.confirmYes != null && a.confirmYes.length() > Limits.MAX_TEXT_LENGTH) || (a.confirmNo != null && a.confirmNo.length() > Limits.MAX_TEXT_LENGTH))
             out.add(new ValidationIssue(id, "mygui.validation.text_length", Limits.MAX_TEXT_LENGTH));
         if (a.cooldown != null && (a.cooldown < 0 || a.cooldown > Limits.MAX_COOLDOWN_SECONDS))
             out.add(new ValidationIssue(id, "mygui.validation.cooldown", Limits.MAX_COOLDOWN_SECONDS));

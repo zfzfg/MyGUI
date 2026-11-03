@@ -2,6 +2,7 @@ package io.zfzfg.mygui.server;
 
 import io.zfzfg.mygui.api.ActionHandler;
 import io.zfzfg.mygui.api.ActionInfo;
+import io.zfzfg.mygui.api.AsyncActionHandler;
 import io.zfzfg.mygui.api.DataSource;
 import io.zfzfg.mygui.api.ValueContext;
 import io.zfzfg.mygui.api.ValueSource;
@@ -30,8 +31,11 @@ public final class ExtensionRegistry {
     private static final Pattern NAMESPACE = Pattern.compile("[a-z0-9_]{1,16}");
     private static final Pattern ACTION_ID = Pattern.compile("[a-z0-9_]{1,32}");
 
-    /** @param ref {@code namespace:id} */
-    public record RegisteredAction(String owner, String ref, ActionInfo info, ActionHandler handler) {
+    /**
+     * @param ref     {@code namespace:id}
+     * @param handler null when {@code async} does the work
+     */
+    public record RegisteredAction(String owner, String ref, ActionInfo info, ActionHandler handler, AsyncActionHandler async) {
         /** Null when the action asks for none. */
         public String permission() {
             String node = info.permission();
@@ -47,12 +51,15 @@ public final class ExtensionRegistry {
         private ValueSource values;
         private boolean active = true;
 
+        private final Map<String, String> fragments = new HashMap<>();
+
         private Extension(String owner, String namespace) {
             this.owner = owner;
             this.namespace = namespace;
         }
 
         public String owner() { return owner; }
+        public Map<String, String> fragments() { return fragments; }
         public String namespace() { return namespace; }
         public boolean active() { return active; }
         public List<RegisteredAction> actions() { return List.copyOf(actions.values()); }
@@ -90,10 +97,20 @@ public final class ExtensionRegistry {
     }
 
     void addAction(Extension extension, String id, ActionInfo info, ActionHandler handler) {
+        if (handler == null) throw new IllegalArgumentException("Action " + id + " needs info and a handler");
+        put(extension, id, info, handler, null);
+    }
+
+    void addAction(Extension extension, String id, ActionInfo info, AsyncActionHandler handler) {
+        if (handler == null) throw new IllegalArgumentException("Action " + id + " needs info and a handler");
+        put(extension, id, info, null, handler);
+    }
+
+    private void put(Extension extension, String id, ActionInfo info, ActionHandler handler, AsyncActionHandler async) {
         if (id == null || !ACTION_ID.matcher(id).matches()) throw new IllegalArgumentException("Action id must match [a-z0-9_]{1,32}: " + id);
-        if (info == null || handler == null) throw new IllegalArgumentException("Action " + id + " needs info and a handler");
+        if (info == null) throw new IllegalArgumentException("Action " + id + " needs info and a handler");
         if (extension.actions.containsKey(id)) throw new IllegalArgumentException("Action already registered: " + id);
-        extension.actions.put(id, new RegisteredAction(extension.owner, extension.namespace + ":" + id, info, handler));
+        extension.actions.put(id, new RegisteredAction(extension.owner, extension.namespace + ":" + id, info, handler, async));
     }
 
     void setValues(Extension extension, ValueSource source) {
@@ -129,6 +146,12 @@ public final class ExtensionRegistry {
 
     public List<Extension> all() {
         return List.copyOf(extensions.values());
+    }
+
+    /** What the extension of this namespace registered, for installing without a call from the plugin. */
+    public Map<String, String> fragments(String namespace) {
+        Extension extension = extensions.get(namespace);
+        return extension == null ? Map.of() : extension.fragments();
     }
 
     public Optional<String> ownerOf(String namespace) {

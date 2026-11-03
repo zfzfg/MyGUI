@@ -332,13 +332,14 @@ class EditLocksTest {
         Element number = element("c", ElementType.TEXT_INPUT, 0, 0, 1, 1), text = element("d", ElementType.TEXT_INPUT, 0, 0, 1, 1);
         number.inputType = "integer";
         assertEquals(List.of("value", "min", "max", "visible"), BindFields.fieldsFor(slider));
-        assertEquals(List.of("value", "visible"), BindFields.fieldsFor(toggle));
+        assertEquals(List.of("value", "visible", "enabled"), BindFields.fieldsFor(toggle));
         assertEquals(List.of("value", "min", "max", "visible"), BindFields.fieldsFor(number));
         assertEquals(List.of("value", "visible"), BindFields.fieldsFor(text));
-        assertEquals(List.of("item", "visible"), BindFields.fieldsFor(element("e", ElementType.ITEM, 0, 0, 1, 1)));
-        assertEquals(List.of("icon", "visible"), BindFields.fieldsFor(element("f", ElementType.BUTTON, 0, 0, 1, 1)));
-        assertEquals(List.of("icon", "visible"), BindFields.fieldsFor(element("g", ElementType.IMAGE, 0, 0, 1, 1)));
-        assertEquals(List.of("visible"), BindFields.fieldsFor(element("h", ElementType.LABEL, 0, 0, 1, 1)));
+        assertEquals(List.of("item", "count", "visible", "enabled", "selected", "selected_value"), BindFields.fieldsFor(element("e", ElementType.ITEM, 0, 0, 1, 1)));
+        assertEquals(List.of("icon", "visible", "enabled", "selected", "selected_value", "variant"), BindFields.fieldsFor(element("f", ElementType.BUTTON, 0, 0, 1, 1)));
+        assertEquals(List.of("icon", "visible", "enabled", "selected", "selected_value"), BindFields.fieldsFor(element("g", ElementType.IMAGE, 0, 0, 1, 1)));
+        assertEquals(List.of("visible", "variant"), BindFields.fieldsFor(element("h", ElementType.LABEL, 0, 0, 1, 1)));
+        assertEquals(List.of("value", "min", "max", "visible", "variant"), BindFields.fieldsFor(element("i", ElementType.PROGRESS, 0, 0, 1, 1)));
     }
 
     @Test

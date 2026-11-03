@@ -28,6 +28,8 @@ final class SchemaMigrator {
         if (from < 7) obj.addProperty("schema", 7);
         // Schema 8 adds plugin calls, bindings, list columns and edit policies. All optional, old GUIs stay as they are.
         if (from < 8) obj.addProperty("schema", 8);
+        // Schema 9 adds element states, list extras and dialog texts. All optional, old GUIs stay as they are.
+        if (from < 9) obj.addProperty("schema", 9);
         return obj;
     }
 

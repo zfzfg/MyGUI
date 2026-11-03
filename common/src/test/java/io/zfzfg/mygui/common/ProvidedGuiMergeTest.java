@@ -75,7 +75,7 @@ class ProvidedGuiMergeTest {
         next.elements.removeIf(e -> e.id.equals("go"));
         ProvidedGuiMerge.Result result = ProvidedGuiMerge.merge(base(), now, next);
         assertTrue(result.gui().find("go").isEmpty());
-        assertTrue(result.notes().stream().anyMatch(n -> n.contains("go")));
+        assertTrue(result.notes().stream().anyMatch(n -> n.text().contains("go") && n.args().contains("go") && n.key().startsWith("mygui.update.")));
     }
 
     @Test

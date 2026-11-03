@@ -1,9 +1,10 @@
 {
-  "schema": 8,
+  "schema": 9,
   "id": "demo-panel",
   "title": "Crate {param.crate}",
-  "size": { "w": 220, "h": 150 },
+  "size": { "w": 220, "h": 236 },
   "access": { "mode": "all" },
+  "include": [{ "fragment": "demo-nav" }],
   "editPolicy": {
     "gui": ["title", "background"],
     "defaults": ["style"],
@@ -21,6 +22,20 @@
     },
     { "id": "items", "type": "scroll", "rect": { "x": 116, "y": 8, "w": 96, "h": 66 }, "list": { "source": "demo-items", "limit": 10, "rowHeight": 12 } },
     { "id": "item_row", "type": "label", "text": "{row.name}", "parent": "items", "rect": { "x": 118, "y": 10, "w": 90, "h": 10 } },
-    { "id": "admin_area", "type": "panel", "rect": { "x": 8, "y": 82, "w": 204, "h": 60 } }
+    { "id": "admin_area", "type": "panel", "rect": { "x": 8, "y": 82, "w": 204, "h": 60 } },
+
+    { "id": "bar", "type": "progress", "text": "{ext:demo.clicks}/5", "min": 0, "max": 5, "bind": { "value": "ext:demo.clicks", "variant": "ext:demo.state" }, "rect": { "x": 8, "y": 146, "w": 100, "h": 12 } },
+    {
+      "id": "locked", "type": "button", "text": "Needs on", "rect": { "x": 8, "y": 162, "w": 100, "h": 14 }, "bind": { "enabled": "ext:demo.on" },
+      "action": { "type": "call", "ref": "demo:bump", "args": { "crate": "{param.crate}" }, "confirm": "Really?", "confirmDanger": true, "confirmYes": "Do it", "confirmNo": "Keep it" }
+    },
+    { "id": "kept", "type": "slider", "min": 0, "max": 100, "tooltip": "Clicks: {ext:demo.clicks}", "bind": { "value": "ext:demo.clicks" }, "rect": { "x": 116, "y": 162, "w": 96, "h": 12 } },
+    { "id": "save", "type": "button", "text": "Slow save", "style": { "highlightDirty": true }, "rect": { "x": 116, "y": 178, "w": 96, "h": 14 }, "action": { "type": "call", "ref": "demo:slow", "args": { "value": "{input.kept}" } } },
+    { "id": "none", "type": "scroll", "rect": { "x": 116, "y": 196, "w": 96, "h": 14 }, "list": { "source": "demo-none", "limit": 5, "rowHeight": 12, "emptyText": "Nothing here" } },
+    { "id": "grid", "type": "scroll", "rect": { "x": 8, "y": 180, "w": 80, "h": 20 }, "list": { "source": "demo-slots", "limit": 4, "rowHeight": 18, "columns": 4, "columnWidth": 18, "slots": 4 } },
+    { "id": "slot", "type": "item", "parent": "grid", "item": "{row.item}", "bind": { "count": "row.count" }, "rect": { "x": 9, "y": 181, "w": 16, "h": 16 } },
+    { "id": "stack", "type": "panel", "rect": { "x": 8, "y": 204, "w": 100, "h": 28 }, "stack": { "dir": "column", "gap": 1, "padding": 1 } },
+    { "id": "only_on", "type": "label", "text": "Only when on", "stackIn": "stack", "bind": { "visible": "ext:demo.on" }, "rect": { "x": 10, "y": 205, "w": 90, "h": 10 } },
+    { "id": "always", "type": "label", "text": "Always", "stackIn": "stack", "rect": { "x": 10, "y": 216, "w": 90, "h": 10 } }
   ]
 }

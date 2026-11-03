@@ -8,6 +8,7 @@ import io.zfzfg.mygui.common.Colors;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.Rect;
+import io.zfzfg.mygui.common.model.Style;
 import io.zfzfg.mygui.common.protocol.Chunks;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -22,6 +23,108 @@ import java.time.Instant;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ClientPiecesTest {
+    @Test
+    void aCutLineEndsInAnEllipsisInsideTheWidth() {
+        assertEquals("abc…", TextFit.ellipsize("abcdef", String::length, 4));
+        assertEquals("abcdef…", TextFit.ellipsize("abcdef", String::length, 40));
+        assertEquals("ab…", TextFit.ellipsize("ab cd", String::length, 4), "no space before the dots");
+        assertEquals("…", TextFit.ellipsize("abcdef", String::length, 0));
+    }
+
+    @Test
+    void aStateWinsOverTheAuthoredFillButNotOverThePlayersChoice() {
+        Element button = new Element("b", ElementType.BUTTON, new Rect());
+        button.style.color = "#FF000001";
+        int authored = StyleResolver.color(button, null);
+        button.style.variant = "danger";
+        int danger = StyleResolver.color(button, null);
+        assertNotEquals(authored, danger);
+        button.selected = true;
+        assertEquals(danger, StyleResolver.color(button, null), "no own colour: selected only marks the outline");
+        button.style.selectedColor = "#FF000002";
+        assertEquals(0xFF000002, StyleResolver.color(button, null));
+
+        button.playerEditable = java.util.List.of("style.color");
+        JsonObject own = new JsonObject();
+        own.addProperty("style.color", "#FF000003");
+        assertEquals(0xFF000003, StyleResolver.color(button, own));
+    }
+
+    @Test
+    void aStatesHoverFollowsItsFillNotTheAuthoredHover() {
+        Element button = new Element("b", ElementType.BUTTON, new Rect());
+        button.style.hoverColor = "#FF000001";
+        assertEquals(0xFF000001, StyleResolver.hoverColor(button, null));
+        button.style.variant = "success";
+        assertNotEquals(0xFF000001, StyleResolver.hoverColor(button, null));
+        Skin skin = Skin.of("stone");
+        assertNotEquals(0xFF000001, StyleResolver.hoverColor(button, null, skin));
+    }
+
+    @Test
+    void aSelectedElementShowsTheAccent() {
+        Element button = new Element("b", ElementType.BUTTON, new Rect());
+        Skin skin = Skin.of("stone");
+        int plain = StyleResolver.border(button, null, skin);
+        button.selected = true;
+        assertEquals(skin.accent(), StyleResolver.border(button, null, skin));
+        assertNotEquals(plain, skin.accent());
+        assertEquals(0xFF7BE0A3, StyleResolver.border(button, null));
+    }
+
+    @Test
+    void aBarTakesItsColorThenTheVariantThenTheAccent() {
+        Element bar = new Element("p", ElementType.PROGRESS, new Rect());
+        Skin skin = Skin.of("stone");
+        assertEquals(skin.accent(), StyleResolver.barColor(bar, skin));
+        assertEquals(StyleResolver.accent(null), StyleResolver.barColor(bar, null));
+        int background = StyleResolver.color(bar, null, skin);
+        bar.style.variant = "danger";
+        assertNotEquals(skin.accent(), StyleResolver.barColor(bar, skin));
+        assertEquals(background, StyleResolver.color(bar, null, skin), "the variant colours the bar, not what it lies on");
+        bar.style.barColor = "#FF000001";
+        assertEquals(0xFF000001, StyleResolver.barColor(bar, skin));
+        bar.style = null;
+        assertEquals(skin.accent(), StyleResolver.barColor(bar, skin));
+    }
+
+    @Test
+    void aLabelTakesTheVariantAsTextColor() {
+        Element label = new Element("l", ElementType.LABEL, new Rect());
+        int plain = StyleResolver.textColor(label, null);
+        for (String variant : Style.VARIANTS) {
+            label.style.variant = variant;
+            assertNotEquals(plain, StyleResolver.textColor(label, null), variant);
+            assertEquals(StyleResolver.textColor(label, null), StyleResolver.textColor(label, null, Skin.of("stone")), variant);
+            assertEquals(0, StyleResolver.color(label, null) >>> 24, "a label stays without a fill");
+        }
+        label.style.variant = "unknown";
+        assertEquals(plain, StyleResolver.textColor(label, null));
+    }
+
+    @Test
+    void bindFieldsOfferStatesWhereTheyFit() {
+        Element button = new Element("b", ElementType.BUTTON, new Rect());
+        assertTrue(BindFields.fieldsFor(button).containsAll(java.util.List.of(BindFields.SELECTED, BindFields.SELECTED_VALUE, BindFields.ENABLED, BindFields.VARIANT)));
+        Element label = new Element("l", ElementType.LABEL, new Rect());
+        assertFalse(BindFields.fieldsFor(label).contains(BindFields.SELECTED));
+        assertTrue(BindFields.fieldsFor(label).contains(BindFields.VARIANT));
+
+        BindFields.set(button, BindFields.SELECTED_VALUE, "{literal}");
+        assertEquals("{literal}", BindFields.get(button, BindFields.SELECTED_VALUE), "compared as written");
+        BindFields.set(button, BindFields.SELECTED, "{gui.id}");
+        assertEquals("gui.id", BindFields.get(button, BindFields.SELECTED));
+        BindFields.set(button, BindFields.ENABLED, "param.a");
+        assertEquals("param.a", BindFields.get(button, BindFields.ENABLED));
+        BindFields.set(button, BindFields.VARIANT, "param.b");
+        assertEquals("param.b", BindFields.get(button, BindFields.VARIANT));
+        for (String field : java.util.List.of(BindFields.SELECTED, BindFields.SELECTED_VALUE, BindFields.ENABLED)) {
+            BindFields.set(button, field, "");
+            assertNotNull(button.bind, field);
+        }
+        BindFields.set(button, BindFields.VARIANT, "");
+        assertNull(button.bind);
+    }
     @TempDir
     Path dir;
 

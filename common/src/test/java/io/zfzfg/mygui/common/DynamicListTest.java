@@ -47,6 +47,73 @@ class DynamicListTest {
         return ListExpander.expand(g.elements, s -> rows, k -> null);
     }
 
+    @Test
+    void slotsKeepTheirPlaceAndBadRowsStayOut() {
+        List<String> bad = new java.util.ArrayList<>();
+        List<Map<String, String>> rows = List.of(Map.of("slot", "2", "name", "b"), Map.of("slot", " 0 ", "name", "a"),
+                Map.of("slot", "2", "name", "twice"), Map.of("slot", "9", "name", "far"), Map.of("slot", "x"), Map.of("name", "none"), Map.of("slot", "-1"));
+        List<Map<String, String>> slots = ListExpander.inSlots(rows, 3, bad::add);
+        assertEquals(3, slots.size());
+        assertEquals("a", slots.get(0).get("name"));
+        assertEquals(Map.of(), slots.get(1));
+        assertEquals("b", slots.get(2).get("name"));
+        assertEquals(List.of("2", "9", "x", "null", "-1"), bad);
+        assertEquals(Limits.MAX_LIST_LIMIT, ListExpander.inSlots(List.of(), Integer.MAX_VALUE, s -> { }).size());
+        assertEquals(List.of(), ListExpander.inSlots(rows.subList(0, 1), -3, s -> { }));
+    }
+
+    @Test
+    void slotsAreChecked() {
+        Element list = list(null, null);
+        list.list.slots = list.list.limit;
+        assertEquals(List.of(), keys(gui(list)));
+        list.list.slots = list.list.limit + 1;
+        assertTrue(keys(gui(list)).contains("mygui.validation.list_slots"));
+        list.list.slots = 0;
+        assertTrue(keys(gui(list)).contains("mygui.validation.list_slots"));
+    }
+
+    @Test
+    void thePreviewShowsFreeSlots() {
+        Element list = list(null, null);
+        list.list.slots = 5;
+        GuiDefinition view = PreviewView.sample(gui(list, child("c", ElementType.ITEM, "{row.item}")));
+        assertEquals(6, view.elements.size());
+        assertEquals("minecraft:diamond", view.find("c~0").orElseThrow().item);
+        assertNull(view.find("c~4").orElseThrow().item);
+    }
+
+    @Test
+    void onlyANumberThatMeansSomethingIsShownAsCount() {
+        assertEquals("12", Element.Bindings.shownCount("12"));
+        assertEquals("12", Element.Bindings.shownCount("0012"));
+        for (String none : new String[]{null, "", "0", "1", "x", "-5", "12345", "1.5"}) assertNull(Element.Bindings.shownCount(none), none);
+    }
+
+    @Test
+    void anEmptyListShowsItsTextUntilRowsArrive() {
+        Element list = list(null, null);
+        list.list.emptyText = "Nothing {player}";
+        GuiDefinition g = gui(list, child("c", ElementType.LABEL, null));
+        Element shown = expand(g, List.of()).stream().filter(e -> e.id.equals("list~empty")).findFirst().orElseThrow();
+        assertEquals(ElementType.LABEL, shown.type);
+        assertEquals("list", shown.parent);
+        assertEquals("Nothing {player}", shown.text, "the view resolves it once, like every other label");
+        assertNull(shown.action);
+        assertTrue(expand(g, List.of(Map.of())).stream().noneMatch(e -> e.id.equals("list~empty")));
+        list.list.emptyText = " ";
+        assertTrue(expand(g, List.of()).stream().noneMatch(e -> e.id.equals("list~empty")));
+    }
+
+    @Test
+    void theEmptyTextPassesTheSameChecksAsOtherTexts() {
+        Element list = list(null, null);
+        list.list.emptyText = "x".repeat(Limits.MAX_TEXT_LENGTH + 1);
+        assertTrue(keys(gui(list)).contains("mygui.validation.text_length"));
+        list.list.emptyText = "{row.name}";
+        assertTrue(keys(gui(list)).contains("mygui.validation.placeholder_row_outside"));
+    }
+
     private static List<String> keys(GuiDefinition g) {
         return GuiValidator.validate(g, null, null).stream().map(i -> i.key()).toList();
     }

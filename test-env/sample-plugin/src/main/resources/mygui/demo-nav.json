@@ -1,0 +1,5 @@
+{
+  "elements": [
+    { "id": "tab", "type": "button", "text": "This page", "bind": { "selected": "gui.id", "selectedValue": "demo-panel" }, "rect": { "x": 116, "y": 146, "w": 96, "h": 14 } }
+  ]
+}

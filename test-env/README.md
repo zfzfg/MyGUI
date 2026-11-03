@@ -10,6 +10,7 @@ A throwaway Purpur server and Fabric client. Nothing here touches `../Plugins/se
 .\test-env\run.ps1 smoke          # real server in test-env/smoke, no client: fresh start, damaged data, restart
 .\test-env\run.ps1 e2e-full       # clean server, scripted test, stops the server, checks the log
 .\test-env\run.ps1 release-check  # build with all tests, then smoke and e2e-full
+.\test-env\run.ps1 render -File x.json [-Values v.json]  # picture of a GUI file in test-env\render, no server needed
 ```
 
 `server/`, `client/` and `smoke/` are generated and ignored by git. Delete them to start clean.

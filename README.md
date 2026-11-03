@@ -30,6 +30,7 @@ Der Build führt alle Tests aus und prüft mit `checkLang`, ob Sprachdateien, Co
 | `/mygui edit [gui]` | `mygui.creator` oder `mygui.manage` (ohne Creator nur die Liste) |
 | `/mygui list`, `/mygui info <gui> [spieler]` | `mygui.creator` oder `mygui.manage` |
 | `/mygui access <gui> <all\|admin\|permission <recht>>` | `mygui.manage` |
+| `/mygui dev <gui>` (Plugin-GUI aus `plugins/MyGUI/dev/<gui>.json` ausprobieren) | `mygui.manage` |
 | `/mygui versions <gui>`, `/mygui view <gui> [version]` | `mygui.versions` |
 | `/mygui release <gui> <version>` | `mygui.creator` (Konsole immer) |
 | `/mygui versions <gui> delete <version\|old>` | `mygui.creator` oder `mygui.manage` |
@@ -76,6 +77,8 @@ Andere Plugins können fertige GUIs mitbringen und eigene Werte, Listen und Butt
 - **Plugin-Aktion:** Eine Aktionsart für Buttons. Das Plugin führt dann seine eigene Funktion aus. Der Editor zeigt verfügbare Aktionen und Werte zur Auswahl. Dafür brauchst du das Recht der Aktion oder, wenn sie keines nennt, `mygui.command.console`.
 - **`{param.…}` und `{ext:…}` in Befehlen:** Das geht nicht, Speichern lehnt es ab. Für Plugin-Aktionen liest ein Wert in `args` nur `{row.…}`, `{param.…}` und `{input.…}`.
 - **Plugin-GUIs bearbeiten:** Das Plugin legt fest, was du ändern darfst, und gesperrte Teile zeigen ein Schloss. In freigegebenen Bereichen kannst du eigene Elemente ergänzen. Ein Plugin-Update behält nur freigegebene Änderungen, die ältere Fassung bleibt im Verlauf. Solange das Plugin läuft, kannst du die GUI nicht löschen, aber auf den Stand des Plugins zurücksetzen.
+- **Plugin-Updates:** Was ein Update von deinen Änderungen verworfen hat, zeigt der Editor beim Öffnen der GUI.
+- **Für Plugin-Autoren:** Zustände über `bind` (`selected`, `enabled`, `variant`, `count`), Fortschrittsbalken, feste Slot-Raster, Stapel, Fragmente, langsame Aktionen und die Prüfung ohne Server (`testkit`) beschreibt [docs/PLUGIN_API.md](docs/PLUGIN_API.md).
 - **`providers.skip-install` in `plugins/MyGUI/config.yml`:** Plugin-Namen, deren GUIs nicht installiert oder aktualisiert werden. So kannst du beim Bauen dieselben IDs frei bearbeiten.
 
 ### Eingaben: Slider, Schalter und Textfelder

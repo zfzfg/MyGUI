@@ -21,6 +21,8 @@ dependencies { compileOnly 'io.zfzfg.mygui:mygui-api:0.1.0' }
 
 For Maven, use `<scope>provided</scope>`.
 
+`MyGuiApi.API_VERSION` is the version you compiled against, because Java copies the constant into your plugin. `api.apiVersion()` says what the server runs.
+
 In `plugin.yml`, a soft dependency makes your plugin load after MyGUI and lets it see the API classes:
 
 ```yaml
@@ -78,17 +80,20 @@ private ClickResult bump(ClickContext click) {
 }
 ```
 
-`ClickContext` holds `player`, `guiId`, `elementId`, `params`, `row`, `inputs` and `args`. The button's `args` may read `{row.x}`, `{param.x}` and `{input.x}`, nothing else.
+`ClickContext` holds `player`, `guiId`, `elementId`, `params`, `row`, `inputs` and `args`. The button's `args` may read `{row.x}`, `{param.x}` and `{input.x}`, nothing else. `arg(name)`, `requireArg(name)` and `intArg(name)` read `args`. `requireArg` throws when the value is missing, which is a mistake in the GUI file: the player sees a generic error and the log names the button.
 
 | Result | Effect |
 |---|---|
 | `ok()` or `null` | Nothing more. The button's `feedback`, `cooldown` and `closeAfter` apply. |
 | `toast(text)` | Shows the text. |
 | `error(text)` | The action counts as not done: the text shows, with no cooldown and no feedback. |
+| `fieldError(elementId, text)` | Like `error`, and it also marks that field when the action reads it. The field keeps what the player typed. |
 | `close()` | Closes the GUI. |
 | `open(guiId, params)` | Opens that GUI after its normal access check. Params that break the limits show a generic error and go to the log. |
 
 MyGUI doesn't translate your texts. GUI texts are also a single language.
+
+For work that takes longer than a tick, register with `asyncAction(id, info, handler)`. The handler starts on the main thread and returns a `CompletableFuture<ClickResult>`, which may complete on any thread. Until then the button is greyed out and a second click is refused, also after the GUI was closed and opened again. After 30 seconds the player is told it failed. A later answer is dropped, and so is one that arrives when the player has left the GUI. Your work runs on regardless, so don't rely on the answer to finish it.
 
 ### Values
 
@@ -97,6 +102,10 @@ MyGUI doesn't translate your texts. GUI texts are also a single language.
 Only texts, tooltips, titles and `bind` can read values. Commands can't read `{ext:…}` or `{param.…}`: saving rejects that, and the click refuses it for hand-edited files.
 
 ### Lists
+
+`"list": { "emptyText": "No tasks yet" }` shows a text while the list has no rows. The text may read values, but no `{row.x}`.
+
+`"slots": 36` makes a fixed grid: always that many rows, and each data row goes to the position in its `slot` column. Free slots stay empty and can't be clicked. `slots` can't exceed `limit`. A row without a usable or free slot is left out and logged.
 
 A `DataSource` name must start with `<namespace>-`. Override `fetch(ValueContext, limit)` when rows depend on the GUI's parameters. Otherwise `fetch(UUID, limit)` is enough, but it must exist either way. `columns()` tells the editor which `{row.x}` to offer.
 
@@ -118,7 +127,7 @@ It's the normal GUI JSON, with `editPolicy` and the optional `access` at the top
 
 ```json
 {
-  "schema": 8,
+  "schema": 9,
   "id": "demo-panel",
   "title": "Crate {param.crate}",
   "size": { "w": 220, "h": 150 },
@@ -134,6 +143,8 @@ It's the normal GUI JSON, with `editPolicy` and the optional `access` at the top
 ```
 
 - **`id`** must start with `<namespace>-`.
+- **`$schema`:** `docs/mygui-gui.schema.json` gives you completion and checks in your editor. It is generated from the model, for the current schema.
+- **`include`** puts shared pieces in place, see [Fragments](#fragments).
 - **`access`** applies only when the GUI has no access rule yet. Modes are `all`, `admin` and `permission` (with `"permission": "your.node"`). After that, admins own this setting and your file never changes it. Without `access`, the default applies: `mygui.use.<gui>` or `mygui.use.*`.
 
 ### `editPolicy`
@@ -156,7 +167,7 @@ Without an `editPolicy`, or with empty lists, the server refuses every change an
 | `anim` | `anim` |
 | `hide` | `hidden` |
 
-Everything else can't be released: `action`, `bind`, `list`, `type`, `id`, `parent`, element order, GUI `size` and `refresh`. The function stays with your plugin. The server ignores an `editPolicy` a client sends and always uses the one from your file.
+Everything else can't be released: `action`, `bind`, `list`, `stack`, `stackIn`, `type`, `id`, `parent`, element order, GUI `size` and `refresh`. The function stays with your plugin. The server ignores an `editPolicy` a client sends and always uses the one from your file.
 
 ### Zones
 
@@ -172,17 +183,65 @@ Everything else can't be released: `action`, `bind`, `list`, `type`, `id`, `pare
 
 | Field | Applies to | Effect |
 |---|---|---|
-| `value` | slider, toggle, `text_input` | The current value. Wins over `persist`. A toggle takes `true` or `false`. |
-| `min`, `max` | slider, integer `text_input` | The range shown to the player. |
+| `value` | slider, toggle, `text_input`, `progress` | The current value. Wins over `persist`. A toggle takes `true` or `false`. |
+| `min`, `max` | slider, integer `text_input`, `progress` | The range shown to the player. |
 | `visible` | any element | Shown only when the value is exactly `true` in any case. |
 | `item` | `item` | Item id such as `minecraft:diamond`. |
 | `icon` | `button`, `image` | A texture hash from `texture()`. |
+| `count` | `item` | Shown on the slot like in an inventory. Only whole numbers above 1 with up to 4 digits. |
+| `selected`, `selectedValue` | `button`, `panel`, `image`, `item` | Marks the element as chosen when the value equals `selectedValue`, or is `true` without one. A button looks held down, with the design's accent as its edge. `style.selectedColor` adds a fill. |
+| `enabled` | clickable elements | Greyed out unless the value is exactly `true`. The server refuses the click too. |
+| `variant` | `button`, `panel`, `label`, `progress` | `danger`, `warning` or `success`, over `style.variant`. It colours the fill, a label's text and a bar. Anything else removes the variant. |
 
-`visible` fails closed: anything other than `true`, also empty or a failed source, removes the element, and it can't be clicked either. The other fields keep what the file says when no usable value arrives.
+`visible` and `enabled` fail closed: anything other than `true`, also empty or a failed source, removes or greys out the element, and it can't be clicked either. The other fields keep what the file says when no usable value arrives.
+
+One value can drive every mode button, and `gui.id` tells a tab the page it is on:
+
+```json
+{ "id": "mode_follow", "type": "button", "text": "Follow", "bind": { "selected": "ext:companion.mode", "selectedValue": "follow" } }
+{ "id": "tab_tasks", "type": "button", "text": "Tasks", "bind": { "selected": "gui.id", "selectedValue": "companion-tasks" } }
+```
 
 `bind.min` and `bind.max` are for display. `{input.x}` is still checked against the range stored in the GUI, so check the value in your handler when your real limits differ.
 
 `scroll` lists also take `columns` and `columnWidth` for grids, and an `item` in a row may use `{row.x}` as its id.
+
+### Unsaved input
+
+A live update doesn't overwrite a field the player changed and hasn't sent yet. A field the player left alone keeps following the server, and after a click that reads the field the server's value counts again. `"style": { "highlightDirty": true }` marks a button while a field it reads holds unsent input.
+
+### Texts and dialogs
+
+A label wraps by itself, and its rectangle's height decides how many lines fit. What doesn't fit ends in an ellipsis.
+
+`confirm` asks before a click. `confirmDanger` shows the confirm button as dangerous. `confirmYes` and `confirmNo` replace the button texts. Without them the element's text and a neutral text are used.
+
+### Progress bars
+
+`{ "type": "progress", "min": 0, "max": 20, "bind": { "value": "ext:demo.health" } }`. A value outside the range is drawn empty or full. The bar's colour comes from `style.barColor`, then the variant, then the design's accent. `text` is shown on top.
+
+### Stacks
+
+A `panel` or a `scroll` without a list arranges its members one after the other: `"stack": { "dir": "column", "gap": 2, "padding": 4 }`, with `"dir": "row"` for side by side. Members name it with `"stackIn": "<id>"`, and their order is the element order. Only the position along the stack comes from there, the rest of their `rect` stays yours.
+
+An element `bind.visible` or `whenDenied` removes leaves no gap. The server places the members for each player, so clients only get finished rectangles. Members of a `scroll` must also be its children. The file is rejected when the members don't fit a panel with all of them shown. Stacks can't be nested, and elements in a list row can't be members.
+
+### Fragments
+
+Pieces several GUIs share, such as a header with tabs, go into a fragment:
+
+```java
+extension.fragment("nav", readResource("mygui/nav.json"));
+extension.installGui(readResource("mygui/tasks.json"), version);
+```
+
+```json
+{ "elements": [ ], "editPolicy": { "elements": { "tab_tasks": ["text"] } } }
+```
+
+The page names it with `"include": [{ "fragment": "nav", "dx": 0, "dy": 0 }]`, up to 16 times. Fragment elements lie below the page's own and move by `dx` and `dy`. A fragment's `editPolicy` can name `elements` and `zones`, and an entry on the page wins. Fragments can't include each other.
+
+Everything is put in place at install, so a changed fragment counts as an update of each page, and what is stored is a normal GUI. An admin's change to a piece stays on that one page.
 
 ## Updates
 
@@ -200,6 +259,8 @@ Everything else can't be released: `action`, `bind`, `list`, `type`, `id`, `pare
 
 `installGui` doesn't throw for a bad file: the result and the log name the problem.
 
+What an update dropped is also shown in the editor when an admin opens the GUI, until the next update.
+
 The merge starts from your new file. A change by an admin survives only if your new `editPolicy` releases that group and the admin really changed it compared to your previous file. Elements with `custom_` stay while they fit a zone of the new file, behind your elements. A draft is merged the same way and stays a draft. Hand-edited files count as the admin's version, so only released fields survive there too.
 
 While your plugin runs:
@@ -212,11 +273,11 @@ When your plugin is gone, the locks end and the GUI can be edited and deleted li
 
 ## Rules for handlers and sources
 
-- **Main thread:** every API method must run on the server's main thread and throws `IllegalStateException` elsewhere. Handlers, values and lists are called there too. Do long work on another thread, then come back through the scheduler to call `refresh` or `toast`. Anything over 50 ms is logged with your plugin's name.
+- **Main thread:** every API method except `apiVersion` must run on the server's main thread and throws `IllegalStateException` elsewhere. Handlers, values and lists are called there too. Do long work on another thread, in an `asyncAction` or by coming back through the scheduler to call `refresh` or `toast`. Anything over 50 ms is logged with your plugin's name.
 - **Check your own objects:** MyGUI checks that the GUI is open, the access rule, `ActionInfo.permission`, the time between clicks and the cooldown. Only you know whether this player may touch the object in `params` or `args`, so check that in every handler. Values and lists must not reveal another player's objects.
 - **Free text is untrusted:** `inputs` and `args` may hold anything a player typed into a text field. The field's rules have been checked, but treat the text as data, and never build a command or file name from it.
 - **Hand-edited files:** an admin can change `guis/<id>.json` directly and such a GUI still loads, so `args` may differ from what your file says.
-- **Exceptions:** an exception in a handler is caught and logged, and the player sees a generic error. Don't use exceptions for expected refusals, return `ClickResult.error` instead.
+- **Exceptions:** an exception in a handler, or a future that fails, is caught and logged, and the player sees a generic error. Don't use exceptions for expected refusals, return `ClickResult.error` instead.
 
 ## Limits
 
@@ -231,6 +292,9 @@ When your plugin is gone, the locks end and the GUI can be edited and deleted li
 | Tooltip lines after filling in values | 16 |
 | Rows per list | 100 |
 | Fields one button reads | 8 |
+| Fragments one GUI includes | 16 |
+| `stack` gap and padding | 0 to 64 |
+| An `asyncAction` until it counts as failed | 30 seconds |
 | GUI file | 512 KiB, 256 elements, up to 512 × 320 |
 | GUIs on a server | 512 |
 | Versions per GUI | 50 |
@@ -250,3 +314,17 @@ When your plugin is gone, the locks end and the GUI can be edited and deleted li
 3. Add `editPolicy` and `access`, then put the file into your jar, for example under `resources/mygui/`.
 4. Delete the GUI you built on the server and remove the skip entry. Otherwise `installGui` reports `CONFLICT`, because a GUI with that id exists and belongs to no plugin.
 5. Restart. `installGui` should report `INSTALLED`.
+
+### Trying changes
+
+- **In a unit test:** `testkit` runs the same checks as `installGui`, without a server. Publish it with `./gradlew :testkit:publishToMavenLocal`, then use `testImplementation 'io.zfzfg.mygui:mygui-testkit:0.1.0'`:
+
+  ```java
+  GuiCheck.forNamespace("demo").actions("bump").values().lists("demo-items")
+          .fragment("nav", nav)
+          .assertValid(json);
+  ```
+
+  It names every call, value, list and link your plugin didn't declare. Only `actions.yml` templates and stored textures stay unchecked.
+- **On a server:** put the file at `plugins/MyGUI/dev/<id>.json` and run `/mygui dev <id>` (needs `mygui.manage`). It installs through the normal path with the fragments your plugin registered, and open GUIs update at once. `skip-install` doesn't apply. Your jar's file comes back on the next start.
+- **As a picture:** from a MyGUI checkout, `.\test-env\run.ps1 render -File panel.json [-Values values.json]` starts the game with a test world, draws the file with the real painter and writes a PNG to `test-env\render`. It needs no server, and the picture carries the preview banner. `values.json` is a flat map such as `{ "ext:demo.clicks": "3" }`, and a fragment is read from `<name>.json` next to the file. List rows show sample data.
