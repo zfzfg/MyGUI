@@ -6,7 +6,7 @@ Dieses Dokument legt fest, was MyGUI zusichert und welcher Test das jeweils bele
 
 | # | Aussage | Beleg |
 |---|---|---|
-| Q1 | Kein Client-Paket kann den Server-Ablauf stören oder eine Exception nach außen tragen. | `HostileInputTest`, `ProtocolFuzzTest`, `PayloadSafetyTest`, `TextureStoreTest` |
+| Q1 | Kein Client-Paket kann den Server-Ablauf stören oder eine Exception nach außen tragen. | `HostileInputTest`, `ProtocolFuzzTest`, `PayloadSafetyTest`, `TextureStoreTest`, `TextureRequestTest` |
 | Q2 | Ohne Rechte ändert keine Anfrage etwas, und Spieler sehen nie Befehle, Templates, Rechte-Nodes oder Links. | `PermissionMatrixTest`, `ProtocolFuzzTest.withoutRightsNoFileChanges`, `PlayerViewLeakTest`, `MyGuiE2E.rightsAreCheckedOnTheServer` |
 | Q2a | Ein Eingabewert erreicht einen Befehl nur geprüft und neu geschrieben. Freitext nie, auch nicht aus von Hand geänderten Dateien. Ein geweitetes Feld verlangt die Rechte erneut. | `InputRulesTest`, `InputClickTest`, `ValidatorRulesTest`, `MyGuiE2E.inputReachesTheCommand` |
 | Q2b | Ein Plugin bekommt nur geprüfte Klicks. Parameter setzt nur der Server, `{param.…}` und `{ext:…}` erreichen keinen Befehl, und `visible: false` ist nicht klickbar. Fehler eines Plugins bleiben beim Plugin. | `PluginApiTest`, `BindTest`, `CallActionTest`, `DynamicListTest`, `MyGuiE2E.pluginGui` |

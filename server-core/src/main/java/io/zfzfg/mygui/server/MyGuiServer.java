@@ -1340,15 +1340,21 @@ public final class MyGuiServer {
 
     private void onTextureRequest(Session session, Envelope env) throws IOException {
         JsonArray hashes = env.arr("hashes");
+        long now = now();
         int n = 0;
         for (var hash : hashes) {
             if (n++ >= MAX_TEXTURE_REQUEST) break;
             if (!hash.isJsonPrimitive()) continue;
             String value = hash.getAsString();
+            Long sentAt = session.texturesSent.get(value);
+            if (sentAt != null && now - sentAt < Limits.TEXTURE_RESEND_MS) continue;
             Optional<byte[]> png = textures.read(value);
             if (png.isEmpty()) continue;
+            session.texturesSent.put(value, now);
             for (JsonObject chunk : Chunks.split(value, png.get())) send(session.player, Envelope.of(Protocol.TEXTURE_CHUNK, chunk));
         }
+        // Only textures that exist get an entry, this just drops the ones that may be sent again anyway
+        if (session.texturesSent.size() > 1024) session.texturesSent.values().removeIf(at -> now - at >= Limits.TEXTURE_RESEND_MS);
     }
 
     private void onView(Session session, Envelope env) {

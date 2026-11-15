@@ -318,7 +318,7 @@ Der Server-Standard, der Alias und die Gruppe liegen in `look/<id>.json`, die Gr
 | Chunks | Höchstens 2 offene Uploads pro Spieler, ≤ 64 Teile, Timeout 30 s, SHA-256 am Ende. |
 | PNG | Der Server decodiert, prüft 16–256 px, quadratisch, Zweierpotenz, ≤ 256 KiB, und kodiert neu. Die Original-Bytes werden nie gespeichert. |
 | Pfade | Dateinamen werden nur aus validierten IDs bzw. Hex-Hashes gebildet. |
-| Missbrauch | Rate-Limit pro Spieler (Token-Bucket: 20 Pakete/s, Burst 40). Wer es überschreitet, dessen Pakete werden verworfen und protokolliert. |
+| Missbrauch | Rate-Limit pro Spieler (Token-Bucket: 20 Pakete/s, Burst 40). Wer es überschreitet, dessen Pakete werden verworfen und protokolliert. Dieselbe Textur schickt der Server einem Spieler höchstens einmal in 30 Sekunden (`Limits.TEXTURE_RESEND_MS`), damit `texture.request` nicht als Verstärker taugt. |
 
 ---
 

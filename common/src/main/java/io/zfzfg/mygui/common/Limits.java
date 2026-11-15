@@ -69,6 +69,8 @@ public final class Limits {
     public static final int MAX_CHUNKS = 64;
     public static final int MAX_OPEN_UPLOADS = 2;
     public static final long UPLOAD_TIMEOUT_MS = 30_000;
+    /** A session gets the same texture again only after this long. A real client asks once. */
+    public static final long TEXTURE_RESEND_MS = 30_000;
 
     private Limits() {}
 }
