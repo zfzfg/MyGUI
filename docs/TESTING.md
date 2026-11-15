@@ -44,7 +44,7 @@ Die Skripte arbeiten nur in `test-env/`, niemals in `../Plugins/server`.
 
 `build_all.bat` baut die Jars erst nach einem grünen `gradlew build`, `deploy.ps1` kopiert nur diese Jars. Smoke und E2E gehören nicht dazu und müssen vorher von Hand laufen.
 
-Es gibt noch keine CI, weil das Repository kein Git-Remote hat. Sobald es eines gibt, ist `./gradlew build` als Action der nächste Schritt. Der Smoke-Test braucht keine Grafik und kann dort ebenfalls laufen.
+Die CI liegt in `.github/workflows/build.yml`: Jeder Push auf `main` und jeder Pull Request führt `./gradlew build` auf Linux mit JDK 25 aus und lädt die Jars und die Testberichte hoch. Smoke und E2E laufen dort nicht, sie bleiben Teil von `release-check`.
 
 ## Abdeckung
 
