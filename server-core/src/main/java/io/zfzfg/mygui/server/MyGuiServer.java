@@ -117,52 +117,7 @@ public final class MyGuiServer {
         this.extensions = new ExtensionRegistry(dataSources, platform.logger(), this::markAllOpen);
         this.api = new ServerApi(this, platform, extensions);
 
-        registerDefaultDataSources();
-    }
-
-    private void registerDefaultDataSources() {
-        dataSources.register(new DataSource() {
-            @Override
-            public String name() { return "online_players"; }
-            @Override
-            public List<Map<String, String>> fetch(UUID player, int limit) {
-                return platform.onlinePlayers(limit);
-            }
-            @Override
-            public List<String> columns() { return List.of("rank", "name", "value", "ping", "world"); }
-        });
-        dataSources.register(new DataSource() {
-            @Override
-            public String name() { return "top_kills"; }
-            @Override
-            public List<Map<String, String>> fetch(UUID player, int limit) {
-                return platform.topStatistic("mob_kills", limit);
-            }
-        });
-        dataSources.register(new DataSource() {
-            @Override
-            public String name() { return "top_deaths"; }
-            @Override
-            public List<Map<String, String>> fetch(UUID player, int limit) {
-                return platform.topStatistic("deaths", limit);
-            }
-        });
-        dataSources.register(new DataSource() {
-            @Override
-            public String name() { return "top_play_time"; }
-            @Override
-            public List<Map<String, String>> fetch(UUID player, int limit) {
-                return platform.topStatistic("play_time", limit);
-            }
-        });
-        dataSources.register(new DataSource() {
-            @Override
-            public String name() { return "top_jumps"; }
-            @Override
-            public List<Map<String, String>> fetch(UUID player, int limit) {
-                return platform.topStatistic("jump", limit);
-            }
-        });
+        BuiltinDataSources.register(dataSources, platform);
     }
 
     /** What other plugins talk to. */
