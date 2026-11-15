@@ -36,6 +36,9 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
     private List<String> allowedPapi = new ArrayList<>();
     private static final int PAPI_CACHE_LIMIT = 2000;
     private final Map<String, PapiCacheEntry> papiCache = new ConcurrentHashMap<>();
+    /** PlaceholderAPI is optional, so there is no compile-time reference. Looked up once, null when it is missing. */
+    private Method papiMethod;
+    private boolean papiLookedUp;
 
     private record PapiCacheEntry(String value, long expiresAt) {}
 
@@ -97,6 +100,7 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
         }
         this.allowedPapi = Collections.unmodifiableList(cleaned);
         papiCache.clear();
+        papiLookedUp = false;
     }
 
     public boolean isPapiAllowed(String identifier) {
@@ -124,9 +128,8 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
 
         String result = "";
         try {
-            Class<?> clazz = Class.forName("me.clip.placeholderapi.PlaceholderAPI");
-            Method method = clazz.getMethod("setPlaceholders", Player.class, String.class);
-            Object res = method.invoke(null, p, "%" + identifier + "%");
+            Method method = papiMethod();
+            Object res = method == null ? null : method.invoke(null, p, "%" + identifier + "%");
             if (res instanceof String s && !s.equals("%" + identifier + "%")) {
                 result = s;
             }
@@ -138,6 +141,18 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
         // Entries expire quickly; drop them in bulk so the cache cannot grow with every player and identifier
         if (papiCache.size() > PAPI_CACHE_LIMIT) papiCache.values().removeIf(entry -> entry.expiresAt() <= now);
         return result;
+    }
+
+    private Method papiMethod() {
+        if (!papiLookedUp) {
+            papiLookedUp = true;
+            try {
+                papiMethod = Class.forName("me.clip.placeholderapi.PlaceholderAPI").getMethod("setPlaceholders", Player.class, String.class);
+            } catch (ReflectiveOperationException | LinkageError e) {
+                papiMethod = null;
+            }
+        }
+        return papiMethod;
     }
 
     public StatsCache statsCache() {

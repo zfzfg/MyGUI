@@ -43,7 +43,12 @@ public final class TextureStore {
     public String store(byte[] png) throws RejectedException, IOException {
         BufferedImage img = validate(png);
         BufferedImage argb = new BufferedImage(img.getWidth(), img.getHeight(), BufferedImage.TYPE_INT_ARGB);
-        argb.getGraphics().drawImage(img, 0, 0, null);
+        java.awt.Graphics graphics = argb.getGraphics();
+        try {
+            graphics.drawImage(img, 0, 0, null);
+        } finally {
+            graphics.dispose();
+        }
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ImageIO.write(argb, "png", out);
         byte[] clean = out.toByteArray();
