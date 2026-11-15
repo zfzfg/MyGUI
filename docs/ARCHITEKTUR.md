@@ -53,7 +53,7 @@ Ein Kanal: `mygui:main`. Jedes Paket ist ein Umschlag:
 | 1… | UTF-8-JSON (ggf. gzip-komprimiert) |
 
 ```json
-{ "p": 4, "t": "gui.open", "id": "a1b2", "body": { … } }
+{ "p": 7, "t": "gui.open", "id": "a1b2", "body": { … } }
 ```
 
 `p` = Protokollversion, `t` = Nachrichtentyp, `id` = Anfrage-ID für Antworten.
@@ -61,9 +61,9 @@ Ein Kanal: `mygui:main`. Jedes Paket ist ein Umschlag:
 **Beispiel `gui.open`:**
 ```json
 {
-  "p": 4, "t": "gui.open", "id": "s-17",
+  "p": 7, "t": "gui.open", "id": "s-17",
   "body": {
-    "gui": { "schema": 6, "id": "shop", "title": "Shop", "size": {"w": 220, "h": 140}, "elements": [ … ] },
+    "gui": { "schema": 9, "id": "shop", "title": "Shop", "size": {"w": 220, "h": 140}, "elements": [ … ] },
     "player": { "btn_buy": { "style.color": "#FF3A7BD5" } }
   }
 }
@@ -72,7 +72,7 @@ Ein Kanal: `mygui:main`. Jedes Paket ist ein Umschlag:
 **Grenzen:** Pakete vom Client zum Server dürfen höchstens 32 KiB groß sein. Größere Daten (GUI-Speicherung, Textur-Upload) gehen in Chunks:
 
 ```json
-{ "p": 4, "t": "editor.chunk", "id": "c-3",
+{ "p": 7, "t": "editor.chunk", "id": "c-3",
   "body": { "upload": "u9", "seq": 0, "total": 3, "data": "<base64, ≤ 24 KiB>" } }
 ```
 
@@ -87,14 +87,18 @@ Das letzte Paket `editor.commit{upload, kind, sha256, message, release, baseVers
 | S→C | `error` / `toast` | Übersetzungsschlüssel + Argumente |
 | S→C | `gui.open` / `gui.close` | Spielersicht anzeigen / schließen. `preview` markiert eine alte Version. `skinFrom` (`personal`, `server`, `file`) nennt die Herkunft des Designs: Der Client legt sein globales `guiSkin` nur bei `server` und `file` darüber. Ändert sich ein Design, bekommen offene GUIs ein neues `gui.open`, weil `gui.update` den Hintergrund nicht trägt |
 | S→C | `gui.update` | Live-Aktualisierung bei offener GUI: pro Element `text`, `tooltip`, `disabled`, `item` und aus `bind` `icon`, `min`, `max`, `value`, `checked`, `input`, außerdem `title` und die Element-Liste. Ein Regler, den der Spieler gerade zieht, wird nicht überschrieben |
+| S→C | `gui.open_url` | Bittet den Client nach einem Klick auf einen `open_url`-Knopf, einen Link anzubieten. Der Client fragt immer nach |
 | C→S | `gui.click` | Element angeklickt. `values` trägt die Felder aus `action.inputs`, `persist` die Felder, die der Server behalten soll |
 | C→S | `gui.closed` | GUI geschlossen, optional mit `persist` |
 | C→S | `gui.view` | Alte Version nur ansehen, führt nichts aus |
 | C→S | `gui.custom` | Spieleranpassung setzen |
+| S→C | `gui.custom.result` | Antwort auf `gui.custom`: die gespeicherten Spieleranpassungen dieser GUI in `player` |
 | C→S | `texture.request` | fehlende Hashes |
 | S→C | `texture.chunk` | Texturdaten |
 | C→S | `editor.list` / `editor.load` / `editor.delete` | Editor-Verwaltung. `load` kann eine Version nennen |
 | S→C | `editor.list.result` / `editor.load.result` / `editor.saved` | Antworten, inklusive Rechte-Flags und Versionsstand. `editor.list.result` trägt `catalog`: Spalten pro Datenquelle, Einträge aus `papi.allow`, `papiEnabled`, `actions` und `values` aus Plugins. Zeilen in `guis` und `editor.load.result` tragen bei Plugin-GUIs `provider` und `providerActive`, Zeilen außerdem `group` und `editorOpen`, die Antwort `groups`. `editor.load` mit `copy` liest auch eine Plugin-GUI ohne Freigabe, nur fürs Duplizieren, Verlauf und geladene Versionen `oldBase` |
+| S→C | `editor.open` | Öffnet den Editor, optional mit `gui`. Der Server schickt es erst nach der Rechteprüfung von `/mygui edit` |
+| S→C | `editor.rejected` | Abgelehnte Editor-Anfrage: `key`, `args` und `issues` (je Problem `element`, `key`, `args`) |
 | C→S | `editor.chunk` / `editor.commit` | Upload von GUI-JSON oder PNG |
 | C→S | `editor.access` | Öffnen-Regel ändern (`mygui.manage`) |
 | C→S | `editor.reset` | Plugin-GUI auf den Stand des Plugins zurücksetzen, als neue freigegebene Version (`mygui.creator` oder `mygui.manage`) |
@@ -130,11 +134,14 @@ Texturen werden über das Protokoll übertragen und im Client unter `.minecraft/
 ```
 MyGUI/
 ├─ settings.gradle, build.gradle, gradle.properties
+├─ api/             ohne MC · Schnittstelle für andere Plugins, steckt in der Paper-Jar
 ├─ common/          ohne MC · Gson (compileOnly, kommt von MC/Paper)
 ├─ server-core/     ohne MC · hängt an common
 ├─ server-paper/    paper-api (compileOnly) · bündelt common + server-core
 ├─ client-common/   ohne MC · hängt an common
 ├─ client-mc26/     Fabric Loom · bündelt common + client-common
+├─ testkit/         ohne MC · `GuiCheck` für Plugin-Autoren, bündelt common
+├─ test-env/        Wegwerf-Server, Dev-Client und das Beispiel-Plugin (sample-plugin)
 └─ docs/
 ```
 
@@ -144,7 +151,7 @@ MyGUI/
 - **Kein Shadow/Relocation nötig:** Eigener Code liegt unter `io.zfzfg.mygui.*`. Gson stellen Minecraft und Paper bereits bereit. Die Ausgabe von `common`/`server-core`/`client-common` wird direkt in die Jars kopiert.
 - **Minecraft 26.x ist nicht obfuskiert.** Deshalb braucht es keine Mappings und Loom arbeitet mit Mojang-Namen.
 - **`checkLang`:** Ein Gradle-Task vergleicht die Schlüssel von `en_us.json` und `de_de.json` (Client) und `messages_en.properties`/`messages_de.properties` (Paper). Unterschiede lassen den Build fehlschlagen.
-- Fertige Jars werden nach dem Build in den Projektordner kopiert.
+- Fertige Jars werden nach dem Build nach `dist/` kopiert.
 
 ---
 

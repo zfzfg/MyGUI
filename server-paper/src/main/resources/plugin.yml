@@ -9,7 +9,7 @@ commands:
   mygui:
     aliases: [gui]
     description: MyGUI öffnen, bearbeiten und verwalten
-    usage: /mygui <open|edit|list|close|reset|reload|info|access|versions|view|release|look|alias>
+    usage: /mygui <open|edit|list|close|reset|reload|info|access|versions|view|release|look|alias|dev>
 permissions:
   mygui.*:
     description: All editor and admin rights

@@ -129,7 +129,7 @@ public final class ClientSession {
         b.addProperty("mcVersion", MyGuiClient.minecraftVersion());
         b.addProperty("locale", Minecraft.getInstance().getLanguageManager().getSelected());
         send(Envelope.of(Protocol.HELLO, b));
-        MyGuiClient.LOG.info("MyGUI-Handshake gesendet (Protokoll {})", Protocol.VERSION);
+        MyGuiClient.LOG.info("MyGUI handshake sent (protocol {})", Protocol.VERSION);
     }
 
     /** Sendet eine Anfrage und gibt ihre ID zurück (für passende Antworten). */
@@ -142,7 +142,7 @@ public final class ClientSession {
     public static boolean send(Envelope env) {
         byte[] data = EnvelopeCodec.encode(env);
         if (data.length > Limits.MAX_SERVERBOUND_PACKET) {
-            MyGuiClient.LOG.warn("Paket {} zu groß ({} Bytes) – nicht gesendet", env.type(), data.length);
+            MyGuiClient.LOG.warn("Packet {} is too large ({} bytes), not sent", env.type(), data.length);
             return false;
         }
         if (!ClientPlayNetworking.canSend(MainPayload.TYPE)) return false;
@@ -176,7 +176,7 @@ public final class ClientSession {
         try {
             env = EnvelopeCodec.decode(data, Limits.MAX_CLIENTBOUND_PACKET);
         } catch (EnvelopeCodec.ProtocolException e) {
-            MyGuiClient.LOG.warn("Ungültiges Paket vom Server: {}", e.getMessage());
+            MyGuiClient.LOG.warn("Invalid packet from the server: {}", e.getMessage());
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -259,7 +259,7 @@ public final class ClientSession {
                     : Tr.c("mygui.handshake.server_outdated", Protocol.VERSION, server);
             notify(msg, true);
         }
-        MyGuiClient.LOG.info("MyGUI-Server erkannt: {} (Protokoll {}, kompatibel: {}, Creator: {})", serverType, env.integer("protocol", -1), compatible, creator);
+        MyGuiClient.LOG.info("MyGUI server found: {} (protocol {}, compatible: {}, creator: {})", serverType, env.integer("protocol", -1), compatible, creator);
     }
 
     /** In MyGUI-Screens als Toast, sonst im Chat. */

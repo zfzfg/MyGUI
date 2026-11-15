@@ -87,7 +87,7 @@ public final class TextureLoader {
         if (data == null) return;
         REQUESTED.remove(hash);
         if (cache.write(hash, data)) register(hash, data);
-        else MyGuiClient.LOG.warn("Textur {} passt nicht zu ihrem Hash – verworfen", hash);
+        else MyGuiClient.LOG.warn("Texture {} does not match its hash, dropped", hash);
     }
 
     /** Für den Editor: eine gerade hochgeladene Textur sofort anzeigen. */
@@ -110,7 +110,7 @@ public final class TextureLoader {
             LOADED.put(hash, id);
             return true;
         } catch (IOException | RuntimeException e) {
-            MyGuiClient.LOG.warn("Textur {} konnte nicht geladen werden: {}", hash, e.getMessage());
+            MyGuiClient.LOG.warn("Could not load texture {}: {}", hash, e.getMessage());
             return false;
         }
     }

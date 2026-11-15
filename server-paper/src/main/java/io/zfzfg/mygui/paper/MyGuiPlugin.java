@@ -53,10 +53,10 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
         if (!new File(getDataFolder(), "actions.yml").exists()) saveResource("actions.yml", false);
         try {
             List<String> problems = reload();
-            if (!problems.isEmpty()) getLogger().warning("Probleme beim Laden: " + problems);
+            if (!problems.isEmpty()) getLogger().warning("Problems while loading: " + problems);
         } catch (IOException | RuntimeException e) {
             // The plugin stays on: the command and the channel still work and the log names the problem
-            getLogger().severe("Daten konnten nicht geladen werden: " + e);
+            getLogger().severe("Could not load data: " + e);
         }
 
         var messenger = getServer().getMessenger();
@@ -79,7 +79,7 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
         // Stats cache background worker: refreshes every 60s
         Bukkit.getScheduler().runTaskTimerAsynchronously(this, () -> statsCache.refreshAsync(), 40L, 1200L);
 
-        getLogger().info("MyGUI aktiv: " + core.guis().size() + " GUI(s), " + core.actions().names().size() + " Aktion(en)");
+        getLogger().info("MyGUI enabled: " + core.guis().size() + " GUI(s), " + core.actions().names().size() + " action(s)");
     }
 
     @Override

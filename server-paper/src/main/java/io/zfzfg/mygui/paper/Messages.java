@@ -31,7 +31,7 @@ final class Messages {
         try (InputStream in = plugin.getResource(name)) {
             if (in != null) into.load(new InputStreamReader(in, StandardCharsets.UTF_8));
         } catch (IOException e) {
-            plugin.getLogger().warning("Sprachdatei " + name + " fehlt: " + e.getMessage());
+            plugin.getLogger().warning("Language file " + name + " is missing: " + e.getMessage());
         }
     }
 

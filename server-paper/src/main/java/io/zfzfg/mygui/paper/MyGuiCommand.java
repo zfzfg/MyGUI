@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
-/** /mygui open|edit|list|close|reset|reload|info|access|versions|view|release|look|alias */
+/** /mygui open|edit|list|close|reset|reload|info|access|versions|view|release|look|alias|dev */
 final class MyGuiCommand implements CommandExecutor, TabCompleter {
     private static final List<String> SUBS = List.of(
             "open", "edit", "list", "close", "reset", "reload", "info", "access", "versions", "view", "release", "look", "alias", "dev");

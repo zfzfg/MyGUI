@@ -103,6 +103,7 @@ Bilder auf das Editor-Fenster ziehen oder in `.minecraft/mygui-images` ablegen. 
 | Modul | Inhalt |
 |---|---|
 | `api` | Schnittstelle für andere Plugins, ohne Minecraft |
+| `testkit` | Prüfung von GUI-Dateien für Plugin-Autoren (`GuiCheck`), ohne Server |
 | `common` | Datenmodell, JSON-Codec, Validator, Protokoll (ohne Minecraft) |
 | `server-core` | Server-Logik ohne Plattform-Abhängigkeit |
 | `server-paper` | Paper-Adapter |

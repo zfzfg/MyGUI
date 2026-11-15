@@ -41,7 +41,7 @@ public final class MyGuiClient implements ClientModInitializer {
         EditorLook.load();
 
         TextureLoader.init();
-        LOG.info("MyGUI {} geladen", version());
+        LOG.info("MyGUI {} loaded", version());
     }
 
     public static String version() {
