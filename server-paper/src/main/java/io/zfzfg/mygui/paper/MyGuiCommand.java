@@ -21,6 +21,7 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
     private static final List<String> SUBS = List.of(
             "open", "edit", "list", "close", "reset", "reload", "info", "access", "versions", "view", "release", "look", "alias", "dev");
     private static final List<String> GUI_COMMANDS = List.of("open", "edit", "info", "access", "versions", "view", "release", "alias");
+    private static final int LIST_PAGE = 10;
     private final MyGuiPlugin plugin;
 
     MyGuiCommand(MyGuiPlugin plugin) {
@@ -34,7 +35,7 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
         switch (sub) {
             case "open" -> open(sender, args);
             case "edit" -> edit(sender, args);
-            case "list" -> list(sender);
+            case "list" -> list(sender, args);
             case "close" -> close(sender, args);
             case "reset" -> reset(sender, args);
             case "reload" -> reload(sender);
@@ -106,22 +107,34 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
         if (core.openEditor(player.getUniqueId(), gui)) msg.send(sender, "editor_opening");
     }
 
-    private void list(CommandSender sender) {
+    private void list(CommandSender sender, String[] args) {
         if (!canSeeList(sender)) {
             deny(sender);
             return;
         }
         Messages msg = plugin.messages();
-        var titles = plugin.core().guiIds();
-        if (titles.isEmpty()) {
+        List<String> ids = new ArrayList<>(plugin.core().guiIds());
+        if (ids.isEmpty()) {
             msg.send(sender, "list_empty");
             return;
         }
-        msg.send(sender, "list_header", titles.size());
-        for (String id : titles) {
+        int pages = (ids.size() + LIST_PAGE - 1) / LIST_PAGE;
+        int page = 1;
+        if (args.length >= 2) {
+            try {
+                page = Integer.parseInt(args[1]);
+            } catch (NumberFormatException e) {
+                msg.send(sender, "usage");
+                return;
+            }
+        }
+        page = Math.max(1, Math.min(pages, page));
+        msg.send(sender, "list_header", ids.size());
+        for (String id : ids.subList((page - 1) * LIST_PAGE, Math.min(ids.size(), page * LIST_PAGE))) {
             MyGuiServer.GuiInfo info = plugin.core().describe(id, null);
             msg.send(sender, "list_entry", id, info == null ? "" : info.title());
         }
+        if (pages > 1) msg.send(sender, "list_page", page, pages);
     }
 
     private void close(CommandSender sender, String[] args) {
@@ -387,6 +400,20 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
         return plugin.core().isCreator(player.getUniqueId()) || sender.hasPermission(Permissions.MANAGE);
     }
 
+    /** Whether tab completion offers this subcommand. Mirrors the check each subcommand makes itself. */
+    private static boolean maySee(CommandSender sender, String sub) {
+        return switch (sub) {
+            case "open", "close" -> true;
+            case "look" -> sender.hasPermission(Permissions.CUSTOMIZE);
+            case "edit", "list", "info" -> canSeeList(sender);
+            case "alias", "release" -> sender.hasPermission(Permissions.CREATOR);
+            case "access", "dev" -> sender.hasPermission(Permissions.MANAGE);
+            case "versions", "view" -> sender.hasPermission(Permissions.VERSIONS);
+            case "reset", "reload" -> sender.hasPermission(Permissions.ADMIN);
+            default -> false;
+        };
+    }
+
     /** Protocol keys become the short chat keys where the wording differs. */
     private static String messageKey(String key) {
         if (key == null) return "no_permission";
@@ -456,25 +483,36 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        if (args.length == 0) return List.of();
         List<String> options = new ArrayList<>();
-        String sub = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
-        if (args.length == 1) options.addAll(SUBS);
-        else if (args.length == 2 && GUI_COMMANDS.contains(sub)) {
-            options.addAll(plugin.core().guiIds());
-            options.addAll(plugin.core().aliases());
-        } else if (args.length == 3 && "access".equals(sub)) options.addAll(List.of("all", "admin", "permission"));
-        else if (args.length == 3 && "versions".equals(sub)) options.add("delete");
-        else if (args.length == 4 && "versions".equals(sub) && "delete".equalsIgnoreCase(args[2])) {
+        String sub = args[0].toLowerCase(Locale.ROOT);
+        boolean admin = sender.hasPermission(Permissions.ADMIN);
+        if (args.length == 1) {
+            for (String name : SUBS) if (maySee(sender, name)) options.add(name);
+        } else if (!maySee(sender, sub)) {
+            return List.of();
+        } else if (args.length == 2 && GUI_COMMANDS.contains(sub)) {
+            options.addAll(plugin.core().completableGuis(actor(sender)));
+        } else if (args.length == 3 && "access".equals(sub)) {
+            options.addAll(List.of("all", "admin", "permission"));
+        } else if (args.length == 3 && "versions".equals(sub)) {
+            options.add("delete");
+        } else if (args.length == 4 && "versions".equals(sub) && "delete".equalsIgnoreCase(args[2])) {
             options.add("old");
-            String named = plugin.core().resolveGuiId(args[1]);
-            if (named != null) for (VersionStore.VersionMeta row : plugin.core().versions().history(named)) options.add(Integer.toString(row.v));
+            addVersions(options, args[1]);
         } else if (args.length == 3 && List.of("view", "release").contains(sub)) {
-            String named = plugin.core().resolveGuiId(args[1]);
-            if (named != null) for (VersionStore.VersionMeta row : plugin.core().versions().history(named)) options.add(Integer.toString(row.v));
-        } else if ((args.length == 3 && "open".equals(sub)) || (args.length == 3 && "info".equals(sub))
-                || (args.length == 2 && List.of("close", "reset").contains(sub)))
+            addVersions(options, args[1]);
+        } else if (args.length == 3 && "info".equals(sub)) {
             Bukkit.getOnlinePlayers().forEach(p -> options.add(p.getName()));
+        } else if (admin && ((args.length == 3 && "open".equals(sub)) || (args.length == 2 && List.of("close", "reset").contains(sub)))) {
+            Bukkit.getOnlinePlayers().forEach(p -> options.add(p.getName()));
+        }
         String prefix = args[args.length - 1].toLowerCase(Locale.ROOT);
         return options.stream().filter(o -> o.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
+    }
+
+    private void addVersions(List<String> options, String gui) {
+        String named = plugin.core().resolveGuiId(gui);
+        if (named != null) for (VersionStore.VersionMeta row : plugin.core().versions().history(named)) options.add(Integer.toString(row.v));
     }
 }

@@ -398,6 +398,23 @@ public final class MyGuiServer {
         return looks.aliases();
     }
 
+    /**
+     * GUI ids and aliases a command sender may learn through tab completion. {@code null} is the console.
+     * A player without editor rights only learns released GUIs they may open.
+     */
+    public List<String> completableGuis(UUID player) {
+        boolean all = player == null || isCreator(player) || isManage(player) || canVersions(player)
+                || platform.hasPermission(player, Permissions.ADMIN);
+        List<String> out = new ArrayList<>();
+        for (String id : guiIds()) {
+            if (!all && (guis.get(id).isEmpty() || !mayOpen(player, id))) continue;
+            out.add(id);
+            String alias = looks.get(id).alias();
+            if (alias != null) out.add(alias);
+        }
+        return out;
+    }
+
     /** Console or a creator. An empty alias clears it. */
     public CallResult assignAlias(UUID actor, boolean console, String guiId, String alias) throws IOException {
         if (!console && !isCreator(actor)) return CallResult.of("mygui.error.no_permission");
