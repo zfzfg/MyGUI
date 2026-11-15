@@ -16,7 +16,11 @@ import java.util.logging.Logger;
 /** Records what the core sends and runs. One permission set, as if every request came from the same player. */
 final class FakePlatform implements PlatformBridge {
     final List<byte[]> sent = new ArrayList<>();
+    /** Per player, for tests with more than one. {@link #sent} still holds everything in order. */
+    final Map<UUID, List<byte[]>> sentTo = new java.util.HashMap<>();
     final Set<String> perms = new HashSet<>();
+    /** Rights of one player. A player without an entry here uses {@link #perms}. */
+    final Map<UUID, Set<String>> permsOf = new java.util.HashMap<>();
     final List<String> console = new ArrayList<>(), asPlayer = new ArrayList<>(), messages = new ArrayList<>();
 
     final Map<String, CommandAccess> commandAccess = new java.util.HashMap<>();
@@ -60,8 +64,14 @@ final class FakePlatform implements PlatformBridge {
     final Map<String, List<Map<String, String>>> topStats = new java.util.HashMap<>();
 
     public String serverType() { return "test-platform"; }
-    public void send(UUID player, byte[] payload) { sent.add(payload); }
-    public boolean hasPermission(UUID player, String permission) { return perms.contains(permission); }
+    public void send(UUID player, byte[] payload) {
+        sent.add(payload);
+        sentTo.computeIfAbsent(player, id -> new ArrayList<>()).add(payload);
+    }
+    public boolean hasPermission(UUID player, String permission) {
+        Set<String> own = permsOf.get(player);
+        return (own != null ? own : perms).contains(permission);
+    }
     public String name(UUID player) { return "Tester"; }
     public boolean isOnline(String name) { return onlineNames.contains(name); }
     public int onlineCount() { return online; }

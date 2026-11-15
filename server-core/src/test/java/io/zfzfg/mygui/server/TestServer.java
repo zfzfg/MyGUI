@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicLong;
 /** A core with a fake platform and one joined player. The clock only moves when a test moves it. */
 final class TestServer {
     static final UUID PLAYER = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    static final UUID OTHER = UUID.fromString("00000000-0000-0000-0000-000000000002");
 
     final FakePlatform platform = new FakePlatform();
     final AtomicLong clock = new AtomicLong(10_000_000);
@@ -36,15 +37,29 @@ final class TestServer {
 
     /** Sends a packet like the channel listener does. The clock moves so the rate limiter never interferes. */
     void receive(String type, JsonObject body) {
+        receiveAs(PLAYER, type, body);
+    }
+
+    void receiveAs(UUID player, String type, JsonObject body) {
         clock.addAndGet(1000);
-        server.onPayload(PLAYER, EnvelopeCodec.encode(new Envelope(Protocol.VERSION, type, "r", body)));
+        server.onPayload(player, EnvelopeCodec.encode(new Envelope(Protocol.VERSION, type, "r", body)));
     }
 
     void hello() {
+        helloAs(PLAYER);
+    }
+
+    void helloAs(UUID player) {
         JsonObject body = new JsonObject();
         body.addProperty("protocol", Protocol.VERSION);
         body.addProperty("locale", "de_de");
-        receive(Protocol.HELLO, body);
+        receiveAs(player, Protocol.HELLO, body);
+    }
+
+    /** The last packet this player got, or null. */
+    Envelope lastTo(UUID player) throws EnvelopeCodec.ProtocolException {
+        List<byte[]> sent = platform.sentTo.getOrDefault(player, List.of());
+        return sent.isEmpty() ? null : EnvelopeCodec.decode(sent.get(sent.size() - 1), Limits.MAX_CLIENTBOUND_PACKET);
     }
 
     void upload(String kind, byte[] data, JsonObject extra) {
