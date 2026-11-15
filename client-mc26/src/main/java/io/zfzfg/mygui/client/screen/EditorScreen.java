@@ -8,6 +8,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import io.zfzfg.mygui.client.MyGuiClient;
 import io.zfzfg.mygui.client.core.BindFields;
 import io.zfzfg.mygui.client.core.BlockStore;
+import io.zfzfg.mygui.client.core.DraftStore;
 import io.zfzfg.mygui.client.core.CallArgs;
 import io.zfzfg.mygui.client.core.EditLocks;
 import io.zfzfg.mygui.client.core.CommandSearch;
@@ -161,10 +162,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     private String editingField;
     private final Map<String, EditBox> fields = new HashMap<>();
     private EditBox newIdField;
-    private Draft draft;
+    private GuiDefinition draft;
     private int draftTicks;
-
-    private record Draft(Path file, GuiDefinition gui) {}
 
     public EditorScreen(String guiId) {
         super(Tr.c("mygui.editor.title"));
@@ -268,7 +267,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         fitZoom();
         inspectorScroll = layerScroll = 0;
         inspectorDirty = true;
-        draft = readDraft(gui.id);
+        draft = drafts().read(gui.id, doc.gui());
         docVersion = latestVersion = releasedVersion = baseVersion = 0;
         versionMessage = "";
         provider = null;
@@ -462,45 +461,12 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     // ── Entwürfe (lokal, falls der Editor mit ungespeicherten Änderungen geschlossen wird) ──
 
-    private Path draftFile(String id) {
-        return minecraft.gameDirectory.toPath().resolve("mygui-drafts").resolve(id + ".json");
-    }
-
     private void writeDraft() {
-        if (!Ids.isValid(doc.gui().id)) return;
-        try {
-            Path f = draftFile(doc.gui().id);
-            Files.createDirectories(f.getParent());
-            Files.writeString(f, GuiCodec.toPrettyJson(doc.gui()), StandardCharsets.UTF_8);
-        } catch (IOException ignored) {
-            // Entwurf ist nur eine Absicherung
-        }
-    }
-
-    private Draft readDraft(String id) {
-        if (!Ids.isValid(id)) return null;
-        Path f = draftFile(id);
-        try {
-            if (!Files.isRegularFile(f)) return null;
-            // The copy fills in fields a damaged file has set to null, like a GUI that came from the server
-            GuiDefinition g = GuiCodec.copy(GuiCodec.fromJson(Files.readString(f, StandardCharsets.UTF_8)));
-            if (GuiCodec.toJson(g).equals(GuiCodec.toJson(doc.gui()))) {
-                Files.deleteIfExists(f);
-                return null;
-            }
-            return new Draft(f, g);
-        } catch (IOException | GuiCodec.CodecException e) {
-            return null;
-        }
+        drafts().write(doc.gui());
     }
 
     private void deleteDraft(String id) {
-        if (!Ids.isValid(id)) return;
-        try {
-            Files.deleteIfExists(draftFile(id));
-        } catch (IOException ignored) {
-            // egal
-        }
+        drafts().delete(id);
         draft = null;
     }
 
@@ -897,7 +863,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         ui.text(ui.clip(Tr.s("mygui.editor.draft.found"), w - 150), x + 6, y + 6, Theme.WARNING);
         ui.button(x + w - 140, y + 3, 70, 14, Tr.c("mygui.editor.draft.restore"), Ui.Kind.PRIMARY, true, null, () -> {
             doc.checkpoint();
-            GuiDefinition restored = draft.gui();
+            GuiDefinition restored = draft;
             restored.id = doc.gui().id;
             doc.gui().title = restored.title;
             if (EditLocks.guiFunctionEditable(doc.gui())) doc.gui().size = restored.size;
@@ -1420,6 +1386,10 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     private BlockStore blocks() {
         return new BlockStore(minecraft.gameDirectory.toPath().resolve("mygui-blocks"));
+    }
+
+    private DraftStore drafts() {
+        return new DraftStore(minecraft.gameDirectory.toPath().resolve("mygui-drafts"));
     }
 
     private void saveBlock() {
