@@ -126,12 +126,15 @@ public final class ListExpander {
                 if (child != null && child.rect != null && s.id.equals(child.parent)) template.add(child);
             }
 
-            int rowHeight = s.list.rowHeight != null ? s.list.rowHeight : 16;
+            // A hand-edited 0 would stack every row on the same line. The validator already rejects that on save.
+            int rowHeight = s.list.rowHeight == null ? 16 : Math.clamp(s.list.rowHeight, Limits.MIN_ROW_HEIGHT, Limits.MAX_ROW_HEIGHT);
             // A hand-edited grid without a usable width stays a plain list
             boolean grid = s.list.columns != null && s.list.columns > 1 && s.list.columnWidth != null && s.list.columnWidth > 0;
             int columns = grid ? s.list.columns : 1;
             int columnWidth = grid ? s.list.columnWidth : 0;
             int limit = s.list.limit != null ? Math.clamp(s.list.limit, 1, Limits.MAX_LIST_LIMIT) : 10;
+            // Slot rows are addressed by index. A smaller limit would hide every slot past it, including ones the source filled.
+            if (s.list.slots != null) limit = Math.max(limit, Math.clamp(s.list.slots, 1, Limits.MAX_LIST_LIMIT));
             List<Map<String, String>> rows = rowsOf.apply(s);
             int count = Math.min(rows.size(), limit);
             for (int i = 0; i < count; i++) {

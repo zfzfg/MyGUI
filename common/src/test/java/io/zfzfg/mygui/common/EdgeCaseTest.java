@@ -252,6 +252,22 @@ class EdgeCaseTest {
     }
 
     @Test
+    void aZeroRowHeightStillSeparatesRows() {
+        List<Element> out = ListExpander.expand(list(10, 0, 1), e -> rows(2), key -> null);
+        assertTrue(out.get(2).rect.y >= out.get(1).rect.y + Limits.MIN_ROW_HEIGHT);
+    }
+
+    @Test
+    void slotRowsPastTheLimitStayVisible() {
+        List<Element> elements = list(2, 12, 1);
+        elements.getFirst().list.slots = 5;
+        List<Map<String, String>> padded = new ArrayList<>();
+        for (int i = 0; i < 5; i++) padded.add(i == 4 ? Map.of("name", "last") : Map.of());
+        List<Element> out = ListExpander.expand(elements, e -> padded, key -> null);
+        assertEquals("last {online}", out.get(5).text);
+    }
+
+    @Test
     void rowCopiesResolveTextTooltipAndPlaceholder() {
         List<Element> elements = list(10, 12, 1);
         Element template = elements.get(1);
