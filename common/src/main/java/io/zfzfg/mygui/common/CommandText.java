@@ -45,13 +45,23 @@ public final class CommandText {
         return null;
     }
 
-    /** Only http and https with a host, so a button can't start another program through a custom scheme. */
+    /**
+     * Only http and https with a host, so a button can't start another program through a custom scheme.
+     * User info is rejected: {@code https://trusted.example@evil.example} is a real https URL whose host is the part after {@code @}.
+     * A host of only digits is an old decimal IP ({@code http://2130706433/} is 127.0.0.1) and is rejected too.
+     */
     public static boolean isWebUrl(String url) {
         if (url == null || url.isBlank() || url.length() > Limits.MAX_URL_LENGTH || hasControl(url)) return false;
+        if (url.indexOf('\\') >= 0 || url.indexOf('@') >= 0) return false;
         try {
             URI uri = new URI(url);
+            if (uri.getUserInfo() != null) return false;
             String scheme = uri.getScheme();
-            return uri.getHost() != null && ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme));
+            String host = uri.getHost();
+            if (host == null || host.isBlank()) return false;
+            if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) return false;
+            for (int i = 0; i < host.length(); i++) if (host.charAt(i) < '0' || host.charAt(i) > '9') return true;
+            return false;
         } catch (URISyntaxException e) {
             return false;
         }
