@@ -303,6 +303,12 @@ Die Werte werden **serverseitig** gespeichert, damit Admins sie einsehen und zur
 
 Der Server-Standard, der Alias und die Gruppe liegen in `look/<id>.json`, die Gruppennamen in `groups.json`. Beides ist keine GUI-Datei: ein Plugin-Update und eine neue Version fassen es nicht an, und eine defekte Datei sperrt die GUI nicht. Eine Gruppe ordnet nur die Liste und setzt beim Anwenden das Design der aktuellen Mitglieder. `/mygui open` und die anderen Verwaltungsbefehle nehmen den Alias, ein `open_gui`-Knopf bleibt bei der Id. Spieler ohne `mygui.creator` öffnen den Editor nicht. `/mygui look` zeigt nur die Design-Liste. Eine Plugin-GUI, deren `editPolicy` nichts freigibt, hat auch für Creator keinen Editor, das Design lässt sich trotzdem setzen. Wird eine GUI gelöscht, geht ihre `look/<id>.json` mit, damit eine neue GUI mit derselben Id nichts erbt.
 
+### Gegenstand öffnet eine GUI
+
+Ein Gegenstand in der Haupthand kann eine freigegebene GUI öffnen. Die Bindung liegt in `items/<material>.json` (Schema 1, Feld `gui`) und nicht in der GUI-Datei. `/mygui bind <gegenstand> <gui>` setzt sie, `/mygui clear <gegenstand>` nimmt sie weg. Beides braucht `mygui.manage`, ein neues Recht gibt es dafür nicht. Ein späteres Binden desselben Gegenstands ersetzt die vorherige GUI. Ein Rechtsklick mit dem Gegenstand in der Haupthand öffnet die freigegebene Fassung mit denselben Regeln wie `/mygui open`, einschließlich der Chat-Meldung, wenn der Mod fehlt. Wer die GUI nicht öffnen darf, bekommt sie nicht, und ein ungebundener Gegenstand öffnet nichts. Die Nebenhand zählt nicht. Beim Löschen der GUI fallen ihre Bindungen weg. Eine defekte Bindungsdatei wird gemeldet und bleibt liegen. Sie wird nicht überschrieben, und sie hält weder andere Bindungen noch andere GUIs auf.
+
+Zurückgestellt und nicht umgesetzt bleiben: NPC-Auslöser, Block-Auslöser, eine Inventar-Ansicht für Spieler ohne Mod, der Fabric-Server-Adapter, eingebettete Web-Ansichten und der MCP-Server.
+
 ---
 
 ## 4. Sicherheitskonzept
@@ -408,6 +414,6 @@ Der Server-Standard, der Alias und die Gruppe liegen in `look/<id>.json`, die Gr
 
 1. **Mod-ID und Package:** Festgelegt sind `mygui` und `io.zfzfg.mygui`, passend zu den bestehenden Mods. Bitte bestätigen.
 2. **LuckPerms:** Vorerst nur Bukkit-Permissions. LuckPerms funktioniert darüber automatisch. Eine direkte API-Anbindung ist nicht nötig.
-3. **Öffnen der GUI:** Vorerst über `/mygui open <gui> [spieler]`. NPC-, Item- oder Block-Auslöser kommen später.
-4. **Fallback ohne Mod:** Nur eine Chat-Meldung, oder später eine Inventar-Ansicht?
+3. **Öffnen der GUI:** Über `/mygui open <gui> [spieler]` und über einen gebundenen Gegenstand in der Haupthand. Zurückgestellt und nicht umgesetzt bleiben NPC-Auslöser, Block-Auslöser, eine Inventar-Ansicht für Spieler ohne Mod, der Fabric-Server-Adapter, eingebettete Web-Ansichten und der MCP-Server.
+4. **Fallback ohne Mod:** Weiter nur die Chat-Meldung. Eine Inventar-Ansicht für Spieler ohne Mod ist zurückgestellt und nicht umgesetzt.
 5. **Unterstützte Versionen:** Gebaut und getestet wird gegen die aktuelle Version (26.3). Ältere 26.x-Versionen werden nicht gezielt unterstützt.

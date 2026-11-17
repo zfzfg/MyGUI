@@ -108,6 +108,12 @@ public interface PlatformBridge {
     }
 
     /**
+     * Canonical vanilla item name, lower case, such as {@code diamond}.
+     * Null when {@code token} is not an item a player can hold.
+     */
+    String itemMaterial(String token);
+
+    /**
      * Chat message from the platform language files (players without the mod, and command output).
      *
      * @param key key without a prefix, for example {@code no_mod}

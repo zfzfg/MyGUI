@@ -220,6 +220,8 @@
 
   "mygui.error.no_permission": "Dafür fehlt dir die Berechtigung.",
   "mygui.error.gui_not_found": "Es gibt keine GUI namens „%s“.",
+  "mygui.item.unknown": "%s ist kein Vanilla-Gegenstand. Nimm den Gegenstandsnamen, zum Beispiel diamond.",
+  "mygui.item.unbound": "%s ist an keine GUI gebunden. Binde ihn mit /mygui bind.",
   "mygui.error.action_missing": "Die Aktion „%s“ steht nicht in der actions.yml des Servers. Bitte einen Admin, sie einzutragen.",
   "mygui.error.not_editable": "Diese Eigenschaft dürfen Spieler nicht ändern.",
   "mygui.error.internal": "Auf dem Server ist ein interner Fehler aufgetreten. Bitte einen Admin, das Server-Log zu prüfen.",

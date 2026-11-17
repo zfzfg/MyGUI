@@ -43,6 +43,7 @@ import io.zfzfg.mygui.common.validation.ValidationContext;
 import io.zfzfg.mygui.common.validation.ValidationIssue;
 import io.zfzfg.mygui.server.storage.GroupStore;
 import io.zfzfg.mygui.server.storage.GuiAccess;
+import io.zfzfg.mygui.server.storage.ItemBindingStore;
 import io.zfzfg.mygui.server.storage.GuiMetaStore;
 import io.zfzfg.mygui.server.storage.GuiStore;
 import io.zfzfg.mygui.server.storage.LookStore;
@@ -87,6 +88,7 @@ public final class MyGuiServer {
     private final TextureStore textures;
     private final PlayerDataStore playerData;
     private final LookStore looks;
+    private final ItemBindingStore items;
     private final GroupStore groups;
     private final ProviderStore providers;
     private volatile Set<String> skipInstall = Set.of();
@@ -112,6 +114,7 @@ public final class MyGuiServer {
         this.textures = new TextureStore(dataDir.resolve("textures"));
         this.playerData = new PlayerDataStore(dataDir.resolve("players"), platform.logger());
         this.looks = new LookStore(dataDir.resolve("look"), platform.logger());
+        this.items = new ItemBindingStore(dataDir.resolve("items"), platform.logger());
         this.groups = new GroupStore(dataDir.resolve("groups.json"), platform.logger());
         this.providers = new ProviderStore(dataDir.resolve("providers"), platform.logger());
         this.devDir = dataDir.resolve("dev");
@@ -148,12 +151,13 @@ public final class MyGuiServer {
         return clock.get().getAsLong();
     }
 
-    /** Reloads GUIs, access files, version history and the template list. */
+    /** Reloads GUIs, access files, item bindings, version history and the template list. */
     public List<String> reload(Map<String, ActionWhitelist.Entry> whitelist) throws IOException {
         List<String> problems = new ArrayList<>();
         problems.addAll(guis.loadAll());
         problems.addAll(meta.loadAll());
         problems.addAll(looks.loadAll());
+        problems.addAll(items.loadAll());
         problems.addAll(groups.loadAll());
         problems.addAll(providers.loadAll());
         problems.addAll(versions.loadAndAdopt(guis));
@@ -380,6 +384,56 @@ public final class MyGuiServer {
         return looks.aliases();
     }
 
+    /** Canonical item name, or null when the platform does not know it as a vanilla item. */
+    public String itemKey(String token) {
+        String key = platform.itemMaterial(token);
+        return ItemBindingStore.validMaterial(key) ? key : null;
+    }
+
+    /** Items that currently open a GUI, in name order. A broken binding file is not listed. */
+    public List<String> boundItems() {
+        return items.materials();
+    }
+
+    /**
+     * Binds one vanilla item to one released GUI. A later bind of the same item replaces the GUI.
+     * The console ({@code actor} null and {@code console} true) may do this; a player needs {@code mygui.manage}.
+     */
+    public CallResult bindItem(UUID actor, boolean console, String material, String guiId) throws IOException {
+        if (!console && !isManage(actor)) return CallResult.of("mygui.error.no_permission");
+        String key = itemKey(material);
+        if (key == null) return CallResult.of("mygui.item.unknown", material == null ? "" : material);
+        if (!exists(guiId)) return CallResult.of("mygui.error.gui_not_found", guiId);
+        if (liveGui(guiId) == null) return CallResult.of("mygui.error.gui_not_released", guiId);
+        if (items.isBroken(key)) return CallResult.of("mygui.error.storage", key);
+        items.bind(key, guiId);
+        platform.logger().info(name(actor) + " bound " + key + " to " + guiId);
+        return null;
+    }
+
+    /** Removes the binding for one item. Does not delete a broken binding file. */
+    public CallResult clearItem(UUID actor, boolean console, String material) throws IOException {
+        if (!console && !isManage(actor)) return CallResult.of("mygui.error.no_permission");
+        String key = itemKey(material);
+        if (key == null) return CallResult.of("mygui.item.unknown", material == null ? "" : material);
+        if (items.isBroken(key)) return CallResult.of("mygui.error.storage", key);
+        if (!items.clear(key)) return CallResult.of("mygui.item.unbound", key);
+        platform.logger().info(name(actor) + " cleared the item binding " + key);
+        return null;
+    }
+
+    /**
+     * Opens the released GUI bound to this main-hand item, with the same rules as {@code /mygui open}.
+     * Null when the material is unknown or unbound, so the vanilla use continues.
+     */
+    public OpenResult useItem(UUID player, String material) {
+        String key = itemKey(material);
+        if (key == null) return null;
+        String guiId = items.guiOf(key);
+        if (guiId == null) return null;
+        return openGui(player, guiId, true);
+    }
+
     /**
      * GUI ids and aliases a command sender may learn through tab completion. {@code null} is the console.
      * A player without editor rights only learns released GUIs they may open.
@@ -519,6 +573,7 @@ public final class MyGuiServer {
         providers.delete(guiId);
         // A later GUI with this id must not inherit the alias, group or default. A broken file stays for the admin.
         if (!looks.isBroken(guiId)) looks.save(guiId, LookStore.Look.EMPTY);
+        items.removeGui(guiId);
         platform.logger().info(name(actor) + " deleted GUI " + guiId + " (" + count + " versions)");
         refreshOpen(guiId);
         return null;

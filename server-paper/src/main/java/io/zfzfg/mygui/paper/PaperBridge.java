@@ -5,6 +5,7 @@ import io.zfzfg.mygui.common.protocol.Protocol;
 import io.zfzfg.mygui.server.CommandAccess;
 import io.zfzfg.mygui.server.PlatformBridge;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandException;
@@ -222,6 +223,14 @@ final class PaperBridge implements PlatformBridge {
             list.add(row);
         }
         return list;
+    }
+
+    @Override
+    public String itemMaterial(String token) {
+        if (token == null || token.isBlank()) return null;
+        Material material = Material.matchMaterial(token.trim());
+        if (material == null || material.isAir() || !material.isItem()) return null;
+        return material.name().toLowerCase(Locale.ROOT);
     }
 
     @Override

@@ -31,6 +31,7 @@ Der Build führt alle Tests aus und prüft mit `checkLang`, ob Sprachdateien, Co
 | `/mygui look` | `mygui.customize` (Standard: alle). Nur das Design, nicht der Editor |
 | `/mygui alias <gui> [alias]` | `mygui.creator`. Alias für `/mygui open` und die anderen Verwaltungsbefehle |
 | `/mygui list [filter] [seite]`, `/mygui info <gui> [spieler]` | `mygui.creator` oder `mygui.manage`. Eine reine Zahl bleibt die Seite (`/mygui list 2`). Sonst filtert der Text Id oder Titel, optional mit Seite (`/mygui list shop 2`) |
+| `/mygui bind <gegenstand> <gui>`, `/mygui clear <gegenstand>` | `mygui.manage`. Rechtsklick mit dem Gegenstand in der Haupthand öffnet die freigegebene GUI |
 | `/mygui access <gui> <all\|admin\|permission <recht>>` | `mygui.manage` |
 | `/mygui dev <gui>` (Plugin-GUI aus `plugins/MyGUI/dev/<gui>.json` ausprobieren) | `mygui.manage` |
 | `/mygui versions <gui>`, `/mygui view <gui> [version]` | `mygui.versions` |

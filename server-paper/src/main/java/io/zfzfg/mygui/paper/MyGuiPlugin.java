@@ -1,6 +1,7 @@
 package io.zfzfg.mygui.paper;
 
 import io.zfzfg.mygui.api.MyGuiApi;
+import io.zfzfg.mygui.api.OpenResult;
 import io.zfzfg.mygui.common.protocol.Protocol;
 import io.zfzfg.mygui.server.ActionWhitelist;
 import io.zfzfg.mygui.server.MyGuiServer;
@@ -9,10 +10,14 @@ import org.bukkit.command.PluginCommand;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.event.server.PluginDisableEvent;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -181,6 +186,24 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
         }
         problems.addAll(core.reload(entries));
         return problems;
+    }
+
+    /** Right-click with a bound item in the main hand. Off-hand use is ignored. Cancels only a real open. */
+    @EventHandler(ignoreCancelled = true)
+    public void onUseItem(PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) return;
+        Action action = event.getAction();
+        if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) return;
+        if (event.getItem() == null || event.getItem().getType().isAir()) return;
+        OpenResult result = core.useItem(event.getPlayer().getUniqueId(), event.getItem().getType().name());
+        if (result == null) return;
+        if (result == OpenResult.OK) {
+            event.setCancelled(true);
+            event.setUseItemInHand(Event.Result.DENY);
+            event.setUseInteractedBlock(Event.Result.DENY);
+        } else if (result == OpenResult.NO_PERMISSION) {
+            messages.send(event.getPlayer(), "no_permission");
+        }
     }
 
     @EventHandler

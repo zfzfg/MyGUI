@@ -220,6 +220,8 @@
 
   "mygui.error.no_permission": "You don't have permission to do that.",
   "mygui.error.gui_not_found": "There's no GUI called \"%s\".",
+  "mygui.item.unknown": "%s is not a vanilla item. Use the item name, for example diamond.",
+  "mygui.item.unbound": "%s is not bound to a GUI. Bind it with /mygui bind.",
   "mygui.error.action_missing": "The action \"%s\" isn't in the server's actions.yml. Ask an admin to add it.",
   "mygui.error.not_editable": "This property can't be changed by players.",
   "mygui.error.internal": "The server hit an internal error. Ask an admin to check the server log.",

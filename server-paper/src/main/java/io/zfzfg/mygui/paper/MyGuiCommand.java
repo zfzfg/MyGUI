@@ -5,6 +5,7 @@ import io.zfzfg.mygui.server.MyGuiServer;
 import io.zfzfg.mygui.server.Permissions;
 import io.zfzfg.mygui.server.storage.VersionStore;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -17,10 +18,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
-/** /mygui open|edit|list|close|reset|reload|info|access|versions|view|release|look|alias|dev */
+/** /mygui open|edit|list|close|reset|reload|info|access|versions|view|release|look|alias|dev|bind|clear */
 final class MyGuiCommand implements CommandExecutor, TabCompleter {
     private static final List<String> SUBS = List.of(
-            "open", "edit", "list", "close", "reset", "reload", "info", "access", "versions", "view", "release", "look", "alias", "dev");
+            "open", "edit", "list", "close", "reset", "reload", "info", "access", "versions", "view", "release", "look", "alias", "dev", "bind", "clear");
     private static final List<String> GUI_COMMANDS = List.of("open", "edit", "info", "access", "versions", "view", "release", "alias");
     private final MyGuiPlugin plugin;
 
@@ -47,6 +48,8 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             case "look" -> look(sender);
             case "alias" -> alias(sender, args);
             case "dev" -> dev(sender, args);
+            case "bind" -> bind(sender, args);
+            case "clear" -> clearItem(sender, args);
             default -> msg.send(sender, "usage");
         }
         return true;
@@ -400,7 +403,7 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             case "look" -> sender.hasPermission(Permissions.CUSTOMIZE);
             case "edit", "list", "info" -> canSeeList(sender);
             case "alias", "release" -> sender.hasPermission(Permissions.CREATOR);
-            case "access", "dev" -> sender.hasPermission(Permissions.MANAGE);
+            case "access", "dev", "bind", "clear" -> sender.hasPermission(Permissions.MANAGE);
             case "versions", "view" -> sender.hasPermission(Permissions.VERSIONS);
             case "reset", "reload" -> sender.hasPermission(Permissions.ADMIN);
             default -> false;
@@ -422,6 +425,9 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             case "mygui.error.storage" -> "storage_error";
             case "mygui.look.alias_taken" -> "alias_taken";
             case "mygui.look.usage" -> "alias_usage";
+            case "mygui.error.gui_not_released" -> "gui_not_released";
+            case "mygui.item.unknown" -> "item_unknown";
+            case "mygui.item.unbound" -> "item_unbound";
             default -> "no_permission";
         };
     }
@@ -463,6 +469,52 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
         }
     }
 
+    private void bind(CommandSender sender, String[] args) {
+        Messages msg = plugin.messages();
+        if (!sender.hasPermission(Permissions.MANAGE)) {
+            deny(sender);
+            return;
+        }
+        if (args.length != 3) {
+            msg.send(sender, "bind_usage");
+            return;
+        }
+        String gui = resolve(sender, args[2]);
+        if (gui == null) return;
+        try {
+            var result = plugin.core().bindItem(actor(sender), !(sender instanceof Player), args[1], gui);
+            if (result != null) msg.send(sender, messageKey(result.key()), result.args());
+            else {
+                String key = plugin.core().itemKey(args[1]);
+                msg.send(sender, "bind_saved", key == null ? args[1] : key, gui);
+            }
+        } catch (IOException e) {
+            msg.send(sender, "storage_error", e.getMessage());
+        }
+    }
+
+    private void clearItem(CommandSender sender, String[] args) {
+        Messages msg = plugin.messages();
+        if (!sender.hasPermission(Permissions.MANAGE)) {
+            deny(sender);
+            return;
+        }
+        if (args.length != 2) {
+            msg.send(sender, "clear_usage");
+            return;
+        }
+        try {
+            var result = plugin.core().clearItem(actor(sender), !(sender instanceof Player), args[1]);
+            if (result != null) msg.send(sender, messageKey(result.key()), result.args());
+            else {
+                String key = plugin.core().itemKey(args[1]);
+                msg.send(sender, "bind_cleared", key == null ? args[1] : key);
+            }
+        } catch (IOException e) {
+            msg.send(sender, "storage_error", e.getMessage());
+        }
+    }
+
     /** Id, or the GUI an alias points at. Sends the not-found line and returns null. */
     private String resolve(CommandSender sender, String raw) {
         String id = plugin.core().resolveGuiId(raw);
@@ -486,6 +538,14 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             return List.of();
         } else if (args.length == 2 && GUI_COMMANDS.contains(sub)) {
             options.addAll(plugin.core().completableGuis(actor(sender)));
+        } else if (args.length == 2 && "bind".equals(sub)) {
+            for (Material material : Material.values()) {
+                if (material.isItem() && !material.isAir()) options.add(material.name().toLowerCase(Locale.ROOT));
+            }
+        } else if (args.length == 3 && "bind".equals(sub)) {
+            options.addAll(plugin.core().completableGuis(actor(sender)));
+        } else if (args.length == 2 && "clear".equals(sub)) {
+            options.addAll(plugin.core().boundItems());
         } else if (args.length == 3 && "access".equals(sub)) {
             options.addAll(List.of("all", "admin", "permission"));
         } else if (args.length == 3 && "versions".equals(sub)) {

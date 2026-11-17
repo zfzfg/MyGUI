@@ -5,6 +5,7 @@ import io.zfzfg.mygui.common.CommandText;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -22,6 +23,8 @@ final class FakePlatform implements PlatformBridge {
     /** Rights of one player. A player without an entry here uses {@link #perms}. */
     final Map<UUID, Set<String>> permsOf = new java.util.HashMap<>();
     final List<String> console = new ArrayList<>(), asPlayer = new ArrayList<>(), messages = new ArrayList<>();
+    /** Item names this platform treats as vanilla items, lower case, such as {@code diamond}. */
+    public final Set<String> items = new HashSet<>();
 
     final Map<String, CommandAccess> commandAccess = new java.util.HashMap<>();
     final List<String> suggestions = new ArrayList<>();
@@ -108,6 +111,15 @@ final class FakePlatform implements PlatformBridge {
         return commandAccess.entrySet().stream().filter(e -> e.getValue() == CommandAccess.OK).map(Map.Entry::getKey).sorted().toList();
     }
     public List<String> suggestCommand(UUID player, String partial) { return suggestions; }
+
+    @Override
+    public String itemMaterial(String token) {
+        if (token == null) return null;
+        String key = token.trim().toLowerCase(Locale.ROOT);
+        if (key.startsWith("minecraft:")) key = key.substring("minecraft:".length());
+        return items.contains(key) ? key : null;
+    }
+
     public void message(UUID player, String key, Object... args) { messages.add(key); }
     public Logger logger() { return logger; }
 
