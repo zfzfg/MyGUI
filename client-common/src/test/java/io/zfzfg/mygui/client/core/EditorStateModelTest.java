@@ -290,6 +290,44 @@ class EditorStateModelTest {
     }
 
     @Test
+    void stackMembershipFollowsRenamePasteAndDelete() {
+        io.zfzfg.mygui.common.model.GuiDefinition g = new io.zfzfg.mygui.common.model.GuiDefinition();
+        g.id = "g";
+        var box = new io.zfzfg.mygui.common.model.Element("box", io.zfzfg.mygui.common.model.ElementType.PANEL, new io.zfzfg.mygui.common.model.Rect(0, 0, 80, 40));
+        box.stack = new io.zfzfg.mygui.common.model.Element.StackConfig();
+        var member = new io.zfzfg.mygui.common.model.Element("a", io.zfzfg.mygui.common.model.ElementType.LABEL, new io.zfzfg.mygui.common.model.Rect(0, 0, 20, 10));
+        member.stackIn = "box";
+        member.text = "A";
+        g.elements.add(box);
+        g.elements.add(member);
+        EditorState doc = new EditorState(g);
+
+        assertTrue(doc.rename(box, "crate"));
+        assertEquals("crate", member.stackIn);
+
+        doc.select("a", false);
+        doc.copy();
+        doc.paste();
+        io.zfzfg.mygui.common.model.Element alone = doc.gui().elements.getLast();
+        assertEquals("crate", alone.stackIn, "a member copied on its own stays in the same stack");
+
+        doc.select("crate", false);
+        doc.select("a", true);
+        doc.copy();
+        doc.paste();
+        io.zfzfg.mygui.common.model.Element copiedBox = doc.gui().find("crate_1").orElseThrow();
+        io.zfzfg.mygui.common.model.Element copiedMember = doc.selected().stream()
+                .filter(e -> "crate_1".equals(e.stackIn)).findFirst().orElseThrow();
+        assertNotEquals("crate", copiedMember.stackIn);
+        assertEquals(copiedBox.id, copiedMember.stackIn);
+
+        doc.select("crate", false);
+        doc.deleteSelected();
+        assertNull(member.stackIn, "deleting the stack must not leave its id behind");
+        assertTrue(doc.issuesOf("a").stream().noneMatch(i -> "mygui.validation.stack_target".equals(i.key())));
+    }
+
+    @Test
     void theFormatDecidesWhichLimitsAFieldHas() {
         io.zfzfg.mygui.common.model.GuiDefinition g = new io.zfzfg.mygui.common.model.GuiDefinition();
         g.id = "g";

@@ -330,6 +330,8 @@ public final class EditorState {
                 e.parent = null;
                 clamp(e);
             }
+            // A member of a deleted stack would otherwise fail validation on the missing id
+            if (e.stackIn != null && gone.contains(e.stackIn)) e.stackIn = null;
         }
         selection.removeAll(gone);
         revalidate();
@@ -395,6 +397,8 @@ public final class EditorState {
         for (Element e : added) {
             if (ids.containsKey(e.parent)) e.parent = ids.get(e.parent);
             else if (e.parent != null && gui.find(e.parent).filter(this::mayParent).isEmpty()) e.parent = null;
+            // Copied with its container, the member follows the copy. Alone, it stays in the original stack.
+            if (e.stackIn != null && ids.containsKey(e.stackIn)) e.stackIn = ids.get(e.stackIn);
             rewriteInputReferences(e, ids);
             clamp(e);
         }
@@ -551,7 +555,10 @@ public final class EditorState {
         boolean wasSelected = selection.remove(e.id);
         if (locked.remove(e.id)) locked.add(newId);
         if (hidden.remove(e.id)) hidden.add(newId);
-        for (Element child : gui.elements) if (e.id.equals(child.parent)) child.parent = newId;
+        for (Element child : gui.elements) {
+            if (e.id.equals(child.parent)) child.parent = newId;
+            if (e.id.equals(child.stackIn)) child.stackIn = newId;
+        }
         for (Element o : gui.elements) rewriteInputReferences(o, Map.of(e.id, newId));
         e.id = newId;
         if (wasSelected) selection.add(newId);
