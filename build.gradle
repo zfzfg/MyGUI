@@ -15,9 +15,9 @@ def coreModules = ['common', 'server-core', 'client-common']
 
 // Line and branch coverage each core module must keep (docs/TESTING.md). Raise after adding tests, never lower.
 def coverageFloor = [
-        'common'       : [line: 0.95, branch: 0.90],
+        'common'       : [line: 0.97, branch: 0.91],
         'server-core'  : [line: 0.94, branch: 0.80],
-        'client-common': [line: 0.92, branch: 0.84],
+        'client-common': [line: 0.92, branch: 0.85],
 ]
 
 subprojects {

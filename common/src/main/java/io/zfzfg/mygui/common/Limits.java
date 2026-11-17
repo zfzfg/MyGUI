@@ -72,5 +72,14 @@ public final class Limits {
     /** A session gets the same texture again only after this long. A real client asks once. */
     public static final long TEXTURE_RESEND_MS = 30_000;
 
+    /** Menus the server may bind to a key. The other GUIs stay on commands, items and buttons. */
+    public static final int MAX_MENU_KEYS = 32;
+    /** shift, ctrl and alt. The main key is never one of these. */
+    public static final int MAX_KEY_MODIFIERS = 3;
+    /** Personal rows kept for one server. Rows for menus that are no longer published go first. */
+    public static final int MAX_PERSONAL_KEY_ROWS = 64;
+    /** Shown name of a server on the keys screen. Same cap as a group title. Not the storage key. */
+    public static final int MAX_SERVER_NAME = 48;
+
     private Limits() {}
 }
