@@ -214,6 +214,19 @@ public final class MyGuiServer {
         return ids;
     }
 
+    /**
+     * One page of {@code /mygui list}. The set is every GUI {@link #guiIds()} returns, in that order,
+     * with the title {@link #describe} shows. {@code args} are the tokens after {@code list}.
+     */
+    public GuiList.Page listPage(List<String> args) {
+        List<GuiList.Row> rows = new ArrayList<>();
+        for (String id : guiIds()) {
+            GuiInfo info = describe(id, null);
+            rows.add(new GuiList.Row(id, info == null || info.title() == null ? "" : info.title()));
+        }
+        return GuiList.page(rows, args);
+    }
+
     /** Failure of a command or an editor call. {@code issues} is empty when the problem is not a validation list. */
     public record CallResult(String key, List<ValidationIssue> issues, Object[] args) {
         public static CallResult of(String key, Object... args) {

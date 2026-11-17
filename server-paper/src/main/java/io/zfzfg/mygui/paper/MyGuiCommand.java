@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.paper;
 
+import io.zfzfg.mygui.server.GuiList;
 import io.zfzfg.mygui.server.MyGuiServer;
 import io.zfzfg.mygui.server.Permissions;
 import io.zfzfg.mygui.server.storage.VersionStore;
@@ -21,7 +22,6 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
     private static final List<String> SUBS = List.of(
             "open", "edit", "list", "close", "reset", "reload", "info", "access", "versions", "view", "release", "look", "alias", "dev");
     private static final List<String> GUI_COMMANDS = List.of("open", "edit", "info", "access", "versions", "view", "release", "alias");
-    private static final int LIST_PAGE = 10;
     private final MyGuiPlugin plugin;
 
     MyGuiCommand(MyGuiPlugin plugin) {
@@ -113,28 +113,21 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             return;
         }
         Messages msg = plugin.messages();
-        List<String> ids = new ArrayList<>(plugin.core().guiIds());
-        if (ids.isEmpty()) {
-            msg.send(sender, "list_empty");
+        List<String> extra = new ArrayList<>();
+        for (int i = 1; i < args.length; i++) extra.add(args[i]);
+        GuiList.Page page = plugin.core().listPage(extra);
+        if (page.invalid()) {
+            msg.send(sender, "usage");
             return;
         }
-        int pages = (ids.size() + LIST_PAGE - 1) / LIST_PAGE;
-        int page = 1;
-        if (args.length >= 2) {
-            try {
-                page = Integer.parseInt(args[1]);
-            } catch (NumberFormatException e) {
-                msg.send(sender, "usage");
-                return;
-            }
+        if (page.total() == 0) {
+            if (page.filter() != null) msg.send(sender, "list_none", page.filter());
+            else msg.send(sender, "list_empty");
+            return;
         }
-        page = Math.max(1, Math.min(pages, page));
-        msg.send(sender, "list_header", ids.size());
-        for (String id : ids.subList((page - 1) * LIST_PAGE, Math.min(ids.size(), page * LIST_PAGE))) {
-            MyGuiServer.GuiInfo info = plugin.core().describe(id, null);
-            msg.send(sender, "list_entry", id, info == null ? "" : info.title());
-        }
-        if (pages > 1) msg.send(sender, "list_page", page, pages);
+        msg.send(sender, "list_header", page.total());
+        for (GuiList.Row row : page.rows()) msg.send(sender, "list_entry", row.id(), row.title());
+        if (page.pages() > 1) msg.send(sender, "list_page", page.page(), page.pages());
     }
 
     private void close(CommandSender sender, String[] args) {
