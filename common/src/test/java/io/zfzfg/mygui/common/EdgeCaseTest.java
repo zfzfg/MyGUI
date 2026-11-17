@@ -233,6 +233,8 @@ class EdgeCaseTest {
         assertFalse(CommandText.hasControl(" "));
         assertTrue(CommandText.hasControl("\u007f"));
         assertFalse(CommandText.isWebUrl("https://trusted.example@evil.example"));
+        assertTrue(CommandText.isWebUrl("https://example.com/@user"));
+        assertTrue(CommandText.isWebUrl("https://example.com/?q=a@b.com"));
         assertFalse(CommandText.isWebUrl("http://2130706433/"));
         assertFalse(CommandText.isWebUrl("https://example.com\\evil"));
         assertTrue(CommandText.isWebUrl("http://localhost/menu"));

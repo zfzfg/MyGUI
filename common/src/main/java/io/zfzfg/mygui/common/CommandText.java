@@ -48,11 +48,12 @@ public final class CommandText {
     /**
      * Only http and https with a host, so a button can't start another program through a custom scheme.
      * User info is rejected: {@code https://trusted.example@evil.example} is a real https URL whose host is the part after {@code @}.
+     * An {@code @} in the path or query is the page's own text and stays allowed.
      * A host of only digits is an old decimal IP ({@code http://2130706433/} is 127.0.0.1) and is rejected too.
      */
     public static boolean isWebUrl(String url) {
         if (url == null || url.isBlank() || url.length() > Limits.MAX_URL_LENGTH || hasControl(url)) return false;
-        if (url.indexOf('\\') >= 0 || url.indexOf('@') >= 0) return false;
+        if (url.indexOf('\\') >= 0) return false;
         try {
             URI uri = new URI(url);
             if (uri.getUserInfo() != null) return false;
