@@ -35,7 +35,7 @@ class PlayerViewLeakTest {
 
     /** Sets every server-side field, also the ones an action kind does not use: a hand-edited file can hold them. */
     private static Action marked(ActionType type) {
-        Action action = new Action(type, "secretref");
+        Action action = new Action(type, type == ActionType.OPEN_GUI ? "visiblegui" : "secretref");
         action.command = "secretcmd arg";
         action.more = new ArrayList<>(List.of("secretchain"));
         action.url = "https://secreturl.example/";

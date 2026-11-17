@@ -88,6 +88,13 @@ class CallActionTest {
         // Only a call reads its values
         e.action.type = ActionType.CLOSE;
         assertNull(e.action.forPlayer().inputs);
+
+        Element open = button(ActionType.OPEN_GUI, "shop");
+        assertEquals("shop", open.action.forPlayer().ref);
+        open.action.ref = "Not An Id";
+        assertNull(open.action.forPlayer().ref);
+        Element run = button(ActionType.RUN_PLAYER, "secretref");
+        assertNull(run.action.forPlayer().ref);
     }
 
     @Test

@@ -44,6 +44,11 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
     private boolean warningsOnly;
     private int scroll;
     private Popup popup;
+
+    /** A field or a popup is using the keyboard. A menu key waits. */
+    public boolean menuKeyBlocked() {
+        return popup != null || getFocused() instanceof EditBox;
+    }
     private String accessGui;
     private String accessMode = "all";
     private String duplicateFrom;

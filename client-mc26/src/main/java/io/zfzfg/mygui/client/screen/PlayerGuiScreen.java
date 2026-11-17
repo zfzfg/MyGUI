@@ -155,6 +155,20 @@ public final class PlayerGuiScreen extends Screen {
         return false;
     }
 
+    public String guiId() {
+        return gui.id;
+    }
+
+    /** A text field or a popup is using the keyboard. A menu key waits. */
+    public boolean menuKeyBlocked() {
+        return popup != null || state.focusedInput != null;
+    }
+
+    private static String alsoKey(Element element) {
+        if (element == null || element.action == null || element.action.type != io.zfzfg.mygui.common.model.ActionType.OPEN_GUI) return null;
+        return MenuKeyClient.also(element.action.ref);
+    }
+
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partial) {
         super.extractRenderState(g, mouseX, mouseY, partial);
@@ -178,14 +192,21 @@ public final class PlayerGuiScreen extends Screen {
         pose.popMatrix();
 
         Element tip = popup == null ? tooltipAt(gx, gy) : null;
-        if (tip != null) ui.tooltip(Component.literal(GuiPainter.resolveInputs(gui, state, tip.tooltip)));
+        String also = alsoKey(tip != null ? tip : hov);
+        if (tip != null) {
+            String text = GuiPainter.resolveInputs(gui, state, tip.tooltip);
+            if (also != null) text = text == null || text.isBlank() ? also : text + "\n" + also;
+            ui.tooltip(Component.literal(text));
+        } else if (also != null) {
+            ui.tooltip(Component.literal(also));
+        }
         if (versionPreview) {
             ui.text(Tr.c("mygui.preview.version", previewVersion), 6, 6, Theme.WARNING);
         } else if (previewParent != null) {
             ui.text(Tr.c("mygui.preview.banner"), 6, 6, Theme.WARNING);
-        } else if (tip == null && mayCustomize && hov != null && hov.playerEditable != null && !hov.playerEditable.isEmpty()) {
+        } else if (also == null && tip == null && mayCustomize && hov != null && hov.playerEditable != null && !hov.playerEditable.isEmpty()) {
             ui.tooltip(Tr.c("mygui.player.customize_hint"));
-        } else if (tip == null && hov != null && hov.type == ElementType.SLIDER) {
+        } else if (also == null && tip == null && hov != null && hov.type == ElementType.SLIDER) {
             ui.tooltip(Component.literal(state.value(hov)));
         }
         if (mayCustomize && previewParent == null && !versionPreview) {

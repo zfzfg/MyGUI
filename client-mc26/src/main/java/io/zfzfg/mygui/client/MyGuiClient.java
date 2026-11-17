@@ -36,7 +36,10 @@ public final class MyGuiClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             TextureLoader.tick();
             EditorLook.tick();
+            io.zfzfg.mygui.client.screen.MenuKeyClient.tick(client);
         });
+        // Registers the unbound controls-menu entry. PauseScreen keeps its buttons in a private grid, so there is no pause button.
+        io.zfzfg.mygui.client.screen.MenuKeyClient.OPEN_SCREEN.getName();
 
         EditorLook.load();
 

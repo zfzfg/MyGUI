@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.common.model;
 
+import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.Placeholders;
 
@@ -54,6 +55,8 @@ public class Action {
     public Action forPlayer() {
         Action view = new Action();
         view.type = type;
+        // The client names the menu key on an open_gui button. The id is not a command.
+        if (type == ActionType.OPEN_GUI && Ids.isValid(ref)) view.ref = ref;
         view.confirm = confirm;
         view.confirmDanger = confirmDanger;
         view.confirmYes = confirmYes;

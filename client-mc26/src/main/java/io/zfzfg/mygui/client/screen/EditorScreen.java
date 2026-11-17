@@ -157,6 +157,11 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     private int layerDropIndex = -1;
 
     private Popup popup;
+
+    /** A field or a popup is using the keyboard. A menu key waits. */
+    public boolean menuKeyBlocked() {
+        return popup != null || getFocused() instanceof EditBox;
+    }
     private boolean inspectorDirty = true;
     private boolean syncing;
     private String editingField;

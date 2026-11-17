@@ -114,6 +114,7 @@ public final class ClientSession {
 
     public static void reset() {
         helloSent = welcomed = compatible = creator = manage = console = versions = false;
+        io.zfzfg.mygui.client.screen.MenuKeyClient.reset();
         papiEnabled = false;
         allowedPapi = List.of();
         availableDataSources = List.of();
@@ -229,6 +230,11 @@ public final class ClientSession {
             // Der Server schickt das nur nach eigener Rechteprüfung – nicht vom lokalen Flag abhängig machen
             case Protocol.EDITOR_OPEN -> mc.gui.setScreen(new EditorScreen(env.str("gui")));
             case Protocol.LOOK_OPEN -> mc.gui.setScreen(new io.zfzfg.mygui.client.screen.LookScreen(null, env.str("gui")));
+            case Protocol.KEYS_SYNC -> {
+                io.zfzfg.mygui.client.screen.MenuKeyClient.accept(env);
+                if (env.bool("open") && !(mc.gui.screen() instanceof io.zfzfg.mygui.client.screen.MenuKeysScreen))
+                    mc.gui.setScreen(new io.zfzfg.mygui.client.screen.MenuKeysScreen());
+            }
             default -> {
                 if (screen instanceof Listener l) l.onEnvelope(env);
                 else if (screen != null && EditorScreen.active() != null) EditorScreen.active().onEnvelope(env);
@@ -267,7 +273,8 @@ public final class ClientSession {
         Minecraft mc = Minecraft.getInstance();
         Screen s = mc.gui.screen();
         if (s instanceof PlayerGuiScreen || s instanceof EditorScreen || s instanceof io.zfzfg.mygui.client.screen.ImageConverterScreen
-                || s instanceof GuiListScreen || s instanceof VersionsScreen || s instanceof io.zfzfg.mygui.client.screen.LookScreen) {
+                || s instanceof GuiListScreen || s instanceof VersionsScreen || s instanceof io.zfzfg.mygui.client.screen.LookScreen
+                || s instanceof io.zfzfg.mygui.client.screen.MenuKeysScreen) {
             Toasts.show(msg, error ? Toasts.Level.ERROR : Toasts.Level.INFO);
         } else if (mc.player != null) {
             mc.player.sendSystemMessage(Component.literal("[MyGUI] ").append(msg));

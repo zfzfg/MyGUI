@@ -53,6 +53,11 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
     private EditBox search;
     private EditBox extra;
     private Popup popup;
+
+    /** A field or a popup is using the keyboard. A menu key waits. */
+    public boolean menuKeyBlocked() {
+        return popup != null || getFocused() instanceof EditBox;
+    }
     private int scroll;
     private int contentHeight;
     private boolean creator;
