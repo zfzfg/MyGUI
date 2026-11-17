@@ -241,6 +241,17 @@ class EdgeCaseTest {
     }
 
     @Test
+    void clipKeepsTheCutOnACharacterBoundary() {
+        assertNull(Placeholders.clip(null, 4));
+        assertEquals("ab", Placeholders.clip("ab", 4));
+        assertEquals("ab", Placeholders.clip("abcd", 2));
+        String emoji = "\uD83D\uDE00";
+        assertEquals("a", Placeholders.clip("a" + emoji, 2));
+        assertEquals(emoji, Placeholders.clip(emoji, 2));
+        assertEquals("", Placeholders.clip(emoji, 1));
+    }
+
+    @Test
     void rowCopiesResolveTextTooltipAndPlaceholder() {
         List<Element> elements = list(10, 12, 1);
         Element template = elements.get(1);

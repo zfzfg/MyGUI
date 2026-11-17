@@ -194,7 +194,7 @@ public final class PlayerView {
     }
 
     private static String shortened(String text) {
-        return text.length() > Limits.MAX_TEXT_LENGTH ? text.substring(0, Limits.MAX_TEXT_LENGTH) : text;
+        return Placeholders.clip(text, Limits.MAX_TEXT_LENGTH);
     }
 
     private static Double number(String text) {

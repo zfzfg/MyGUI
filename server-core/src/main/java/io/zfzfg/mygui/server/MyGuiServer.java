@@ -294,8 +294,7 @@ public final class MyGuiServer {
 
     /** Text from a plugin, on its way to a player. */
     private static String shownText(String text) {
-        String clean = Placeholders.clean(text);
-        return clean.length() > Limits.MAX_TEXT_LENGTH ? clean.substring(0, Limits.MAX_TEXT_LENGTH) : clean;
+        return Placeholders.clip(Placeholders.clean(text), Limits.MAX_TEXT_LENGTH);
     }
 
     public void closeGui(UUID player) {

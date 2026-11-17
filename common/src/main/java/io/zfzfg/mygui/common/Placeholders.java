@@ -210,6 +210,17 @@ public final class Placeholders {
         return previous[b.length()];
     }
 
+    /**
+     * Cuts to at most {@code max} Java chars without ending on a high surrogate.
+     * A raw {@code substring} there is not valid UTF-16 and shows up as a broken character.
+     */
+    public static String clip(String text, int max) {
+        if (text == null || text.length() <= max) return text;
+        int end = Math.max(0, max);
+        if (end > 0 && Character.isHighSurrogate(text.charAt(end - 1))) end--;
+        return text.substring(0, end);
+    }
+
     /** Cleans dynamic text against formatting codes, control characters and line breaks. */
     public static String clean(String raw) {
         if (raw == null) return "";
