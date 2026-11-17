@@ -574,6 +574,8 @@ public final class EditorState {
         if (o.action == null) return;
         o.action.command = rewrite.apply(o.action.command);
         o.action.confirm = rewrite.apply(o.action.confirm);
+        o.action.confirmYes = rewrite.apply(o.action.confirmYes);
+        o.action.confirmNo = rewrite.apply(o.action.confirmNo);
         o.action.feedback = rewrite.apply(o.action.feedback);
         if (o.action.more != null) o.action.more = new ArrayList<>(o.action.more.stream().map(rewrite).toList());
         if (o.action.args != null) o.action.args.replaceAll((name, value) -> rewrite.apply(value));

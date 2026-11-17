@@ -274,6 +274,8 @@ class EditorStateModelTest {
         button.action.command = "give {input.amount}";
         button.action.more = new java.util.ArrayList<>(java.util.List.of("say {input.amount}"));
         button.action.confirm = "{input.amount}?";
+        button.action.confirmYes = "Buy {input.amount}";
+        button.action.confirmNo = "Keep {input.amount}";
         button.action.feedback = "{input.amount}!";
         g.elements.add(field);
         g.elements.add(button);
@@ -286,6 +288,8 @@ class EditorStateModelTest {
         assertEquals("give {input.count}", button.action.command);
         assertEquals("say {input.count}", button.action.more.getFirst());
         assertEquals("{input.count}?", button.action.confirm);
+        assertEquals("Buy {input.count}", button.action.confirmYes);
+        assertEquals("Keep {input.count}", button.action.confirmNo);
         assertEquals("{input.count}!", button.action.feedback);
     }
 
