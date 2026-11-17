@@ -81,11 +81,11 @@ class DynamicListTest {
         list.list.slots = 5;
         Element button = child("c", ElementType.BUTTON, null);
         button.action = new Action(ActionType.CLOSE, null);
-        button.action.confirm = "Hi {row.name}";
+        button.action.confirm = "Hi {row.name} {player}";
         button.text = "go";
         GuiDefinition view = PreviewView.sample(gui(list, button));
         assertEquals(6, view.elements.size());
-        assertEquals("Hi Notch", view.find("c~0").orElseThrow().action.confirm);
+        assertEquals("Hi Notch Steve", view.find("c~0").orElseThrow().action.confirm);
         assertNotNull(view.find("c~0").orElseThrow().action);
         assertNull(view.find("c~4").orElseThrow().action);
     }

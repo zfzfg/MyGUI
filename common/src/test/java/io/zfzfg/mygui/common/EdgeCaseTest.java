@@ -254,6 +254,17 @@ class EdgeCaseTest {
         assertEquals("a", Placeholders.clip("a" + emoji, 2));
         assertEquals(emoji, Placeholders.clip(emoji, 2));
         assertEquals("", Placeholders.clip(emoji, 1));
+        assertEquals("", Placeholders.clip("ab", 0));
+    }
+
+    @Test
+    void previewUsesTheSampleForEveryKnownKind() {
+        assertEquals("0 42 10h 250 100", Placeholders.preview("{stat:deaths} {stat:mob_kills} {stat:play_time} {stat:jump} {stat:player_kills}"));
+        assertEquals("1 Alex 1,000 20ms minecraft:diamond Sample",
+                Placeholders.preview("{row.rank} {row.name} {row.value} {row.ping} {row.item} {row.world}"));
+        assertEquals("1,250.00 VIP 100", Placeholders.preview("{papi:vault_eco_balance} {papi:luckperms_rank} {papi:points}"));
+        assertEquals("my-gui 12 50 Steve world 20.0 15ms",
+                Placeholders.preview("{gui.id} {online} {max_players} {player} {world} {tps} {ping}"));
     }
 
     @Test
