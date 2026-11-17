@@ -83,7 +83,7 @@ Das letzte Paket `editor.commit{upload, kind, sha256, message, release, baseVers
 | Richtung | Typ | Zweck |
 |---|---|---|
 | C→S | `hello` | Protokoll, Mod-Version, MC-Version, Sprache |
-| S→C | `welcome` | Protokoll, `serverType`, `creator`, `manage`, `console`, `versions`, Limits, `papiEnabled`. Nur an Creator und Verwalter: `allowedPapi`, `dataSources` |
+| S→C | `welcome` | Protokoll, `serverType`, `creator`, `manage`, `console`, `versions`, Limits, `papiEnabled`. Nur an Creator und Verwalter: `allowedPapi`, `dataSources`. Optional `serverId` und `serverName` für Menütasten. Fehlt `serverId` oder ist es ungültig, hat dieser Server keine Menütasten |
 | S→C | `error` / `toast` | Übersetzungsschlüssel + Argumente |
 | S→C | `gui.open` / `gui.close` | Spielersicht anzeigen / schließen. `preview` markiert eine alte Version. `skinFrom` (`personal`, `server`, `file`) nennt die Herkunft des Designs: Der Client legt sein globales `guiSkin` nur bei `server` und `file` darüber. Ändert sich ein Design, bekommen offene GUIs ein neues `gui.open`, weil `gui.update` den Hintergrund nicht trägt |
 | S→C | `gui.update` | Live-Aktualisierung bei offener GUI: pro Element `text`, `tooltip`, `disabled`, `item` und aus `bind` `icon`, `min`, `max`, `value`, `checked`, `input`, außerdem `title` und die Element-Liste. Ein Regler, den der Spieler gerade zieht, wird nicht überschrieben |
@@ -107,6 +107,12 @@ Das letzte Paket `editor.commit{upload, kind, sha256, message, release, baseVers
 | C→S | `editor.resolve` | Echte Werte von bis zu 64 Platzhaltern für den fragenden Creator, Antwort `editor.resolve.result` |
 | S→C | `look.open` | Öffnet die Design-Liste. Kein Editor |
 | C→S | `look.list` / `look.set` / `look.group` / `look.alias` | Design wählen, Gruppen und Aliase. `look.list` und `look.set` brauchen `mygui.customize`, Gruppen und Aliase `mygui.creator`. `scope: all` setzt den Server-Standard und schreibt die GUI-Datei nicht. `skin: null` entfernt die Wahl. `scope: self` auf Gruppe oder Pack trifft nur GUIs, die der Spieler öffnen darf |
+| S→C | `keys.sync` | Nach einem passenden `welcome`, nach `/mygui reload`, nach jeder Änderung und als Antwort auf `keys.list`. `serverId`, `serverName`, `binds` (nur Menüs, die dieser Spieler jetzt öffnen darf, höchstens 32). `title` ist der GUI-Titel, bei Editor und Designs leer. `key` und `modifiers` sind die Taste des Servers, nie die des Spielers. `open: true` öffnet den Tasten-Bildschirm (`/mygui keys`) |
+| C→S | `keys.list` | Fordert ein frisches `keys.sync`. Kein Sonderrecht, nur ein abgeschlossener Handshake |
+| C→S | `keys.activate` | `{kind, id}` öffnet ein veröffentlichtes Menü. Eine Taste, ein Befehl oder eine nicht veröffentlichte GUI im Paket werden ignoriert. Das Recht prüft der Server beim Öffnen erneut |
+| C→S | `keys.set` / `keys.clear` | Setzt oder entfernt die Servertaste. Beides braucht `mygui.manage` |
+
+Unbekannte Nachrichtentypen ignorieren beide Seiten. Darum bleiben die `keys`-Nachrichten und die optionalen Felder in `welcome` bei Protokoll 7: ein alter Client liest sie nicht, ein alter Server schickt sie nicht. Ein neuer Client an einem alten Server hat einfach keine Menütasten.
 
 ### Editor-Einstellungen (nur Client)
 
@@ -307,7 +313,23 @@ Der Server-Standard, der Alias und die Gruppe liegen in `look/<id>.json`, die Gr
 
 Ein Gegenstand in der Haupthand kann eine freigegebene GUI öffnen. Die Bindung liegt in `items/<material>.json` (Schema 1, Feld `gui`) und nicht in der GUI-Datei. `/mygui bind <gegenstand> <gui>` setzt sie, `/mygui clear <gegenstand>` nimmt sie weg. Beides braucht `mygui.manage`, ein neues Recht gibt es dafür nicht. Ein späteres Binden desselben Gegenstands ersetzt die vorherige GUI. Ein Rechtsklick mit dem Gegenstand in der Haupthand öffnet die freigegebene Fassung mit denselben Regeln wie `/mygui open`, einschließlich der Chat-Meldung, wenn der Mod fehlt. Wer die GUI nicht öffnen darf, bekommt sie nicht, und ein ungebundener Gegenstand öffnet nichts. Die Nebenhand zählt nicht. Beim Löschen der GUI fallen ihre Bindungen weg. Eine defekte Bindungsdatei wird gemeldet und bleibt liegen. Sie wird nicht überschrieben, und sie hält weder andere Bindungen noch andere GUIs auf.
 
-Zurückgestellt und nicht umgesetzt bleiben: NPC-Auslöser, Block-Auslöser, eine Inventar-Ansicht für Spieler ohne Mod, der Fabric-Server-Adapter, eingebettete Web-Ansichten und der MCP-Server.
+### Menütasten
+
+Der Betreiber legt fest, welche Menüs eine Taste öffnen darf. Eine Taste vergibt kein Recht. `gui` öffnet die freigegebene GUI wie `/mygui open` für einen selbst, `editor` den Editor wie `/mygui edit`, `look` die Design-Liste wie `/mygui look`. Eine Taste öffnet niemanden sonst, führt keinen Befehl aus und öffnet keine alte Version. Eine nicht freigegebene GUI bekommt keine Taste. Eine GUI hat höchstens eine Taste, Editor und Designs je einmal. Eine neue GUI und ein Plugin-Update legen keine Taste an.
+
+Für ein Menü auf einem Server gilt: hat der Spieler „aus“ gespeichert, passiert nichts; hat er eine Taste gespeichert, gilt die; sonst die des Betreibers. „Servertaste nutzen“ löscht die persönliche Zeile. Der Client schreibt nur, wenn der Spieler etwas ändert. Sieht er nur die Servertaste, ist das kein Speichern. Nimmt der Betreiber ein Menü weg, bietet der Client es nicht mehr an, die Zeile bleibt aber liegen und gilt wieder, wenn dasselbe Menü zurückkommt. Die Datei behält höchstens 64 Zeilen und wirft zuerst Zeilen für Menüs weg, die nicht mehr veröffentlicht sind.
+
+`plugins/MyGUI/server.json` (Schema 1, Feld `id`) ist eine zufällige UUID, die der Client als Dateiname nutzt, kein Geheimnis. Fehlt die Datei, legt der Server sie an. Eine defekte Datei wird gemeldet und bleibt liegen, Menütasten bleiben aus, bis sie wieder gültig ist. `server-name` in `config.yml` (höchstens 48 Zeichen) ist nur der angezeigte Name. Leer heißt im Client „Dieser Server“.
+
+Die Servertaste liegt je Menü in `keys/gui/<guiId>.json` oder `keys/builtin/editor.json` und `keys/builtin/look.json` (Schema 1, `key` wie `key.keyboard.r`, `modifiers` aus `shift`, `ctrl`, `alt`). Eine GUI namens `editor` liegt unter `keys/gui/`, nicht unter `builtin`. Linksklick und Rechtsklick sind keine Tasten, das Scrollrad auch nicht. Dieselbe Taste mit denselben Modifikatoren an zwei Menüs lehnt der Server ab. Eine defekte Datei wird gemeldet, bleibt liegen und verdeckt die anderen nicht. Löschen der GUI löscht `keys/gui/<id>.json`. Speichern, Freigeben und eine neue Version fassen die Taste nicht an.
+
+Persönliche Tasten liegen beim Client in `.minecraft/config/mygui-keys/<serverId>.json`. `key: null` heißt aus, eine fehlende Zeile heißt Servertaste. `force` merkt sich, dass der Spieler eine Servertaste behält, die mit einer geschützten Vanilla-Taste kollidiert. Ohne `force` löst so eine Taste nicht aus. Die geschützten Tasten liest der Client aus den aktuellen Optionen, nicht aus den Standardtasten.
+
+`/mygui key` setzt und löscht die Servertaste (`mygui.manage`, die Konsole darf es). `/mygui keys` öffnet mit Mod den Bildschirm und schreibt ohne Mod die Servertasten und den Hinweis, dass der Mod nötig ist. Die persönliche Taste kennt der Server nicht. In den Steuerungen gibt es einen ungebundenen Eintrag `key.mygui.menu_keys`, der auf jedem Server nur diesen Bildschirm öffnet. Die Pausenansicht von 26.3 baut ihre Knöpfe in einem privaten Raster, darum gibt es dort keinen weiteren Knopf.
+
+Bei einem `open_gui`-Knopf trägt die Spieleransicht die Ziel-Id, die GUI-Datei ändert sich nicht. Der Client hängt die wirksame Taste an den Tooltip („Auch G“), außer die Taste ist aus oder kollidiert.
+
+Zurückgestellt und nicht umgesetzt bleiben: NPC-Auslöser, Block-Auslöser, eine Inventar-Ansicht für Spieler ohne Mod, der Fabric-Server-Adapter, eingebettete Web-Ansichten und der MCP-Server. Editor-Kürzel umbelegen, eigene Menüs des Spielers, eine vom Plugin vorgeschlagene Taste und der kurze Hinweis „G schließt“ sind vorgemerkt und nicht gebaut.
 
 ---
 

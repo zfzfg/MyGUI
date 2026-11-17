@@ -12,7 +12,8 @@ Dieses Dokument legt fest, was MyGUI zusichert und welcher Test das jeweils bele
 | Q2b | Ein Plugin bekommt nur geprüfte Klicks. Parameter setzt nur der Server, `{param.…}` und `{ext:…}` erreichen keinen Befehl, und `visible: false` ist nicht klickbar. Fehler eines Plugins bleiben beim Plugin. | `PluginApiTest`, `BindTest`, `CallActionTest`, `DynamicListTest`, `MyGuiE2E.pluginGui` |
 | Q2c | Ein Plugin-Update behält nur freigegebene Admin-Änderungen, und gesperrte Änderungen lassen sich nicht speichern. | `ProvidedGuiMergeTest`, `ProvidedGuiTest`, `EditLocksTest` |
 | Q2d | Ein Design für einen Spieler oder als Server-Standard ändert die GUI-Datei nicht. Ohne Recht bleibt der Editor zu, ein Alias öffnet keine fremde Id über `open_gui`. | `LookTest`, `SkinOverrideTest` |
-| Q3 | Eine defekte Datei betrifft nur sich selbst. Sie legt das Plugin nicht lahm und überschreibt keine Daten. | `StoreFilesTest`, `SmallStoresTest`, `VersionStoreTest`, `NullSafetyTest`, Smoke-Lauf „damaged data“ |
+| Q2e | Eine Menütaste öffnet nur ein veröffentlichtes Menü, und das Recht gilt beim Drücken erneut. Die persönliche Taste gewinnt, „aus“ bleibt aus, eine Vanilla-Kollision löst ohne `force` nicht aus. | `MenuKeyTest`, `MenuKeyPlanTest`, `MenuKeyServerTest`, `PermissionMatrixTest` (`keys.set` und `keys.clear` brauchen `mygui.manage`, `keys.list` und `keys.activate` nur den Handshake) |
+| Q3 | Eine defekte Datei betrifft nur sich selbst. Sie legt das Plugin nicht lahm und überschreibt keine Daten. | `StoreFilesTest`, `SmallStoresTest`, `VersionStoreTest`, `NullSafetyTest`, `MenuKeyServerTest`, Smoke-Lauf „damaged data“ |
 | Q4 | Ein Absturz oder IO-Fehler beim Speichern verliert keine Daten und hinterlässt einen konsistenten Stand. | `VersionStoreTest` (fehlgeschlagener Publish, Index-Schreibfehler, Absturz zwischen den Schritten, verwaiste `.tmp`-Dateien) |
 | Q5 | Jedes je gespeicherte GUI bleibt nach Updates ladbar und sieht gleich aus. | `SchemaGoldenTest`, `DataUpgradeTest` |
 | Q6 | Alte Clients werden sauber abgelehnt, das Protokoll ändert sich nicht versehentlich. | `ProtocolContractTest`, `DataUpgradeTest.anOldClientIsToldSoAndGetsNoFurther` |
@@ -52,9 +53,9 @@ Die Werte gelten je Modul und zählen nur Tests dieses Moduls. Die Grenzen stehe
 
 | Modul | Zeilen vorher | Zeilen jetzt | Zweige vorher | Zweige jetzt |
 |---|---|---|---|---|
-| `common` | 70,9 % | 95,8 % | 49,6 % | 90,2 % |
-| `server-core` | 78,7 % | 94,3 % | 57,5 % | 80,7 % |
-| `client-common` | 78,0 % | 92,1 % | 60,2 % | 84,3 % |
+| `common` | 70,9 % | 97,1 % | 49,6 % | 91,3 % |
+| `server-core` | 78,7 % | 94,5 % | 57,5 % | 80,6 % |
+| `client-common` | 78,0 % | 92,4 % | 60,2 % | 85,3 % |
 
 `./gradlew coverageReport` zeigt die aktuellen Werte, die Details liegen in `<modul>/build/reports/jacoco/test/html`.
 
@@ -106,6 +107,7 @@ Das prüft kein Test, das muss jemand ansehen:
 - Plugin-GUIs im Editor: Schloss-Symbole und Hinweise, gesperrtes Element bewegen, eigenen Button in der Zone ergänzen, Plugin-Aktion aus der Liste wählen, „Zurücksetzen“.
 - Plugin-Update mit echter Admin-Änderung im Spiel. Die Regeln selbst prüfen `ProvidedGuiMergeTest` und `ProvidedGuiTest`, der Lauf mit neuem Jar auf echtem Server ist nicht automatisiert.
 - Plugin neu aktivieren ohne Server-Neustart. Getestet ist nur das Abschalten und der nächste Start.
+- Menütasten im Spiel: Taste im Betreiber-Bildschirm setzen, neu joinen und prüfen, dass sie noch öffnet, persönlich umbelegen, neu joinen, ausschalten, Kollision mit dem Inventar und „Diese Taste trotzdem nutzen“, Taste bei fokussiertem Textfeld, noch einmal drücken zum Schließen, und `/mygui keys` ohne Mod. Die Aufzeichnung der Taste, der Tick und der Steuerungs-Eintrag haben keinen automatischen Test.
 
 ## Bewusst nicht getestet
 

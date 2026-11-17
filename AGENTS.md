@@ -67,8 +67,8 @@ errors shown on the element, clear German and English texts.
   copy, and at click time checks the clicker: `player` mode against the command's permission, `console`
   mode against the button's required permission. The server runs only stored commands, so the client
   never decides what runs on a click. `%player%` is the only placeholder.
-  Players receive `PlayerView` only: `gui.open` keeps `type` and `confirm` on every action and strips
-  everything else (`Action.forPlayer`). Error messages name a command or template only to creators.
+  Players receive `PlayerView` only: `gui.open` keeps `type` and `confirm` on every action, and the
+  target id on an `open_gui` button, and strips everything else (`Action.forPlayer`). Error messages name a command or template only to creators.
   `editor.load` still sends the full GUI.
 - **Inputs**: a command or feedback text reads a slider, toggle or text field through `{input.<elementId>}`. `Action.forPlayer` lists those ids in `inputs`,
   the client sends their values with `gui.click`, and the server checks each with `InputRules` against its stored GUI and inserts the rewritten value. Free text never
@@ -179,9 +179,9 @@ build_all.bat            # Windows: same build, then copies the jars to JARS/Cli
 ## Data
 
 - Don't commit build output (`build/`, `dist/`, `JARS/`), `run/` folders, logs or server files.
-- The client writes `.minecraft/mygui-cache`, `mygui-drafts`, `mygui-exports`, `mygui-images`, `mygui-blocks` and `config/mygui-editor.json`. The server writes
+- The client writes `.minecraft/mygui-cache`, `mygui-drafts`, `mygui-exports`, `mygui-images`, `mygui-blocks`, `config/mygui-editor.json` and `config/mygui-keys/<serverId>.json` (personal menu keys for one server). The server writes
   `plugins/MyGUI/guis` (released GUI JSON plus `<id>.meta.json` with access rules), `versions/<id>/`
-  (history; saving is not releasing), `providers` (`<id>.base.json` and `<id>.meta.json` for GUIs a plugin ships), `look/<id>.json` (alias, group, server-default design), `groups.json`, `textures`, `players` and `actions.yml`. Don't commit any of them.
+  (history; saving is not releasing), `providers` (`<id>.base.json` and `<id>.meta.json` for GUIs a plugin ships), `look/<id>.json` (alias, group, server-default design), `groups.json`, `textures`, `players`, `actions.yml`, `server.json` (the id personal menu keys are stored under) and `keys/` (one file per menu key). Don't commit any of them.
 
 ## Git
 

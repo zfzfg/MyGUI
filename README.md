@@ -32,6 +32,8 @@ Der Build führt alle Tests aus und prüft mit `checkLang`, ob Sprachdateien, Co
 | `/mygui alias <gui> [alias]` | `mygui.creator`. Alias für `/mygui open` und die anderen Verwaltungsbefehle |
 | `/mygui list [filter] [seite]`, `/mygui info <gui> [spieler]` | `mygui.creator` oder `mygui.manage`. Eine reine Zahl bleibt die Seite (`/mygui list 2`). Sonst filtert der Text Id oder Titel, optional mit Seite (`/mygui list shop 2`) |
 | `/mygui bind <gegenstand> <gui>`, `/mygui clear <gegenstand>` | `mygui.manage`. Rechtsklick mit dem Gegenstand in der Haupthand öffnet die freigegebene GUI |
+| `/mygui key <gui> <taste>`, `/mygui key editor <taste>`, `/mygui key look <taste>`, `/mygui key clear <gui\|editor\|look>` | `mygui.manage`. Setzt die Servertaste. Eine Taste ist zum Beispiel `r`, `f6`, `mouse4` oder `shift+r` |
+| `/mygui keys` | Alle. Mit Mod öffnet sich der Tasten-Bildschirm, ohne Mod stehen die Servertasten im Chat |
 | `/mygui access <gui> <all\|admin\|permission <recht>>` | `mygui.manage` |
 | `/mygui dev <gui>` (Plugin-GUI aus `plugins/MyGUI/dev/<gui>.json` ausprobieren) | `mygui.manage` |
 | `/mygui versions <gui>`, `/mygui view <gui> [version]` | `mygui.versions` |
