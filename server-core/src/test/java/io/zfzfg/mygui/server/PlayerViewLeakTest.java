@@ -278,6 +278,9 @@ class PlayerViewLeakTest {
         gone.action.whenDenied = "hidden";
         Element normal = new Element("normal", ElementType.BUTTON, new Rect(0, 0, 5, 5));
         normal.action = new Action(ActionType.RUN_PLAYER, "x");
+        normal.action.confirm = "Hi {player}";
+        normal.action.confirmYes = "{online}";
+        normal.action.confirmNo = "Keep {input.note}";
         gui.elements.addAll(List.of(shown, off, gone, normal));
         FakePlatform p = new FakePlatform();
         p.online = 9;
@@ -286,6 +289,10 @@ class PlayerViewLeakTest {
 
         assertEquals("Tester", view.title);
         assertEquals(List.of("shown", "off", "normal"), view.elements.stream().map(e -> e.id).toList());
+        Action normalAction = view.find("normal").orElseThrow().action;
+        assertEquals("Hi Tester", normalAction.confirm);
+        assertEquals("9", normalAction.confirmYes);
+        assertEquals("Keep {input.note}", normalAction.confirmNo);
         assertEquals("9", view.elements.get(0).text);
         assertEquals("9", view.elements.get(0).tooltip);
         assertEquals("9", view.elements.get(0).placeholder);

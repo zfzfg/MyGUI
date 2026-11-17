@@ -107,6 +107,12 @@ public final class PlayerView {
             if (bind != null) applyBind(element, bind, bound);
             // A free slot holds nothing a handler could work on
             if (isFreeSlot(element, copy, listData)) element.action = null;
+            else if (element.action != null) {
+                // The client shows these. Row and scalar values are filled here, {input.…} stays for the client.
+                element.action.confirm = displayText(element.action.confirm, bound);
+                element.action.confirmYes = displayText(element.action.confirmYes, bound);
+                element.action.confirmNo = displayText(element.action.confirmNo, bound);
+            }
 
             boolean blocked = denied != null && denied.test(element);
             String mode = element.action == null ? null : element.action.whenDenied;
@@ -195,6 +201,12 @@ public final class PlayerView {
 
     private static String shortened(String text) {
         return Placeholders.clip(text, Limits.MAX_TEXT_LENGTH);
+    }
+
+    /** Null and text without placeholders stay as written, so a confirm dialog can still hold {input.…}. */
+    private static String displayText(String text, Function<String, String> values) {
+        if (!Placeholders.hasPlaceholders(text)) return text;
+        return Placeholders.replace(text, values);
     }
 
     private static Double number(String text) {

@@ -135,12 +135,12 @@ class InputClickTest {
     void chainsAndFeedbackGetTheValueToo() throws Exception {
         Element go = button("give a {input.amount}", ActionType.RUN_CONSOLE);
         go.action.more = List.of("eco take %player% {input.amount}");
-        go.action.feedback = "Bought {input.amount}";
+        go.action.feedback = "Bought {input.amount} for {player}";
         saveAndOpen(gui(slider("amount", 1, 64), go));
         click(Map.of("amount", "3"));
         assertEquals(List.of("give a 3", "eco take Tester 3"), t.platform.console);
         assertEquals(Protocol.TOAST, t.last().type());
-        assertTrue(t.last().body().toString().contains("Bought 3"), t.last().body().toString());
+        assertTrue(t.last().body().toString().contains("Bought 3 for Tester"), t.last().body().toString());
     }
 
     @Test

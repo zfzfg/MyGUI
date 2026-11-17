@@ -297,6 +297,19 @@ public final class MyGuiServer {
         return Placeholders.clip(Placeholders.clean(text), Limits.MAX_TEXT_LENGTH);
     }
 
+    /**
+     * Feedback is display text. {@code %player%} is expanded first, then placeholders, so a value cannot
+     * introduce another {@code %player%} or a second placeholder pass.
+     */
+    private String shownFeedback(Session session, String feedback, Map<String, String> row) {
+        String named = ActionWhitelist.expand(feedback, platform.name(session.player));
+        Map<String, String> data = row == null ? Map.of() : row;
+        return Placeholders.replace(named, key -> {
+            if (Placeholders.isRow(key)) return data.getOrDefault(key.substring(4), "");
+            return PlayerView.resolveScalar(session.player, key, platform, session.params, extensions);
+        });
+    }
+
     public void closeGui(UUID player) {
         Session session = sessions.get(player);
         if (session == null || !session.hasMod) return;
@@ -836,7 +849,7 @@ public final class MyGuiServer {
                 body.addProperty("url", action.url);
                 send(session.player, Envelope.of(Protocol.GUI_OPEN_URL, body));
             }
-            case RUN_PLAYER, RUN_CONSOLE -> runClick(session, env, elementToRun, action, clickKey, now);
+            case RUN_PLAYER, RUN_CONSOLE -> runClick(session, env, elementToRun, action, clicked.row(), clickKey, now);
             case CALL -> callClick(session, env, gui.get(), clicked, clickKey, now);
         }
     }
@@ -927,7 +940,13 @@ public final class MyGuiServer {
         if (action.feedback != null && !action.feedback.isBlank()) {
             // The name goes in first: a value inserted after it is never read again
             String named = ActionWhitelist.expand(action.feedback, platform.name(session.player));
-            toast(session.player, "mygui.action.feedback", Placeholders.fillData(named, key -> Placeholders.clean(data.apply(key))));
+            toast(session.player, "mygui.action.feedback", Placeholders.replace(named, key -> {
+                if (Placeholders.isRow(key) || Placeholders.isParam(key) || Placeholders.isInput(key)) {
+                    String value = data.apply(key);
+                    return value == null ? "" : value;
+                }
+                return PlayerView.resolveScalar(session.player, key, platform, session.params, extensions);
+            }));
         }
         boolean stillOpen = gui.id.equals(session.openGui);
         if (Boolean.TRUE.equals(action.closeAfter) && stillOpen && !(result instanceof ClickResult.Open)) closeGui(session.player);
@@ -1198,7 +1217,7 @@ public final class MyGuiServer {
         return out.contains("{row.") ? null : out;
     }
 
-    private void runClick(Session session, Envelope env, Element element, Action action, String clickKey, long now) {
+    private void runClick(Session session, Envelope env, Element element, Action action, Map<String, String> row, String clickKey, long now) {
         List<String> commands;
         boolean console;
         String templateName = null;
@@ -1267,7 +1286,7 @@ public final class MyGuiServer {
         }
         session.lastRun.put(clickKey, now);
         if (action.feedback != null && !action.feedback.isBlank())
-            toast(session.player, "mygui.action.feedback", ActionWhitelist.expand(action.feedback, platform.name(session.player)));
+            toast(session.player, "mygui.action.feedback", shownFeedback(session, action.feedback, row));
         if (Boolean.TRUE.equals(action.closeAfter)) closeGui(session.player);
     }
 

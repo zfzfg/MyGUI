@@ -386,6 +386,8 @@ class MyGuiServerTest {
         tpBtn.action = new Action(ActionType.RUN_CONSOLE, null);
         tpBtn.action.command = "tp %player% {row.name}";
         tpBtn.action.permission = Permissions.PUBLIC;
+        tpBtn.action.confirm = "Kick {row.name}?";
+        tpBtn.action.feedback = "Sent {row.name} to {player}";
         gui.elements.add(tpBtn);
 
         // Populate fake statistics
@@ -411,6 +413,7 @@ class MyGuiServerTest {
 
         Element row0Btn = view.find("r_btn~0").orElseThrow();
         assertEquals("Notch", row0Btn.text);
+        assertEquals("Kick Notch?", row0Btn.action.confirm);
         assertEquals(12, row0Btn.rect.y);
 
         Element row1Rank = view.find("r_rank~1").orElseThrow();
@@ -429,6 +432,8 @@ class MyGuiServerTest {
 
         // Server executed command with verified player name Notch
         assertTrue(platform.console.contains("tp Tester Notch"));
+        assertEquals(Protocol.TOAST, last().type());
+        assertTrue(last().body().toString().contains("Sent Notch to Tester"), last().body().toString());
 
         // The template itself is never clickable, only its generated rows
         platform.console.clear();

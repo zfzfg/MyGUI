@@ -32,6 +32,33 @@ public final class PreviewView {
         return rows;
     }
 
+    /** An empty slot row has nothing to run. The player view drops that action too. */
+    private static boolean freePreviewSlot(Element element, GuiDefinition gui) {
+        if (element.rowIndex == null || element.action == null) return false;
+        Element list = gui.find(element.parent).orElse(null);
+        if (list == null || list.list == null || list.list.slots == null) return false;
+        List<Map<String, String>> rows = sampleRows(list);
+        return element.rowIndex < rows.size() && rows.get(element.rowIndex).isEmpty();
+    }
+
+    /** Row copies read the sample row. Other placeholders use the preview values, and {input.…} stays. */
+    private static Function<String, String> previewValues(Element element, GuiDefinition gui, Function<String, String> value) {
+        if (element.rowIndex == null) return value;
+        Element parent = gui.find(element.parent).orElse(null);
+        Map<String, String> row = Map.of();
+        if (parent != null && parent.list != null && element.rowIndex >= 0) {
+            List<Map<String, String>> rows = sampleRows(parent);
+            if (element.rowIndex < rows.size()) row = rows.get(element.rowIndex);
+        }
+        Map<String, String> data = row;
+        return key -> Placeholders.isRow(key) ? data.getOrDefault(key.substring(4), "") : value.apply(key);
+    }
+
+    private static String displayText(String text, Function<String, String> values) {
+        if (!Placeholders.hasPlaceholders(text)) return text;
+        return Placeholders.replace(text, values);
+    }
+
     /** A sample text says nothing about a state, so only real values can grey an element out. */
     private static void preview(Element element, Function<String, String> value, Map<String, String> real) {
         element.selected = null;
@@ -90,7 +117,12 @@ public final class PreviewView {
                 if (element.tooltip != null) element.tooltip = Placeholders.replace(element.tooltip, value);
                 if (element.placeholder != null) element.placeholder = Placeholders.replace(element.placeholder, value);
             }
+            if (freePreviewSlot(element, copy)) element.action = null;
             if (element.action != null) {
+                Function<String, String> shown = previewValues(element, copy, value);
+                element.action.confirm = displayText(element.action.confirm, shown);
+                element.action.confirmYes = displayText(element.action.confirmYes, shown);
+                element.action.confirmNo = displayText(element.action.confirmNo, shown);
                 // The preview toast names the target GUI. Everything else stays out, like in the player view.
                 String target = element.action.type == ActionType.OPEN_GUI || element.action.type == ActionType.CALL ? element.action.ref : null;
                 element.action = element.action.forPlayer();

@@ -1,5 +1,7 @@
 package io.zfzfg.mygui.common;
 
+import io.zfzfg.mygui.common.model.Action;
+import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
@@ -77,10 +79,15 @@ class DynamicListTest {
     void thePreviewShowsFreeSlots() {
         Element list = list(null, null);
         list.list.slots = 5;
-        GuiDefinition view = PreviewView.sample(gui(list, child("c", ElementType.ITEM, "{row.item}")));
+        Element button = child("c", ElementType.BUTTON, null);
+        button.action = new Action(ActionType.CLOSE, null);
+        button.action.confirm = "Hi {row.name}";
+        button.text = "go";
+        GuiDefinition view = PreviewView.sample(gui(list, button));
         assertEquals(6, view.elements.size());
-        assertEquals("minecraft:diamond", view.find("c~0").orElseThrow().item);
-        assertNull(view.find("c~4").orElseThrow().item);
+        assertEquals("Hi Notch", view.find("c~0").orElseThrow().action.confirm);
+        assertNotNull(view.find("c~0").orElseThrow().action);
+        assertNull(view.find("c~4").orElseThrow().action);
     }
 
     @Test
