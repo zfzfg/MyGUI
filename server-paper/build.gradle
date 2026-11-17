@@ -1,7 +1,14 @@
 dependencies {
     compileOnly "io.papermc.paper:paper-api:${project.paper_api_version}"
     implementation project(':server-core')
+    // compileOnly is not on the test runtime classpath, and the air-click test calls Paper's listener registry
+    testImplementation "io.papermc.paper:paper-api:${project.paper_api_version}"
+    testImplementation platform("org.junit:junit-bom:${rootProject.junit_version}")
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
+
+tasks.named('test') { useJUnitPlatform() }
 
 
 processResources {

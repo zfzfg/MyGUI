@@ -188,8 +188,12 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
         return problems;
     }
 
-    /** Right-click with a bound item in the main hand. Off-hand use is ignored. Cancels only a real open. */
-    @EventHandler(ignoreCancelled = true)
+    /**
+     * Right-click with a bound item in the main hand. Off-hand use is ignored. Cancels only a real open.
+     * An air click is built with no block, so {@code isCancelled()} is already true. {@code ignoreCancelled}
+     * would skip it and the item would never open its GUI.
+     */
+    @EventHandler
     public void onUseItem(PlayerInteractEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) return;
         Action action = event.getAction();
