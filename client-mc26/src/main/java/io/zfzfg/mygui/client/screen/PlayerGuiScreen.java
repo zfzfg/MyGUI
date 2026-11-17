@@ -321,7 +321,7 @@ public final class PlayerGuiScreen extends Screen {
         if (e.action.confirm != null && !e.action.confirm.isBlank()) {
             String yesText = e.action.confirmYes != null && !e.action.confirmYes.isBlank() ? e.action.confirmYes : e.text;
             Component yes = yesText == null || yesText.isBlank() ? Tr.c("mygui.action.confirm.title") : Component.literal(GuiPainter.resolveInputs(gui, state, yesText));
-            Component no = e.action.confirmNo == null || e.action.confirmNo.isBlank() ? Tr.c("mygui.action.confirm.no") : Component.literal(e.action.confirmNo);
+            Component no = e.action.confirmNo == null || e.action.confirmNo.isBlank() ? Tr.c("mygui.action.confirm.no") : Component.literal(GuiPainter.resolveInputs(gui, state, e.action.confirmNo));
             popup = new ConfirmDialog(Tr.c("mygui.action.confirm.title"), Component.literal(GuiPainter.resolveInputs(gui, state, e.action.confirm)), yes,
                     no, Boolean.TRUE.equals(e.action.confirmDanger), () -> sendClick(e), () -> popup = null);
             return;
