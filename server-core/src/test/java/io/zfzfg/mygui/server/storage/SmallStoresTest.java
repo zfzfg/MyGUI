@@ -130,4 +130,16 @@ class SmallStoresTest {
         for (int i = 0; i < 3; i++) assertTrue(limiter.tryAcquire());
         assertFalse(limiter.tryAcquire(), "a long pause does not save up more than the burst");
     }
+
+    @Test
+    void aClockStepBackwardsDoesNotCreateATokenDebt() {
+        AtomicLong clock = new AtomicLong(3_600_000);
+        RateLimiter limiter = new RateLimiter(10, 1, clock::get);
+        assertTrue(limiter.tryAcquire());
+        assertFalse(limiter.tryAcquire());
+        clock.set(0);
+        assertFalse(limiter.tryAcquire(), "the step itself grants nothing");
+        clock.addAndGet(100);
+        assertTrue(limiter.tryAcquire(), "refill starts from zero, not from the skipped hour");
+    }
 }

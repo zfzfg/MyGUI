@@ -24,7 +24,8 @@ public final class RateLimiter {
 
     public synchronized boolean tryAcquire() {
         long now = clock.getAsLong();
-        tokens = Math.min(burst, tokens + (now - last) / 1000.0 * perSecond);
+        // A step backwards used to subtract a huge debt and lock the player out until it refilled
+        if (now >= last) tokens = Math.min(burst, tokens + (now - last) / 1000.0 * perSecond);
         last = now;
         if (tokens < 1) return false;
         tokens -= 1;
