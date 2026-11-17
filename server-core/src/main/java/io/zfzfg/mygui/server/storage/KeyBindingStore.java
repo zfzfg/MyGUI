@@ -1,0 +1,160 @@
+package io.zfzfg.mygui.server.storage;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import io.zfzfg.mygui.common.GuiCodec;
+import io.zfzfg.mygui.common.Ids;
+import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.MenuKey;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.logging.Logger;
+
+/**
+ * One file per menu under {@code keys/}, so one bad file does not hide the others.
+ * A GUI named {@code editor} lives in {@code keys/gui/}, the editor screen in {@code keys/builtin/}.
+ */
+public final class KeyBindingStore {
+    public static final int SCHEMA = 1;
+
+    /** Why a bind was refused. {@code other} is the menu that already uses the chord. */
+    public record Refusal(String problem, String other) {}
+
+    public record Binding(String kind, String id, MenuKey.Chord chord) {
+        public String ref() {
+            return MenuKey.ref(kind, id);
+        }
+    }
+
+    private final Path root;
+    private final Logger log;
+    private final Map<String, Binding> active = new LinkedHashMap<>();
+    private final Map<String, String> broken = new LinkedHashMap<>();
+
+    public KeyBindingStore(Path root, Logger log) {
+        this.root = root;
+        this.log = log;
+    }
+
+    public synchronized List<String> loadAll() throws IOException {
+        active.clear();
+        broken.clear();
+        Files.createDirectories(root.resolve("gui"));
+        Files.createDirectories(root.resolve("builtin"));
+        List<String> problems = new ArrayList<>();
+        List<Path> files = new ArrayList<>();
+        try (var gui = Files.list(root.resolve("gui"))) {
+            gui.filter(path -> path.getFileName().toString().endsWith(".json")).forEach(files::add);
+        }
+        try (var builtin = Files.list(root.resolve("builtin"))) {
+            builtin.filter(path -> path.getFileName().toString().endsWith(".json")).forEach(files::add);
+        }
+        files.sort(Path::compareTo);
+        for (Path file : files) read(file, problems);
+        return problems;
+    }
+
+    public synchronized List<Binding> bindings() {
+        return List.copyOf(active.values());
+    }
+
+    public synchronized Binding get(String kind, String id) {
+        String ref = MenuKey.ref(kind, id);
+        if (ref == null || broken.containsKey(ref)) return null;
+        return active.get(ref);
+    }
+
+    public synchronized boolean isBroken(String kind, String id) {
+        String ref = MenuKey.ref(kind, id);
+        return ref != null && broken.containsKey(ref);
+    }
+
+    /** Null when the key was stored. A broken file is not overwritten. */
+    public synchronized Refusal bind(String kind, String id, MenuKey.Chord chord) throws IOException {
+        String ref = MenuKey.ref(kind, id);
+        MenuKey.Chord clean = chord == null ? null : MenuKey.chord(chord.key(), chord.modifiers(), false);
+        if (ref == null || clean == null || clean.off()) throw new IllegalArgumentException("menu key");
+        if (broken.containsKey(ref)) return new Refusal("broken", id);
+        for (Binding binding : active.values()) {
+            if (binding.ref().equals(ref)) continue;
+            if (binding.chord.sameBinding(clean)) return new Refusal("duplicate", binding.id);
+        }
+        if (!active.containsKey(ref) && active.size() >= Limits.MAX_MENU_KEYS) return new Refusal("limit", null);
+        JsonObject root = MenuKey.toJson(clean);
+        root.addProperty("schema", SCHEMA);
+        AtomicFiles.write(file(kind, id), GuiCodec.GSON.toJson(root));
+        active.put(ref, new Binding(kind, id, clean));
+        return null;
+    }
+
+    /** False when that menu had no key. A broken file is left in place. */
+    public synchronized boolean clear(String kind, String id) throws IOException {
+        String ref = MenuKey.ref(kind, id);
+        if (ref == null || broken.containsKey(ref)) return false;
+        boolean had = active.remove(ref) != null;
+        boolean file = Files.deleteIfExists(file(kind, id));
+        return had || file;
+    }
+
+    /** Deletes {@code keys/gui/<id>.json}, including a broken one, because the GUI itself is gone. */
+    public synchronized void removeGui(String guiId) throws IOException {
+        if (!Ids.isValid(guiId)) return;
+        String ref = MenuKey.ref(MenuKey.GUI, guiId);
+        active.remove(ref);
+        broken.remove(ref);
+        Files.deleteIfExists(root.resolve("gui").resolve(guiId + ".json"));
+    }
+
+    private void read(Path file, List<String> problems) {
+        String folder = file.getParent().getFileName().toString();
+        String filename = file.getFileName().toString();
+        String id = filename.substring(0, filename.length() - ".json".length());
+        String kind = "gui".equals(folder) ? MenuKey.GUI : "builtin".equals(folder) ? MenuKey.BUILTIN : null;
+        String ref = MenuKey.ref(kind, id);
+        String label = folder + "/" + filename;
+        if (ref == null) {
+            problems.add(label);
+            log.warning("Menu key " + label + " is not a menu and stays as it is");
+            return;
+        }
+        try {
+            JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+            if (root.has("schema") && !root.get("schema").isJsonNull() && root.get("schema").getAsInt() != SCHEMA)
+                throw new IllegalStateException("schema");
+            MenuKey.Chord chord = MenuKey.fromJson(root);
+            if (chord == null || chord.off()) throw new IllegalStateException("key");
+            MenuKey.Chord clean = MenuKey.chord(chord.key(), chord.modifiers(), false);
+            if (clean == null) throw new IllegalStateException("key");
+            for (Binding binding : active.values()) {
+                if (binding.chord.sameBinding(clean)) {
+                    broken.put(ref, label);
+                    problems.add(label);
+                    log.warning("Menu key " + label + " uses the same key as " + binding.ref() + " and stays as it is");
+                    return;
+                }
+            }
+            if (active.size() >= Limits.MAX_MENU_KEYS) {
+                broken.put(ref, label);
+                problems.add(label);
+                log.warning("Menu key " + label + " is past the limit of " + Limits.MAX_MENU_KEYS + " and stays as it is");
+                return;
+            }
+            active.put(ref, new Binding(kind, id, clean));
+        } catch (RuntimeException | IOException e) {
+            broken.put(ref, label);
+            problems.add(label);
+            log.warning("Menu key " + label + " is broken and stays as it is: " + e.getMessage());
+        }
+    }
+
+    private Path file(String kind, String id) {
+        return MenuKey.GUI.equals(kind) ? root.resolve("gui").resolve(id + ".json") : root.resolve("builtin").resolve(id + ".json");
+    }
+}

@@ -1,0 +1,63 @@
+package io.zfzfg.mygui.server.storage;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.UUID;
+import java.util.logging.Logger;
+
+/**
+ * {@code server.json} names this server for the client's personal key file.
+ * The id is a label, not a secret. A broken file is reported and left in place, and keys stay off
+ * until it is valid again, so a damaged id cannot attach these menus to someone else's saved keys.
+ */
+public final class ServerIdentity {
+    public static final int SCHEMA = 1;
+
+    private final Path file;
+    private final Logger log;
+    private String id;
+
+    public ServerIdentity(Path file, Logger log) {
+        this.file = file;
+        this.log = log;
+    }
+
+    /** Null when the file is missing a valid id. Call {@link #load()} first. */
+    public synchronized String id() {
+        return id;
+    }
+
+    public synchronized List<String> load() {
+        id = null;
+        if (!Files.exists(file)) {
+            String created = UUID.randomUUID().toString();
+            try {
+                AtomicFiles.write(file, "{\"schema\":" + SCHEMA + ",\"id\":\"" + created + "\"}");
+                id = created;
+            } catch (IOException e) {
+                log.warning("Could not create server.json, menu keys stay off: " + e.getMessage());
+            }
+            return List.of();
+        }
+        try {
+            String text = Files.readString(file, StandardCharsets.UTF_8);
+            JsonObject root = JsonParser.parseString(text).getAsJsonObject();
+            if (root.has("schema") && !root.get("schema").isJsonNull() && root.get("schema").getAsInt() != SCHEMA)
+                throw new IllegalStateException("schema");
+            if (!root.has("id") || !root.get("id").isJsonPrimitive()) throw new IllegalStateException("id");
+            String value = root.get("id").getAsString();
+            if (!value.equals(UUID.fromString(value).toString())) throw new IllegalStateException("id");
+            id = value;
+            return List.of();
+        } catch (RuntimeException | IOException e) {
+            log.warning("server.json is broken and stays as it is. Menu keys stay off: " + e.getMessage());
+            return List.of("server.json");
+        }
+    }
+}

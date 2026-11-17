@@ -810,5 +810,10 @@
   "mygui.validation.stack_values": "Richtung muss column oder row sein, Abstand und Innenrand zwischen 0 und %s.",
   "mygui.validation.stack_overflow": "Der Inhalt passt nicht in diesen Stapel. Vergrößere ihn oder entferne Elemente.",
   "mygui.validation.stack_target": "%s kann dieses Element nicht aufnehmen. Der Stapel muss es geben, in einem Scroll-Bereich muss das Element darin liegen, und Stapel lassen sich nicht schachteln.",
-  "mygui.error.plugin_timeout": "Das Plugin hat nicht rechtzeitig geantwortet. Versuch es gleich noch einmal."
+  "mygui.error.plugin_timeout": "Das Plugin hat nicht rechtzeitig geantwortet. Versuch es gleich noch einmal.",
+  "mygui.key.bad_key": "%s ist keine Taste. Schreib zum Beispiel r, f6, mouse4 oder shift+r.",
+  "mygui.key.duplicate": "%s nutzt diese Taste schon. Verschieb oder lösch sie zuerst.",
+  "mygui.key.limit": "Dieser Server hat schon 32 Menütasten. Lösch eine, bevor du eine neue setzt.",
+  "mygui.key.not_released": "%s ist noch nicht freigegeben. Gib die GUI frei, bevor du ihr eine Taste gibst.",
+  "mygui.key.not_published": "Für dieses Menü ist keine Taste gesetzt."
 }

@@ -55,6 +55,17 @@ public final class Protocol {
     /** Puts a plugin's GUI back to what the plugin ships, as a new released version. */
     public static final String EDITOR_RESET = "editor.reset";
 
+    /** Menus the server bound to a key, and the id this client's personal keys are stored under. */
+    public static final String KEYS_SYNC = "keys.sync";
+    /** Asks for a fresh {@link #KEYS_SYNC}. No right beyond a completed handshake. */
+    public static final String KEYS_LIST = "keys.list";
+    /** Opens one published menu. The packet names the menu, never a key or a command. */
+    public static final String KEYS_ACTIVATE = "keys.activate";
+    /** Sets the server key. Needs {@code mygui.manage}. */
+    public static final String KEYS_SET = "keys.set";
+    /** Removes the server key. Needs {@code mygui.manage}. */
+    public static final String KEYS_CLEAR = "keys.clear";
+
     /** Opens the design list. Not the editor. */
     public static final String LOOK_OPEN = "look.open";
     public static final String LOOK_LIST = "look.list";

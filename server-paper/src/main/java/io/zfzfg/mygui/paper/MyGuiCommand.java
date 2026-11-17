@@ -18,10 +18,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
-/** /mygui open|edit|list|close|reset|reload|info|access|versions|view|release|look|alias|dev|bind|clear */
+/** /mygui open|edit|list|close|reset|reload|info|access|versions|view|release|look|alias|dev|bind|clear|key|keys */
 final class MyGuiCommand implements CommandExecutor, TabCompleter {
     private static final List<String> SUBS = List.of(
-            "open", "edit", "list", "close", "reset", "reload", "info", "access", "versions", "view", "release", "look", "alias", "dev", "bind", "clear");
+            "open", "edit", "list", "close", "reset", "reload", "info", "access", "versions", "view", "release", "look", "alias", "dev", "bind", "clear", "key", "keys");
     private static final List<String> GUI_COMMANDS = List.of("open", "edit", "info", "access", "versions", "view", "release", "alias");
     private final MyGuiPlugin plugin;
 
@@ -50,6 +50,8 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             case "dev" -> dev(sender, args);
             case "bind" -> bind(sender, args);
             case "clear" -> clearItem(sender, args);
+            case "key" -> key(sender, args);
+            case "keys" -> keys(sender);
             default -> msg.send(sender, "usage");
         }
         return true;
@@ -403,7 +405,8 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             case "look" -> sender.hasPermission(Permissions.CUSTOMIZE);
             case "edit", "list", "info" -> canSeeList(sender);
             case "alias", "release" -> sender.hasPermission(Permissions.CREATOR);
-            case "access", "dev", "bind", "clear" -> sender.hasPermission(Permissions.MANAGE);
+            case "access", "dev", "bind", "clear", "key" -> sender.hasPermission(Permissions.MANAGE);
+            case "keys" -> true;
             case "versions", "view" -> sender.hasPermission(Permissions.VERSIONS);
             case "reset", "reload" -> sender.hasPermission(Permissions.ADMIN);
             default -> false;
@@ -428,6 +431,11 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             case "mygui.error.gui_not_released" -> "gui_not_released";
             case "mygui.item.unknown" -> "item_unknown";
             case "mygui.item.unbound" -> "item_unbound";
+            case "mygui.key.bad_key" -> "key_bad";
+            case "mygui.key.duplicate" -> "key_duplicate";
+            case "mygui.key.limit" -> "key_limit";
+            case "mygui.key.not_released" -> "key_not_released";
+            case "mygui.key.not_published" -> "key_not_published";
             default -> "no_permission";
         };
     }
@@ -515,6 +523,57 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
         }
     }
 
+    private void key(CommandSender sender, String[] args) {
+        if (!sender.hasPermission(Permissions.MANAGE)) {
+            deny(sender);
+            return;
+        }
+        Messages msg = plugin.messages();
+        if (args.length < 2) {
+            msg.send(sender, "key_usage");
+            return;
+        }
+        boolean console = !(sender instanceof Player);
+        boolean clear = "clear".equalsIgnoreCase(args[1]);
+        if (args.length != 3) {
+            msg.send(sender, "key_usage");
+            return;
+        }
+        String[] target = menuTarget(sender, clear ? args[2] : args[1]);
+        if (target == null) return;
+        try {
+            var result = clear
+                    ? plugin.core().clearMenuKey(actor(sender), console, target[0], target[1])
+                    : plugin.core().setMenuKey(actor(sender), console, target[0], target[1], args[2]);
+            if (result != null) msg.send(sender, messageKey(result.key()), result.args());
+            else if (clear) msg.send(sender, "key_cleared", target[1]);
+            else msg.send(sender, "key_saved", target[1], args[2]);
+        } catch (IOException e) {
+            msg.send(sender, "storage_error", e.getMessage());
+        }
+    }
+
+    /** Builtin screens stay {@code editor} and {@code look}. Anything else is a GUI id or its alias. */
+    private String[] menuTarget(CommandSender sender, String token) {
+        if (token != null && (token.equalsIgnoreCase("editor") || token.equalsIgnoreCase("look")))
+            return new String[]{"builtin", token.toLowerCase(Locale.ROOT)};
+        String gui = resolve(sender, token);
+        return gui == null ? null : new String[]{"gui", gui};
+    }
+
+    private void keys(CommandSender sender) {
+        Messages msg = plugin.messages();
+        var core = plugin.core();
+        if (sender instanceof Player player && core.openMenuKeys(player.getUniqueId())) return;
+        if (!core.menuKeysReady()) {
+            msg.send(sender, "storage_error", "server.json");
+            return;
+        }
+        String summary = core.menuKeySummary();
+        if (summary.isEmpty()) msg.send(sender, "keys_none");
+        else msg.send(sender, "keys_need_mod", summary);
+    }
+
     /** Id, or the GUI an alias points at. Sends the not-found line and returns null. */
     private String resolve(CommandSender sender, String raw) {
         String id = plugin.core().resolveGuiId(raw);
@@ -546,6 +605,13 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             options.addAll(plugin.core().completableGuis(actor(sender)));
         } else if (args.length == 2 && "clear".equals(sub)) {
             options.addAll(plugin.core().boundItems());
+        } else if (args.length == 2 && "key".equals(sub)) {
+            options.addAll(plugin.core().completableGuis(actor(sender)));
+            options.addAll(List.of("editor", "look", "clear"));
+        } else if (args.length == 3 && "key".equals(sub) && "clear".equalsIgnoreCase(args[1])) {
+            options.addAll(plugin.core().completableGuis(actor(sender)));
+            options.add("editor");
+            options.add("look");
         } else if (args.length == 3 && "access".equals(sub)) {
             options.addAll(List.of("all", "admin", "permission"));
         } else if (args.length == 3 && "versions".equals(sub)) {

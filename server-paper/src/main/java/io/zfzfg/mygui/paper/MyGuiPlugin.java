@@ -168,6 +168,7 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
     List<String> reload() throws IOException {
         reloadConfig();
         loadPapiConfig();
+        core.setServerName(getConfig().getString("server-name"));
         core.setSkipInstall(getConfig().getStringList("providers.skip-install"));
         Bukkit.getScheduler().runTaskAsynchronously(this, () -> statsCache.refreshAsync());
 

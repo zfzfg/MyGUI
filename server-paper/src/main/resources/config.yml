@@ -10,6 +10,10 @@ papi:
   #   - player_ping
   allow: []
 
+# Name shown on the menu-keys screen. Empty means the client shows "This server".
+# At most 48 characters. This is not the id that stores a player's keys.
+server-name: ""
+
 # GUIs other plugins ship
 providers:
   # Plugin names whose GUIs are not installed or updated, so you can edit the same ids freely while building them.

@@ -64,6 +64,16 @@ class MyGuiServerTest {
         return EnvelopeCodec.decode(platform.sent.get(platform.sent.size() - 1), Limits.MAX_CLIENTBOUND_PACKET);
     }
 
+    /** The latest welcome. A compatible hello is followed by {@code keys.sync}, so it is not always last. */
+    Envelope latestWelcome() throws Exception {
+        Envelope found = null;
+        for (byte[] raw : platform.sent) {
+            Envelope env = EnvelopeCodec.decode(raw, Limits.MAX_CLIENTBOUND_PACKET);
+            if (Protocol.WELCOME.equals(env.type())) found = env;
+        }
+        return found;
+    }
+
     static GuiDefinition shop() {
         GuiDefinition gui = new GuiDefinition();
         gui.id = "shop";
@@ -101,7 +111,7 @@ class MyGuiServerTest {
     void handshakeReportsCreatorAndServerType() throws Exception {
         platform.perms.add(Permissions.CREATOR);
         hello();
-        Envelope w = last();
+        Envelope w = latestWelcome();
         assertEquals(Protocol.WELCOME, w.type());
         assertTrue(w.bool("compatible"));
         assertTrue(w.bool("creator"));
@@ -246,8 +256,8 @@ class MyGuiServerTest {
     void welcomeTellsOnlyCreatorsWhatTheServerAllows() throws Exception {
         platform.allowedPapiList.add("vault_eco_balance");
         hello();
-        assertFalse(last().body().has("allowedPapi"));
-        assertFalse(last().body().has("dataSources"));
+        assertFalse(latestWelcome().body().has("allowedPapi"));
+        assertFalse(latestWelcome().body().has("dataSources"));
     }
 
     @Test
@@ -256,7 +266,7 @@ class MyGuiServerTest {
         platform.papiActive = true;
         platform.allowedPapiList.add("vault_eco_balance");
         hello();
-        Envelope welcome = last();
+        Envelope welcome = latestWelcome();
         assertEquals(Protocol.WELCOME, welcome.type());
         assertTrue(welcome.body().get("papiEnabled").getAsBoolean());
         assertTrue(welcome.body().getAsJsonArray("allowedPapi").toString().contains("vault_eco_balance"));

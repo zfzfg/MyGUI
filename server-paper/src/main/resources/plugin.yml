@@ -9,7 +9,7 @@ commands:
   mygui:
     aliases: [gui]
     description: MyGUI öffnen, bearbeiten und verwalten
-    usage: /mygui <open|edit|list [filter] [page]|close|reset|reload|info|access|versions|view|release|look|alias|dev|bind <item> <gui>|clear <item>>
+    usage: /mygui <open|edit|list [filter] [page]|close|reset|reload|info|access|versions|view|release|look|alias|dev|bind <item> <gui>|clear <item>|key <gui|editor|look|clear> [key]|keys>
 permissions:
   mygui.*:
     description: All editor and admin rights
@@ -28,7 +28,7 @@ permissions:
     description: Store console commands on buttons
     default: op
   mygui.manage:
-    description: Change who may open a GUI, delete GUIs, and bind an item to a GUI
+    description: Change who may open a GUI, delete GUIs, bind an item to a GUI, and set menu keys
     default: op
     children:
       mygui.versions: true

@@ -38,6 +38,8 @@ class ProtocolContractTest {
             Map.entry("EDITOR_VERSION_DELETE", "editor.version.delete"), Map.entry("EDITOR_SUGGEST", "editor.suggest"),
             Map.entry("EDITOR_SUGGEST_RESULT", "editor.suggest.result"), Map.entry("EDITOR_TEST", "editor.test"),
             Map.entry("EDITOR_RESOLVE", "editor.resolve"), Map.entry("EDITOR_RESET", "editor.reset"), Map.entry("EDITOR_RESOLVE_RESULT", "editor.resolve.result"),
+            Map.entry("KEYS_SYNC", "keys.sync"), Map.entry("KEYS_LIST", "keys.list"), Map.entry("KEYS_ACTIVATE", "keys.activate"),
+            Map.entry("KEYS_SET", "keys.set"), Map.entry("KEYS_CLEAR", "keys.clear"),
             Map.entry("LOOK_OPEN", "look.open"), Map.entry("LOOK_LIST", "look.list"), Map.entry("LOOK_LIST_RESULT", "look.list.result"),
             Map.entry("LOOK_SET", "look.set"), Map.entry("LOOK_GROUP", "look.group"), Map.entry("LOOK_ALIAS", "look.alias"),
             Map.entry("KIND_GUI", "gui"), Map.entry("KIND_TEXTURE", "texture"), Map.entry("KIND_ACCESS", "access"), Map.entry("KIND_RELEASE", "release"),

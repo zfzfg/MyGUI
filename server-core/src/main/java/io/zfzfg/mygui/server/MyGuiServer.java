@@ -44,6 +44,8 @@ import io.zfzfg.mygui.common.validation.ValidationIssue;
 import io.zfzfg.mygui.server.storage.GroupStore;
 import io.zfzfg.mygui.server.storage.GuiAccess;
 import io.zfzfg.mygui.server.storage.ItemBindingStore;
+import io.zfzfg.mygui.server.storage.KeyBindingStore;
+import io.zfzfg.mygui.server.storage.ServerIdentity;
 import io.zfzfg.mygui.server.storage.GuiMetaStore;
 import io.zfzfg.mygui.server.storage.GuiStore;
 import io.zfzfg.mygui.server.storage.LookStore;
@@ -89,6 +91,10 @@ public final class MyGuiServer {
     private final PlayerDataStore playerData;
     private final LookStore looks;
     private final ItemBindingStore items;
+    private final KeyBindingStore menuKeys;
+    private final ServerIdentity identity;
+    private final MenuKeyRequests menuKeyRequests;
+    private String serverName = "";
     private final GroupStore groups;
     private final ProviderStore providers;
     private volatile Set<String> skipInstall = Set.of();
@@ -115,6 +121,9 @@ public final class MyGuiServer {
         this.playerData = new PlayerDataStore(dataDir.resolve("players"), platform.logger());
         this.looks = new LookStore(dataDir.resolve("look"), platform.logger());
         this.items = new ItemBindingStore(dataDir.resolve("items"), platform.logger());
+        this.menuKeys = new KeyBindingStore(dataDir.resolve("keys"), platform.logger());
+        this.identity = new ServerIdentity(dataDir.resolve("server.json"), platform.logger());
+        this.menuKeyRequests = new MenuKeyRequests(this);
         this.groups = new GroupStore(dataDir.resolve("groups.json"), platform.logger());
         this.providers = new ProviderStore(dataDir.resolve("providers"), platform.logger());
         this.devDir = dataDir.resolve("dev");
@@ -158,6 +167,8 @@ public final class MyGuiServer {
         problems.addAll(meta.loadAll());
         problems.addAll(looks.loadAll());
         problems.addAll(items.loadAll());
+        problems.addAll(identity.load());
+        problems.addAll(menuKeys.loadAll());
         problems.addAll(groups.loadAll());
         problems.addAll(providers.loadAll());
         problems.addAll(versions.loadAndAdopt(guis));
@@ -166,7 +177,19 @@ public final class MyGuiServer {
             problems.add(warning);
             platform.logger().warning("Console template without a permission (" + warning + "). Set permission: " + Permissions.PUBLIC + " to allow every player.");
         }
+        broadcastMenuKeys();
         return problems;
+    }
+
+    /** Shown on the keys screen. Empty means the client says "This server". At most {@link io.zfzfg.mygui.common.Limits#MAX_SERVER_NAME} characters. */
+    public void setServerName(String name) {
+        if (name == null) {
+            serverName = "";
+            return;
+        }
+        String cleaned = name.replaceAll("\\p{Cntrl}", "").trim();
+        if (cleaned.length() > Limits.MAX_SERVER_NAME) cleaned = cleaned.substring(0, Limits.MAX_SERVER_NAME).trim();
+        serverName = cleaned;
     }
 
     public void onJoin(UUID player) {
@@ -574,6 +597,7 @@ public final class MyGuiServer {
         // A later GUI with this id must not inherit the alias, group or default. A broken file stays for the admin.
         if (!looks.isBroken(guiId)) looks.save(guiId, LookStore.Look.EMPTY);
         items.removeGui(guiId);
+        menuKeys.removeGui(guiId);
         platform.logger().info(name(actor) + " deleted GUI " + guiId + " (" + count + " versions)");
         refreshOpen(guiId);
         return null;
@@ -798,6 +822,7 @@ public final class MyGuiServer {
                      Protocol.EDITOR_VERSIONS, Protocol.EDITOR_RELEASE, Protocol.EDITOR_VERSION_DELETE,
                      Protocol.EDITOR_SUGGEST, Protocol.EDITOR_TEST, Protocol.EDITOR_RESOLVE, Protocol.EDITOR_RESET -> onEditor(session, env);
                 case Protocol.LOOK_LIST, Protocol.LOOK_SET, Protocol.LOOK_GROUP, Protocol.LOOK_ALIAS -> lookRequests.handle(session, env);
+                case Protocol.KEYS_LIST, Protocol.KEYS_ACTIVATE, Protocol.KEYS_SET, Protocol.KEYS_CLEAR -> menuKeyRequests.handle(session, env);
                 default -> { }
             }
         } catch (IOException e) {
@@ -845,7 +870,12 @@ public final class MyGuiServer {
             for (String s : dataSources.names()) sources.add(s);
             body.add("dataSources", sources);
         }
+        if (identity.id() != null) {
+            body.addProperty("serverId", identity.id());
+            if (!serverName.isBlank()) body.addProperty("serverName", serverName);
+        }
         send(session.player, Envelope.reply(env, Protocol.WELCOME, body));
+        menuKeyRequests.sync(session.player, null, false);
     }
 
     private void onClick(Session session, Envelope env) {
@@ -2303,6 +2333,56 @@ public final class MyGuiServer {
 
     public boolean isCreator(UUID player) {
         return platform.hasPermission(player, Permissions.CREATOR);
+    }
+
+    public boolean canCustomize(UUID player) {
+        return platform.hasPermission(player, Permissions.CUSTOMIZE);
+    }
+
+    String serverId() {
+        return identity.id();
+    }
+
+    String serverName() {
+        return serverName;
+    }
+
+    KeyBindingStore menuKeys() {
+        return menuKeys;
+    }
+
+    void platformLog(String message) {
+        platform.logger().info(message);
+    }
+
+    void broadcastMenuKeys() {
+        for (Session session : sessions.values()) if (session.hasMod) menuKeyRequests.sync(session.player, null, false);
+    }
+
+    /** Opens the keys screen for a player who has the mod. False when the mod or {@code server.json} is missing. */
+    public boolean openMenuKeys(UUID player) {
+        Session session = sessions.get(player);
+        if (session == null || !session.hasMod || identity.id() == null) return false;
+        menuKeyRequests.sync(player, null, true);
+        return true;
+    }
+
+    /** Server keys as a short list, for a player without the mod. Empty when none are set. */
+    public String menuKeySummary() {
+        return menuKeyRequests.summary();
+    }
+
+    public boolean menuKeysReady() {
+        return identity.id() != null;
+    }
+
+    /** Sets one server key. {@code kind} is {@code gui} or {@code builtin}. The console passes {@code console} true. */
+    public CallResult setMenuKey(UUID actor, boolean console, String kind, String id, String token) throws IOException {
+        return menuKeyRequests.setKey(actor, console, kind, id, token);
+    }
+
+    public CallResult clearMenuKey(UUID actor, boolean console, String kind, String id) throws IOException {
+        return menuKeyRequests.clearKey(actor, console, kind, id);
     }
 
     public boolean isManage(UUID player) {

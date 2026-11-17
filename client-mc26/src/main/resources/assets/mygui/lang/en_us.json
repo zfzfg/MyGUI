@@ -810,5 +810,10 @@
   "mygui.validation.stack_values": "Direction must be column or row, gap and padding between 0 and %s.",
   "mygui.validation.stack_overflow": "The content doesn't fit this stack. Make it larger or remove elements.",
   "mygui.validation.stack_target": "%s can't take this element. The stack has to exist, inside a scroll area the element has to lie in it, and stacks can't be nested.",
-  "mygui.error.plugin_timeout": "The plugin didn't answer in time. Try again in a moment."
+  "mygui.error.plugin_timeout": "The plugin didn't answer in time. Try again in a moment.",
+  "mygui.key.bad_key": "%s is not a key. Type one like r, f6, mouse4 or shift+r.",
+  "mygui.key.duplicate": "%s already uses that key. Move or clear it first.",
+  "mygui.key.limit": "This server already has 32 menu keys. Clear one before adding another.",
+  "mygui.key.not_released": "%s isn't released yet. Release it before giving it a key.",
+  "mygui.key.not_published": "That menu has no key."
 }
