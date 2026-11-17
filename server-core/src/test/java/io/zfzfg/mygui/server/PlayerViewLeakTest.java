@@ -217,6 +217,31 @@ class PlayerViewLeakTest {
         assertFalse(new String(t.platform.sent.getLast(), StandardCharsets.UTF_8).contains("invisibletext"));
     }
 
+    @Test
+    void aBadLinkTellsTheCreatorInsteadOfDoingNothing() throws Exception {
+        TestServer t = new TestServer(dir.resolve("bad-url"));
+        t.hello();
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = "links";
+        Element element = new Element("go", ElementType.BUTTON, new Rect(0, 0, 10, 10));
+        element.action = new Action(ActionType.OPEN_URL, null);
+        element.action.url = "https://trusted.example@evil.example";
+        gui.elements.add(element);
+        t.server.guis().save(gui);
+        t.server.reload(Map.of());
+        t.server.openGui(TestServer.PLAYER, "links", false);
+        JsonObject click = new JsonObject();
+        click.addProperty("gui", "links");
+        click.addProperty("element", "go");
+        t.receive(Protocol.GUI_CLICK, click);
+        assertEquals("mygui.error.button_broken", t.last().str("key"));
+        assertTrue(t.platform.sent.stream().noneMatch(bytes -> new String(bytes, StandardCharsets.UTF_8).contains("gui.open_url")));
+
+        t.platform.perms.add(Permissions.CREATOR);
+        t.receive(Protocol.GUI_CLICK, click);
+        assertEquals("mygui.validation.url", t.last().str("key"));
+    }
+
     private static final class OneRow implements DataSource {
         static volatile String value = "row";
 

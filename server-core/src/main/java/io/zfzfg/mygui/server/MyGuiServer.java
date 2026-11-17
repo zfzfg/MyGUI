@@ -842,7 +842,10 @@ public final class MyGuiServer {
                 if (openFromClick(session, env, action.ref, session.params)) session.lastRun.put(clickKey, now);
             }
             case OPEN_URL -> {
-                if (!CommandText.isWebUrl(action.url)) return;
+                if (!CommandText.isWebUrl(action.url)) {
+                    brokenButton(session, env, "mygui.validation.url", "");
+                    return;
+                }
                 session.lastRun.put(clickKey, now);
                 logClick(session, elementToRun, "url", action.url, "ok");
                 JsonObject body = new JsonObject();
