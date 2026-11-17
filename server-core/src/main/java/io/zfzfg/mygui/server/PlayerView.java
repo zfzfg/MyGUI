@@ -2,6 +2,7 @@ package io.zfzfg.mygui.server;
 
 import io.zfzfg.mygui.api.DataSource;
 import io.zfzfg.mygui.api.ValueContext;
+import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.InputRules;
@@ -115,7 +116,7 @@ public final class PlayerView {
             }
 
             boolean blocked = denied != null && denied.test(element);
-            String mode = element.action == null ? null : element.action.whenDenied;
+            String mode = element.action == null ? null : CommandText.whenDenied(element.action.whenDenied);
             if (blocked && "hidden".equals(mode)) continue;
             if (blocked && "disabled".equals(mode)) element.disabled = true;
             stripCommands(element);
