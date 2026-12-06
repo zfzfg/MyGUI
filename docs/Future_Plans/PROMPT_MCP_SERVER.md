@@ -1,6 +1,7 @@
 # Prompt: MyGUI – MCP-Anbindung für KI-Clients
 
 > **Status: Konzept, nicht begonnen.**
+> - **Bewertung (2026-12-06): so nicht bauen.** Ein HTTP-Server mit Token im Spielserver ist dauerhaft Angriffsfläche und Betriebsaufwand (Port, Token, Tunnel) für einen seltenen Fall, und Transport und Spezifikation von MCP ändern sich noch. Das Ziel „eine KI entwirft, ein Mensch prüft, erst dann sehen Spieler etwas“ geht schon heute: Das Format ist JSON mit Schema (`docs/mygui-gui.schema.json`), und der Editor importiert eine Datei per Drag & Drop, markiert Probleme am Element und speichert sie als Entwurf mit allen Rechteprüfungen. Billig und nützlich wäre stattdessen eine Prüfung ohne Server für Admin-GUIs auf der Kommandozeile (`testkit` kennt bisher nur Plugin-GUIs mit Namensraum), damit ein Werkzeug Fehler vor dem Import findet. Erst wenn das nicht reicht, lohnt ein Import-Befehl in den Versionsverlauf, und auch der käme ohne Netzwerk aus.
 > - Wird nur umgesetzt, wenn der Maintainer es ausdrücklich verlangt.
 > - Die Aufwandsangaben sind grobe Schätzungen. Das Konzept ist noch nicht gegen eine MCP-Implementierung erprobt.
 > - Prüfe vor dem Start die aktuelle MCP-Spezifikation und den Code. `AGENTS.md` und `docs/ARCHITEKTUR.md` haben Vorrang vor diesem Text.

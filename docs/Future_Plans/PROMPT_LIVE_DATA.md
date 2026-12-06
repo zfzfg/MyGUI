@@ -1,6 +1,7 @@
 # Prompt: MyGUI – Live-Daten, Statistiken und Listen in GUIs
 
 > **Status: Umgesetzt (Schema 4, Protokoll 4).**
+> - Offen ist nur Schritt 7 (SQL oder Web-API, „falls nötig“). Bewertung (2026-12-06): nicht im Kern bauen. Ein Plugin registriert dafür eine `DataSource` über die Plugin-API, so bleiben Zugangsdaten und Treiber aus MyGUI heraus.
 > - Vollständig implementiert (Platzhalter, Live-Aktualisierung `gui.update`, dynamische Scroll-Listen, PlaceholderAPI-Unterstützung).
 > - Siehe [docs/ARCHITEKTUR.md](../ARCHITEKTUR.md) und [README.md](../../README.md) für die Dokumentation.
 

@@ -1,6 +1,12 @@
 # Prompt: MyGUI – Embedded Web Views in GUIs
 
 > **Status: concept, not started.**
+> - **Assessment (2026-12-06): do not build.** It costs 28–38 working days after a spike, a 150–300 MB
+>   companion per platform, and a permanent duty to ship Chromium security updates; this plan itself says
+>   not to release without someone committed to that. The use cases it names (shop, rules, news, maps)
+>   are covered by `open_url` with its confirmation or by an in-game GUI with live data and lists. The
+>   risk, remote code on players' PCs from any server they join, is far larger than the gain. Keep
+>   `open_url`. Revisit only with a concrete page a native GUI cannot show and an owner for the updates.
 > - This is the most expensive feature in `docs/Future_Plans/`. It turns the client mod into a
 >   partial browser and is only worth starting after a successful feasibility spike (step 0).
 > - Effort estimates are rough and assume one experienced developer who knows the codebase.

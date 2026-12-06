@@ -1,6 +1,7 @@
 # Prompt: MyGUI – Fabric-Server-Adapter vollständig bauen
 
 > **Status: zurückgestellt.**
+> - **Bewertung (2026-12-06): weiter zurückgestellt, und der Text ist veraltet.** Der Nutzen ist echt (Editor im Einzelspieler, Fabric-Server), aber der Text stammt aus der Zeit von Protokoll 1 (heute 7). Es fehlen unter anderem die Befehle `info`, `access`, `versions`, `view`, `release`, `dev`, `look`, `alias`, `bind`, `clear`, `key` und `keys` mit ihren Rechten, `config.yml` (`papi`, `server-name`, `keys`, `providers`), `server.json`, `PlatformBridge.runOnMain`, Gegenstand-Bindungen über einen Rechtsklick-Hook und die Plugin-API, die bei Paper über den `ServicesManager` läuft und auf Fabric eine eigene Entsprechung braucht. Vor einem Start den Text gegen `MyGuiCommand`, `MyGuiPlugin` und `PlatformBridge` neu schreiben.
 > - Hauptziel des Projekts sind die aktuellen und kommenden Minecraft-Versionen.
 > - Dieser Adapter hat niedrige Priorität und wird nur umgesetzt, wenn der Maintainer es ausdrücklich verlangt.
 > - Prüfe vor dem Start, ob sich Versionen und APIs inzwischen geändert haben. `gradle.properties` und `AGENTS.md` haben Vorrang vor diesem Text.
