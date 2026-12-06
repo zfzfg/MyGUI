@@ -95,6 +95,11 @@ public final class TextureLoader {
         if (cache.write(hash, png)) register(hash, png);
     }
 
+    /** The cached file of a texture, checked against its hash. Empty when this client never had it or the cache dropped it. */
+    public static Optional<byte[]> cached(String hash) {
+        return cache == null || !Ids.isHash(hash) ? Optional.empty() : cache.read(hash);
+    }
+
     /** Nach dem Verlassen des Servers: offene Anfragen vergessen, geladene Texturen behalten. */
     public static void reset() {
         REQUESTED.clear();

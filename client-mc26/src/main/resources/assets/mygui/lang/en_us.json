@@ -8,6 +8,7 @@
   "mygui.editor.save.done": "Saved %s.",
   "mygui.editor.save.created": "Created %s. Players can open it with /mygui open %s.",
   "mygui.editor.save.has_issues": "Can't save yet: %s problem(s). Elements with problems are outlined in red.",
+  "mygui.editor.save.carry": "The server was missing %s image(s). The editor uploads them from your cache and then saves again.",
   "mygui.editor.undo": "Undo (Ctrl+Z)",
   "mygui.editor.redo": "Redo (Ctrl+Y)",
   "mygui.editor.grid": "Grid %s",

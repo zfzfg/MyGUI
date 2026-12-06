@@ -8,6 +8,7 @@
   "mygui.editor.save.done": "%s gespeichert.",
   "mygui.editor.save.created": "%s erstellt. Spieler öffnen sie mit /mygui open %s.",
   "mygui.editor.save.has_issues": "Noch nicht speicherbar: %s Problem(e). Betroffene Elemente sind rot umrandet.",
+  "mygui.editor.save.carry": "Dem Server fehlten %s Bild(er). Der Editor lädt sie aus deinem Cache hoch und speichert dann erneut.",
   "mygui.editor.undo": "Rückgängig (Strg+Z)",
   "mygui.editor.redo": "Wiederholen (Strg+Y)",
   "mygui.editor.grid": "Raster %s",

@@ -20,10 +20,12 @@ import io.zfzfg.mygui.client.core.Skin;
 import io.zfzfg.mygui.client.core.StyleResolver;
 import io.zfzfg.mygui.client.core.Templates;
 import io.zfzfg.mygui.client.core.EditorSettings;
+import io.zfzfg.mygui.client.core.TextureCarry;
 import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.client.net.ClientSession;
 import io.zfzfg.mygui.client.render.GuiPainter;
 import io.zfzfg.mygui.client.render.Sounds;
+import io.zfzfg.mygui.client.render.TextureLoader;
 import io.zfzfg.mygui.client.ui.ColorPopup;
 import io.zfzfg.mygui.client.ui.CommandPalette;
 import io.zfzfg.mygui.client.ui.HelpPopup;
@@ -119,6 +121,15 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     private final Set<String> baselineConsole = new HashSet<>();
     private String loadRequest, saveRequest, suggestRequest;
     private boolean saving;
+    /** Images the server lacked on the last save that this client still has cached. They go up one by one, then the save runs again. */
+    private final java.util.ArrayDeque<String> carryQueue = new java.util.ArrayDeque<>();
+    private String carryHash, carryRequest;
+    private long carryNextAt;
+    /** One carry per save the creator starts, so an image the server keeps refusing can't loop. */
+    private boolean carryTried, carryRetry;
+    /** What the save that started the carry had settled: a forced overwrite and the console commands confirmed for it. */
+    private boolean carryForce;
+    private List<String> carryConsole = List.of();
     private int docVersion, latestVersion, releasedVersion, baseVersion;
     private String versionMessage = "";
     private boolean showActionMore;
@@ -366,6 +377,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                     else if (env.bool("released")) Toasts.success(Tr.c("mygui.editor.save.released", env.integer("version", docVersion)));
                     else Toasts.success(Tr.c("mygui.editor.save.draft", env.integer("version", docVersion)));
                     ClientSession.request(Protocol.EDITOR_LIST, new JsonObject());
+                } else if (Protocol.KIND_TEXTURE.equals(kind) && env.id() != null && env.id().equals(carryRequest)) {
+                    carried(env.str("hash"));
                 } else if (Protocol.KIND_TEST.equals(kind)) {
                     Toasts.success(Tr.c("mygui.inspector.test.done"));
                 } else if ("delete".equals(kind)) {
@@ -385,6 +398,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                     loadRequest = null;
                     loading = false;
                 }
+                // The server's reason follows as a toast. The next save names whatever is still missing.
+                if (env.id() != null && env.id().equals(carryRequest)) endCarry();
                 if (env.id() != null && env.id().equals(saveRequest)) {
                     saving = false;
                     saveRequest = null;
@@ -410,6 +425,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                         for (int i = 0; i < args.length; i++) args[i] = a.get(i).getAsString();
                         issues.add(new ValidationIssue(o.has("element") ? o.get("element").getAsString() : null, o.get("key").getAsString(), args));
                     }
+                    if (startCarry(issues)) return;
                     if (doc != null) doc.addServerIssues(issues);
                     inspectorDirty = true;
                 }
@@ -425,6 +441,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     private void save(boolean release) {
         if (doc == null || saving) return;
+        if (!carryRetry) carryTried = false;
+        carryRetry = false;
         pendingRelease = release;
         doc.revalidate();
         int n = doc.issueCount();
@@ -452,11 +470,75 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         extra.addProperty("release", release);
         extra.addProperty("baseVersion", baseVersion);
         extra.addProperty("force", pendingForce);
+        carryForce = pendingForce;
+        carryConsole = fresh;
         pendingForce = false;
         if (versionMessage != null && !versionMessage.isBlank()) extra.addProperty("message", versionMessage.strip());
         saveRequest = ClientSession.upload(Protocol.KIND_GUI, json, extra);
         saving = saveRequest != null;
         if (!saving) Toasts.error(Tr.c("mygui.error.upload_failed"));
+    }
+
+    /**
+     * The server refused the save for images it doesn't have, and this client still has them cached, for example
+     * after an import or a block from another server. Sends them and saves again. False when there is nothing to send.
+     */
+    private boolean startCarry(List<ValidationIssue> issues) {
+        if (doc == null || carryTried) return false;
+        carryQueue.clear();
+        for (String hash : TextureCarry.missing(doc.gui(), issues)) if (TextureLoader.cached(hash).isPresent()) carryQueue.add(hash);
+        if (carryQueue.isEmpty()) return false;
+        carryTried = true;
+        carryNextAt = 0;
+        // Keeps the save buttons busy until the second try is through
+        saving = true;
+        Toasts.info(Tr.c("mygui.editor.save.carry", carryQueue.size()));
+        return true;
+    }
+
+    /** At most one image a second: a large one is 16 packets, and the server's budget refills by 20 a second. */
+    private void sendCarry() {
+        carryHash = carryQueue.poll();
+        byte[] png = TextureLoader.cached(carryHash).orElse(null);
+        if (png == null) {
+            // The cache dropped it meanwhile. The next try names it again.
+            afterCarry();
+            return;
+        }
+        carryRequest = ClientSession.upload(Protocol.KIND_TEXTURE, png);
+        carryNextAt = System.currentTimeMillis() + 1000;
+        if (carryRequest == null) {
+            endCarry();
+            Toasts.error(Tr.c("mygui.error.upload_failed"));
+        }
+    }
+
+    private void carried(String hash) {
+        String from = carryHash;
+        carryRequest = null;
+        carryHash = null;
+        // The server re-encodes every image, so its name for it can differ from the cached file's
+        if (doc != null && Ids.isHash(hash) && !hash.equals(from)) mutate(() -> TextureCarry.remap(doc.gui(), from, hash));
+        afterCarry();
+    }
+
+    /** Waits for the next image, or saves again once all are up. */
+    private void afterCarry() {
+        if (!carryQueue.isEmpty()) return;
+        saving = false;
+        carryRetry = true;
+        pendingForce = carryForce;
+        // The creator confirmed these console commands for this very save a moment ago
+        consoleConfirmed = doc != null && carryConsole.containsAll(EditorState.newConsoleCommands(doc.gui(), baselineConsole));
+        save(pendingRelease);
+        consoleConfirmed = false;
+    }
+
+    private void endCarry() {
+        carryQueue.clear();
+        carryRequest = null;
+        carryHash = null;
+        saving = false;
     }
 
     private void captureBaseline() {
@@ -3169,6 +3251,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     @Override
     public void tick() {
+        if (carryRequest == null && !carryQueue.isEmpty() && System.currentTimeMillis() >= carryNextAt) sendCarry();
         // Crash protection. A draft still waiting on the banner is not overwritten, it may be the only copy.
         if (++draftTicks >= DRAFT_INTERVAL_TICKS) {
             draftTicks = 0;

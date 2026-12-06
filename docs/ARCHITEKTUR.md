@@ -127,6 +127,8 @@ Texturen werden über das Protokoll übertragen und im Client unter `.minecraft/
 - Der Cache nach Hash überträgt jede Textur pro Spieler nur einmal, auch über mehrere Server hinweg.
 - Das Server-Resource-Pack bleibt frei für andere Zwecke.
 
+**Bilder von einem anderen Server:** Lehnt der Server ein Speichern mit `mygui.validation.texture_missing` ab, und der Client hat das Bild noch im Cache (Import, Baustein oder Kopie von einem anderen Server), lädt der Editor es als normale Textur hoch und speichert danach noch einmal. Der Server prüft und kodiert es wie jeden Upload neu. Ändert sich dabei der Hash, zieht der Editor die Verweise in der GUI nach (`TextureCarry`). Höchstens ein Bild pro Sekunde, damit das Rate-Limit nicht greift, und nur ein solcher Versuch pro Speichern. Ein Bild, das nicht im Cache liegt, bleibt am Element markiert.
+
 **Nachteile:**
 - Beim ersten Öffnen kann eine GUI kurz Platzhalter zeigen, bis die Texturen da sind.
 - Der Cache wächst und braucht eine Aufräumregel (Standard: Dateien, die 30 Tage nicht genutzt wurden, werden gelöscht; Obergrenze 64 MB).

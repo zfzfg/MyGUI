@@ -99,7 +99,7 @@ Ein Knopf kann lesen, was ein Spieler in ein Feld eingestellt hat. Jedes Feld ha
 
 ### Bilder
 
-Bilder auf das Editor-Fenster ziehen oder in `.minecraft/mygui-images` ablegen. Der Bild-Konverter macht daraus eine Pixel-Textur (16 bis 256 px) und lädt sie auf den Server. Spieler bekommen Texturen über das Protokoll und speichern sie in `.minecraft/mygui-cache`.
+Bilder auf das Editor-Fenster ziehen oder in `.minecraft/mygui-images` ablegen. Der Bild-Konverter macht daraus eine Pixel-Textur (16 bis 256 px) und lädt sie auf den Server. Spieler bekommen Texturen über das Protokoll und speichern sie in `.minecraft/mygui-cache`. Fehlt einem Server beim Speichern ein Bild, etwa nach einem Import oder mit einem Baustein von einem anderen Server, lädt der Editor es aus diesem Cache mit hoch.
 
 ## Module
 

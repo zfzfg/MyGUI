@@ -99,6 +99,7 @@ Das prüft kein Test, das muss jemand ansehen:
 - Lange deutsche Texte passen in Knöpfe und Inspector.
 - Animationen, Toasts und Designs sehen richtig aus. Der Bildvergleich deckt nur eine Szene mit einfachen Elementen ab.
 - Bild-Konverter im Spiel: Datei wählen, Vorschau, Hochladen.
+- Bilder mitnehmen: eine GUI mit eigenem Bild auf einem Server exportieren, auf einem zweiten importieren und speichern. Der Toast nennt die Zahl der Bilder, danach kommt die normale Speichermeldung, und das Bild ist im Spiel zu sehen. Welche Hashes nachgeladen werden und wie ein neuer Hash in die GUI kommt, prüft `TextureCarryTest`; den Ablauf im Editor prüft kein Test.
 - Mod Menu zeigt den Einstellungseintrag.
 - PlaceholderAPI und `/mygui`-Befehle aus dem Spiel. Smoke sendet die Befehle nur über die Konsole und prüft nur, dass nichts abstürzt.
 - Verhalten mit mehreren Spielern im Spiel. `TwoPlayersTest` prüft nur den Kern mit zwei Sitzungen, nicht den echten Server.
