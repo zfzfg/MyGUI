@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 /**
  * A menu key the operator publishes and a player may move.
@@ -52,14 +53,23 @@ public final class MenuKey {
             return other != null && key != null && key.equals(other.key) && modifiers.equals(other.modifiers);
         }
 
-        /** Short label such as {@code Shift+R} or {@code Mouse4}. The same in both languages. */
+        /** Short label such as {@code Shift+R} or {@code Mouse4}, from the US key names. The server uses it; it doesn't know the player's layout. */
         public String label() {
+            return label(null);
+        }
+
+        /**
+         * Like {@link #label()}, with the main key named by {@code names}: the client passes the name the current
+         * keyboard layout shows, so a German player sees the key printed on it. A null or blank name falls back.
+         */
+        public String label(UnaryOperator<String> names) {
             if (key == null) return "";
             StringBuilder out = new StringBuilder();
             if (modifiers.contains("shift")) out.append("Shift+");
             if (modifiers.contains("ctrl")) out.append("Ctrl+");
             if (modifiers.contains("alt")) out.append("Alt+");
-            out.append(shortName(key));
+            String shown = names == null ? null : names.apply(key);
+            out.append(shown == null || shown.isBlank() ? shortName(key) : shown);
             return out.toString();
         }
     }
@@ -86,7 +96,8 @@ public final class MenuKey {
     static {
         for (char c = 'a'; c <= 'z'; c++) addKeyboard(KEYBOARD + c);
         for (char c = '0'; c <= '9'; c++) addKeyboard(KEYBOARD + c);
-        for (int f = 1; f <= 25; f++) addKeyboard(KEYBOARD + "f" + f);
+        // Minecraft 26.3 names F1 to F24. A name it doesn't know makes InputConstants.getKey throw on the client.
+        for (int f = 1; f <= 24; f++) addKeyboard(KEYBOARD + "f" + f);
         for (String suffix : SUFFIXES) addKeyboard(KEYBOARD + suffix);
         addMouse("middle");
         for (int button = 4; button <= 8; button++) addMouse(Integer.toString(button));

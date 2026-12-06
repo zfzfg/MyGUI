@@ -15,6 +15,7 @@ import io.zfzfg.mygui.client.ui.Ui;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.MenuKey;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.protocol.Envelope;
 import io.zfzfg.mygui.common.protocol.Protocol;
@@ -412,6 +413,12 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         }
         if (event.isEscape()) {
             back();
+            return true;
+        }
+        // The editor's key closes the editor this list belongs to, asking first if it has unsaved changes. Typing wins.
+        if (!(getFocused() instanceof EditBox) && MenuKeyClient.pressed(event, MenuKey.BUILTIN, MenuKey.EDITOR)) {
+            back();
+            editor.onClose();
             return true;
         }
         return super.keyPressed(event);

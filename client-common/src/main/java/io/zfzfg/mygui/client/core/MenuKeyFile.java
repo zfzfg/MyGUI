@@ -2,6 +2,7 @@ package io.zfzfg.mygui.client.core;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -12,7 +13,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -26,8 +29,11 @@ public final class MenuKeyFile {
     /** Null means the player turned that menu off, so it has to be written, not dropped. */
     private static final Gson JSON = new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
 
-    /** {@code broken} means the file is still on disk and must not be written. A missing file is empty and not broken. */
-    public record Data(String name, String hintHash, Map<String, MenuKey.Chord> overrides, boolean broken) {}
+    /**
+     * {@code broken} means the file is still on disk and must not be written. A missing file is empty and not broken.
+     * {@code seen} lists the menus whose "G closes" line was shown, oldest first.
+     */
+    public record Data(String name, String hintHash, Map<String, MenuKey.Chord> overrides, List<String> seen, boolean broken) {}
 
     private MenuKeyFile() {}
 
@@ -47,7 +53,7 @@ public final class MenuKeyFile {
     }
 
     public static Data read(Path file) {
-        if (file == null || !Files.isRegularFile(file)) return new Data("", "", Map.of(), false);
+        if (file == null || !Files.isRegularFile(file)) return new Data("", "", Map.of(), List.of(), false);
         try {
             JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
             if (root.has("schema") && !root.get("schema").isJsonNull() && root.get("schema").getAsInt() != SCHEMA)
@@ -65,17 +71,33 @@ public final class MenuKeyFile {
                     overrides.put(entry.getKey(), chord);
                 }
             }
-            return new Data(name == null ? "" : name, hint == null ? "" : hint, Map.copyOf(overrides), false);
+            List<String> seen = new ArrayList<>();
+            if (root.has("seen") && !root.get("seen").isJsonNull()) {
+                if (!root.get("seen").isJsonArray()) return broken();
+                for (JsonElement item : root.getAsJsonArray("seen")) {
+                    if (!item.isJsonPrimitive() || MenuKey.kindOf(item.getAsString()) == null) return broken();
+                    seen.add(item.getAsString());
+                }
+            }
+            return new Data(name, hint, Map.copyOf(overrides), MenuKeyPlan.seen(seen, null), false);
         } catch (IOException | RuntimeException e) {
             return broken();
         }
     }
 
+    /** Same as {@link #write(Path, String, String, String, Map, Set, List)} without seen hints. */
+    public static boolean write(Path dir, String serverId, String name, String hintHash, Map<String, MenuKey.Chord> overrides, Set<String> published) {
+        return write(dir, serverId, name, hintHash, overrides, published, List.of());
+    }
+
     /**
      * Writes through a temporary file. Returns false when the id is not a UUID, the current file is broken,
      * or the disk rejects the write. The previous file stays.
+     *
+     * @param live rows to keep first when the file is too long, see {@link MenuKeyPlan#live}
      */
-    public static boolean write(Path dir, String serverId, String name, String hintHash, Map<String, MenuKey.Chord> overrides, Set<String> published) {
+    public static boolean write(Path dir, String serverId, String name, String hintHash, Map<String, MenuKey.Chord> overrides, Set<String> live,
+                                List<String> seen) {
         Path target = file(dir, serverId);
         if (target == null) return false;
         if (read(target).broken) return false;
@@ -84,8 +106,11 @@ public final class MenuKeyFile {
         root.addProperty("name", name == null ? "" : name);
         root.addProperty("hintHash", hintHash == null ? "" : hintHash);
         JsonObject rows = new JsonObject();
-        for (var entry : MenuKeyPlan.prune(overrides, published).entrySet()) rows.add(entry.getKey(), MenuKey.toJson(entry.getValue()));
+        for (var entry : MenuKeyPlan.prune(overrides, live).entrySet()) rows.add(entry.getKey(), MenuKey.toJson(entry.getValue()));
         root.add("overrides", rows);
+        JsonArray hints = new JsonArray();
+        for (String ref : MenuKeyPlan.seen(seen, null)) hints.add(ref);
+        root.add("seen", hints);
         try {
             Files.createDirectories(dir);
             Path tmp = dir.resolve(serverId + ".json.tmp");
@@ -102,7 +127,7 @@ public final class MenuKeyFile {
     }
 
     private static Data broken() {
-        return new Data("", "", Map.of(), true);
+        return new Data("", "", Map.of(), List.of(), true);
     }
 
     private static String text(JsonObject root, String key) {

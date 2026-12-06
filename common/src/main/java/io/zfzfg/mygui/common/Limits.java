@@ -80,6 +80,13 @@ public final class Limits {
     public static final int MAX_PERSONAL_KEY_ROWS = 64;
     /** Shown name of a server on the keys screen. Same cap as a group title. Not the storage key. */
     public static final int MAX_SERVER_NAME = 48;
+    /** Menus whose "G closes" line a client remembers per server. The oldest go first; a forgotten one only hints once more. */
+    public static final int MAX_SEEN_KEY_HINTS = 128;
+    /**
+     * A session gets the list of GUIs it could give its own key again only after this long. The keys screen asks once
+     * when it opens, and the client keeps the last list, so a repeated {@code keys.list} can't turn into a stream of rows.
+     */
+    public static final long ADDABLE_RESEND_MS = 3_000;
 
     private Limits() {}
 }

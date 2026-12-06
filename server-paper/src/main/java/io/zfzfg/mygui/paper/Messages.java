@@ -48,4 +48,11 @@ final class Messages {
     void send(CommandSender to, String key, Object... args) {
         to.sendMessage(get(to, key, args));
     }
+
+    /** One word in the sender's language, without prefix or tags, to go inside another message. */
+    String plain(CommandSender to, String key) {
+        Locale locale = to instanceof Player p ? p.locale() : Locale.getDefault();
+        Properties props = "de".equals(locale.getLanguage()) ? de : en;
+        return MiniMessage.miniMessage().stripTags(props.getProperty(key, en.getProperty(key, key)));
+    }
 }

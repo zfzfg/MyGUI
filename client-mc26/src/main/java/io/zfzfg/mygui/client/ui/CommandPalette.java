@@ -10,7 +10,7 @@ import net.minecraft.network.chat.Component;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Search over all editor commands (Ctrl+K). Typing filters, arrows move, Enter runs. */
+/** Search over all editor commands (Ctrl+K), or over another list of choices. Typing filters, arrows move, Enter runs. */
 public final class CommandPalette implements Popup {
     public record Entry(Component label, Runnable action) {}
 
@@ -18,15 +18,23 @@ public final class CommandPalette implements Popup {
 
     private final List<Entry> all;
     private final Runnable close;
+    private final Component hint, emptyText;
     private final int x, y, w;
     private List<Entry> shown;
     private String query = "";
     private int cursor, scroll;
 
     public CommandPalette(int screenW, int screenH, List<Entry> entries, Runnable close) {
+        this(screenW, screenH, entries, close, Tr.c("mygui.palette.hint"), Tr.c("mygui.palette.empty"));
+    }
+
+    /** {@code hint} stands in the empty search line, {@code emptyText} below it when nothing matches. */
+    public CommandPalette(int screenW, int screenH, List<Entry> entries, Runnable close, Component hint, Component emptyText) {
         this.all = entries;
         this.shown = entries;
         this.close = close;
+        this.hint = hint;
+        this.emptyText = emptyText;
         this.w = Math.min(260, screenW - 8);
         this.x = (screenW - w) / 2;
         this.y = Math.max(4, screenH / 6);
@@ -41,10 +49,10 @@ public final class CommandPalette implements Popup {
         g.outline(x, y, w, h, Theme.LINE_STRONG);
         ui.region(x, y, w, h, e -> {});
         boolean empty = query.isEmpty();
-        ui.text(empty ? Tr.s("mygui.palette.hint") : ui.clip(query, w - 12) + "_", x + 5, y + 5, empty ? Theme.TEXT_DISABLED : Theme.TEXT);
+        ui.text(empty ? ui.clip(hint.getString(), w - 12) : ui.clip(query, w - 12) + "_", x + 5, y + 5, empty ? Theme.TEXT_DISABLED : Theme.TEXT);
         ui.separator(x + 1, y + 16, w - 2);
         if (shown.isEmpty()) {
-            ui.text(Tr.c("mygui.palette.empty"), x + 5, y + 21, Theme.TEXT_MUTED);
+            ui.text(ui.clip(emptyText.getString(), w - 12), x + 5, y + 21, Theme.TEXT_MUTED);
             return;
         }
         for (int i = 0; i < MAX_ROWS && i + scroll < shown.size(); i++) {

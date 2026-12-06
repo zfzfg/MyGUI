@@ -18,6 +18,7 @@ import io.zfzfg.mygui.client.ui.Ui;
 import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.MenuKey;
 import io.zfzfg.mygui.common.Skins;
 import io.zfzfg.mygui.common.protocol.Envelope;
 import io.zfzfg.mygui.common.protocol.Protocol;
@@ -433,6 +434,11 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
         if (event.isEscape()) {
             if (bar != null) clearBar();
             else onClose();
+            return true;
+        }
+        // Back the way Esc goes: to the open GUI behind, which keeps its session, or out. Typing wins.
+        if (!(getFocused() instanceof EditBox) && MenuKeyClient.pressed(event, MenuKey.BUILTIN, MenuKey.LOOK)) {
+            onClose();
             return true;
         }
         return super.keyPressed(event);

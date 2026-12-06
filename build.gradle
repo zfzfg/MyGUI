@@ -17,7 +17,7 @@ def coreModules = ['common', 'server-core', 'client-common']
 def coverageFloor = [
         'common'       : [line: 0.97, branch: 0.91],
         'server-core'  : [line: 0.94, branch: 0.80],
-        'client-common': [line: 0.92, branch: 0.85],
+        'client-common': [line: 0.92, branch: 0.86],
 ]
 
 subprojects {
@@ -126,7 +126,7 @@ tasks.register('checkLang') {
                 .each { problems << "code: $it is not in en_us.json" }
 
         def usedMessages = sources.findAll { it.path.contains('server-paper') || it.path.contains('server-core') }.collectMany { f ->
-            (f.getText('UTF-8') =~ /(?:\bmsg|messages\(\)|platform)\.(?:send|get|message)\([^"\n]*"([a-z0-9_]+)"/).collect { it[1] }
+            (f.getText('UTF-8') =~ /(?:\bmsg|messages\(\)|platform)\.(?:send|get|message|plain)\([^"\n]*"([a-z0-9_]+)"/).collect { it[1] }
         }.toSet()
         (usedMessages - enMsg.keySet()).each { problems << "code: $it is not in messages_en.properties" }
 

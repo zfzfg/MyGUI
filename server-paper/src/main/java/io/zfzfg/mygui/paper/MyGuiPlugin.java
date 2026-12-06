@@ -169,6 +169,8 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
         reloadConfig();
         loadPapiConfig();
         core.setServerName(getConfig().getString("server-name"));
+        // Before core.reload, which sends every player the new keys.sync
+        core.setPlayerBinds(getConfig().getBoolean("keys.allow-player-binds", false));
         core.setSkipInstall(getConfig().getStringList("providers.skip-install"));
         Bukkit.getScheduler().runTaskAsynchronously(this, () -> statsCache.refreshAsync());
 

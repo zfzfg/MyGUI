@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.api.OpenResult;
+import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.MenuKey;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.protocol.Envelope;
@@ -15,7 +16,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/** Server menu keys: the list a player may open, and the changes an operator saves. */
+/**
+ * Server menu keys: the list a player may open, and the changes an operator saves.
+ * With {@code keys.allow-player-binds} a player may also give a key to a released GUI without a server key.
+ * That opens like {@code /mygui open} for oneself, so it needs no right beyond the GUI's own access rule.
+ */
 final class MenuKeyRequests {
     private final MyGuiServer server;
 
@@ -25,7 +30,8 @@ final class MenuKeyRequests {
 
     void handle(Session session, Envelope env) throws IOException {
         switch (env.type()) {
-            case Protocol.KEYS_LIST -> sync(session.player, env, false);
+            // The keys screen asks when it opens, so only it pays for the list of GUIs a player could add
+            case Protocol.KEYS_LIST -> sync(session.player, env, false, addableDue(session));
             case Protocol.KEYS_ACTIVATE -> activate(session, env);
             case Protocol.KEYS_SET -> set(session, env);
             case Protocol.KEYS_CLEAR -> clear(session, env);
@@ -34,18 +40,38 @@ final class MenuKeyRequests {
     }
 
     void sync(UUID player, Envelope reply, boolean open) {
+        sync(player, reply, open, false);
+    }
+
+    /** Up to 512 rows answer one small packet, so a repeated {@code keys.list} only gets them every few seconds. */
+    private boolean addableDue(Session session) {
+        if (!server.playerBinds()) return false;
+        long now = server.now();
+        // A clock that went back sends the list again rather than never
+        if (session.addableSentAt != Long.MIN_VALUE && now >= session.addableSentAt && now - session.addableSentAt < Limits.ADDABLE_RESEND_MS)
+            return false;
+        session.addableSentAt = now;
+        return true;
+    }
+
+    private void sync(UUID player, Envelope reply, boolean open, boolean addable) {
         if (server.serverId() == null) return;
-        JsonObject body = body(player, open);
+        JsonObject body = body(player, open, addable);
         Envelope envelope = reply == null ? Envelope.of(Protocol.KEYS_SYNC, body) : Envelope.reply(reply, Protocol.KEYS_SYNC, body);
         server.send(player, envelope);
     }
 
-    /** The keys line for a player without the mod. Empty when this server has no keys. */
-    String summary() {
+    /**
+     * The keys line for a player without the mod: only menus that player may open, like {@code binds}.
+     * {@code viewer} null is the console, which sees every key. The adapter passes the two names in the viewer's language.
+     * Empty when there is nothing to list.
+     */
+    String summary(UUID viewer, String editorName, String lookName) {
         StringBuilder out = new StringBuilder();
         for (KeyBindingStore.Binding binding : server.menuKeys().bindings()) {
+            if (viewer != null && !visible(viewer, binding)) continue;
             if (!out.isEmpty()) out.append(", ");
-            String name = MenuKey.GUI.equals(binding.kind()) ? title(binding.id()) : MenuKey.EDITOR.equals(binding.id()) ? "Editor" : "Designs";
+            String name = MenuKey.GUI.equals(binding.kind()) ? title(binding.id()) : MenuKey.EDITOR.equals(binding.id()) ? editorName : lookName;
             out.append(binding.chord().label()).append(": ").append(name);
         }
         return out.toString();
@@ -123,7 +149,9 @@ final class MenuKeyRequests {
         }
         String kind = env.str("kind");
         String id = env.str("id");
-        if (server.menuKeys().get(kind, id) == null) {
+        // A player's own key only ever names a GUI, and openGui checks the access rule like /mygui open
+        boolean own = server.playerBinds() && MenuKey.GUI.equals(kind) && MenuKey.ref(kind, id) != null;
+        if (server.menuKeys().get(kind, id) == null && !own) {
             server.error(session.player, env, "mygui.key.not_published");
             return;
         }
@@ -165,26 +193,55 @@ final class MenuKeyRequests {
         return null;
     }
 
-    private JsonObject body(UUID player, boolean open) {
+    private JsonObject body(UUID player, boolean open, boolean addable) {
         JsonObject body = new JsonObject();
         body.addProperty("serverId", server.serverId());
         if (!server.serverName().isBlank()) body.addProperty("serverName", server.serverName());
         JsonArray binds = new JsonArray();
         for (KeyBindingStore.Binding binding : server.menuKeys().bindings()) {
             if (!visible(player, binding)) continue;
-            JsonObject row = new JsonObject();
-            row.addProperty("kind", binding.kind());
-            row.addProperty("id", binding.id());
+            JsonObject row = row(binding);
             row.addProperty("title", MenuKey.GUI.equals(binding.kind()) ? title(binding.id()) : "");
-            row.addProperty("key", binding.chord().key());
-            JsonArray modifiers = new JsonArray();
-            binding.chord().modifiers().forEach(modifiers::add);
-            row.add("modifiers", modifiers);
             binds.add(row);
         }
         body.add("binds", binds);
+        // The operator page shows every key, also on GUIs this operator may not open, so it doesn't offer a taken key as free
+        if (server.isManage(player)) {
+            JsonArray all = new JsonArray();
+            for (KeyBindingStore.Binding binding : server.menuKeys().bindings()) all.add(row(binding));
+            body.add("all", all);
+        }
+        if (server.playerBinds()) {
+            body.addProperty("playerBinds", true);
+            if (addable) body.add("addable", addable(player));
+        }
         if (open) body.addProperty("open", true);
         return body;
+    }
+
+    private static JsonObject row(KeyBindingStore.Binding binding) {
+        JsonObject row = new JsonObject();
+        row.addProperty("kind", binding.kind());
+        row.addProperty("id", binding.id());
+        row.addProperty("key", binding.chord().key());
+        JsonArray modifiers = new JsonArray();
+        binding.chord().modifiers().forEach(modifiers::add);
+        row.add("modifiers", modifiers);
+        return row;
+    }
+
+    /** Released GUIs this player may open that have no server key: what the keys screen offers to add. Tab completion already names these. */
+    private JsonArray addable(UUID player) {
+        JsonArray out = new JsonArray();
+        for (String id : server.guiIds()) {
+            if (out.size() >= Limits.MAX_GUIS) break;
+            if (server.menuKeys().get(MenuKey.GUI, id) != null || server.liveGui(id) == null || !server.mayOpen(player, id)) continue;
+            JsonObject row = new JsonObject();
+            row.addProperty("id", id);
+            row.addProperty("title", title(id));
+            out.add(row);
+        }
+        return out;
     }
 
     private boolean visible(UUID player, KeyBindingStore.Binding binding) {
@@ -199,8 +256,9 @@ final class MenuKeyRequests {
         };
     }
 
+    /** The released title, or the id when it is missing or blank: an empty name would read as the editor or the designs. */
     private String title(String guiId) {
         GuiDefinition gui = server.liveGui(guiId);
-        return gui == null || gui.title == null ? guiId : gui.title;
+        return gui == null || gui.title == null || gui.title.isBlank() ? guiId : gui.title;
     }
 }

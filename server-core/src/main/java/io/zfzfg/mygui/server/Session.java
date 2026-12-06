@@ -23,6 +23,8 @@ final class Session {
     final Map<String, Pending> pending = new HashMap<>();
     /** When each texture last went to this player, so a repeated request cannot flood the connection. */
     final Map<String, Long> texturesSent = new HashMap<>();
+    /** When this player last got the GUIs the keys screen can add, see {@link Limits#ADDABLE_RESEND_MS}. */
+    long addableSentAt = Long.MIN_VALUE;
 
     /** @param request answered when the action ends */
     record Pending(long startedAt, io.zfzfg.mygui.common.protocol.Envelope request) {}

@@ -1,6 +1,22 @@
 # Plan: Make MyGUI easier to use
 
-Status: implemented on branch `intuitive-menu-keys`. Sections 1 and 2 are done. Sections 3 and 4 are not.
+Status: implemented on branch `intuitive-menu-keys`. Sections 1 and 2 are done. From section 3, "Menus the player adds" and "A quiet hint on the menu itself" are done; "Editor shortcuts" and "A key suggested by a plugin" were weighed and left out, see there. Section 4 stays out of scope.
+
+Added on top of the plan while finishing section 3 (2026-12-06):
+
+- The capture waits for the main key: Shift, Ctrl and Alt alone no longer show an error.
+- A personal key that a protected vanilla control or another menu already uses is refused with a toast that names it, and the screen keeps waiting. Picking the server key again drops the personal row, so the menu follows the operator again.
+- The operator page shows "Saved" only once the next `keys.sync` contains the key. A refused key shows only the server's error.
+- Operators get `all` in `keys.sync`: every server key, also on GUIs they may not open, so the operator page no longer shows such a key as free.
+
+Fixed after a review of the whole feature (2026-12-06):
+
+- F25 is gone from the allowed keys. Minecraft 26.3 names F1 to F24, and `InputConstants.getKey` threw for `key.keyboard.f25` on every client tick, which crashed every player shown that key. The client also catches a name it can't look up.
+- In the editor, its GUI list and Designs, only that screen's own key counts, and only after the screen's shortcuts (G on the canvas toggled the grid and opened a menu in one press). The toggle closes the normal way: the editor asks before unsaved changes go, Designs return to the GUI behind and keep its session. Previews ignore menu keys.
+- Keys are named as the keyboard layout prints them; the German Y is no longer "Z". The join hint names the key that really fires and skips a clashing one. A blank GUI title shows the id instead of "Designs".
+- A stored hint hash with repeats no longer throws (`Set.of`), the server name follows the server the client is on, deleting a GUI sends every player a new `keys.sync`, `/mygui keys` without the mod lists only menus that player may open (names translated), and a denied `open_gui` button no longer names its target.
+- A full personal file refuses a new row instead of dropping one when it is pruned, and pruning keeps published menus before the player's own. The key of the controls-menu entry counts as taken.
+- From the text table below, `key.categories.mygui` and `mygui.keys.need_mod` were not needed: Minecraft names the category `key.category.mygui.mygui`, and the line for players without the mod comes from the server's message files.
 
 The first change is menu keys. The server operator chooses which menus exist and which key each one starts on. Each player can move those keys on their own client, per server, and the client keeps using that choice on later joins.
 
@@ -102,7 +118,7 @@ The client stores one file per server under the config directory:
 ```json
 {
   "name": "My Server",
-  "hintHash": "shop|editor",
+  "hintHash": "builtin:editor|gui:shop",
   "overrides": {
     "gui:shop": { "key": "key.keyboard.g", "modifiers": [] },
     "builtin:editor": { "key": null }
@@ -110,7 +126,7 @@ The client stores one file per server under the config directory:
 }
 ```
 
-`gui:shop` means kind `gui`, id `shop`. `builtin:editor` and `builtin:look` are the other two. `key: null` means the player turned that menu off. A missing row means "use the server key". `name` is the last `serverName` the server sent, so a screen opened later can still label the server. `hintHash` is how the client avoids repeating the join hint. The merge of server list plus this file lives in `client-common`, so the rules have unit tests and do not need Minecraft.
+`gui:shop` means kind `gui`, id `shop`. `builtin:editor` and `builtin:look` are the other two. `key: null` means the player turned that menu off. A missing row means "use the server key". `name` is the last `serverName` the server sent; it is informative only, the client labels the server with what the current `keys.sync` says. `hintHash` is how the client avoids repeating the join hint. The merge of server list plus this file lives in `client-common`, so the rules have unit tests and do not need Minecraft.
 
 ### Messages
 
@@ -221,7 +237,7 @@ Nothing is sent, because the key lives in the mod. Do not chat on a key the serv
 
 ### Security
 
-- `keys.activate` looks up the menu in the server store. A client cannot open an unpublished GUI through this packet, and cannot keep a key the operator just removed.
+- `keys.activate` looks up the menu in the server store. A client cannot open an unpublished GUI through this packet, and cannot keep a key the operator just removed. Exception, by design: with `keys.allow-player-binds` a personal key for that GUI stays as the player's own menu and opens what `/mygui open` would.
 - Rights are checked again at activate time, not from the list that was synced earlier.
 - The client copy of the key is not trusted and is not sent back.
 - Key files are not GUI files. A hand edit is validated on load. A bad key name, a mouse button that is attack or use, a repeated modifier, or a second menu on the same chord marks that file broken and leaves it on disk.
@@ -315,17 +331,25 @@ These are part of the first change because a key nobody can find is not more int
 
 Let the player remap the editor chords in `EditorSettingsScreen`, stored in `mygui-editor.json`. They stay global and client-only. The server does not see them, and they are not per server. Defaults stay the chords the editor uses now. Record a new chord the same way as a menu key. Refuse a chord that the editor needs for typing. This waits until menu keys are in use, so the two settings screens do not get designed at the same time.
 
+**Left out (2026-12-06).** The chords are the usual ones (Ctrl+Z, Ctrl+S, Ctrl+C), and `KeyEvent.shortcutKey()` already follows the keyboard layout, so a QWERTZ or AZERTY user gets them where they expect them. Remapping would add a settings page, conflict rules and a help screen that changes per user, for a problem nobody has reported. Revisit when someone asks.
+
 ### Menus the player adds
 
 Off unless `config.yml` contains `keys.allow-player-binds: true`. When it is on, the keys screen can add a released GUI the player may open that has no server key. Activate still calls `mayOpen`. The default stays off, because the operator chooses the menu list.
+
+**Done.** `keys.sync` says `playerBinds: true`. Only the answer to `keys.list`, which the keys screen sends when it opens, carries `addable`, so the join and every broadcast stay small. A session gets that list at most every three seconds, because up to 512 rows answer one small packet; the client keeps the last one. "Add menu" opens a searchable list. Own rows show "added by you", "Change key" and "Remove", and "You can't open this menu right now" when the GUI left that list. Editor and Designs still need a server key. Turning the option off stops own keys at once; their rows stay in the file and go first when it is full.
 
 ### A key suggested by a plugin
 
 A plugin GUI may ship a suggested key in its own metadata. The operator screen shows "Plugin suggests R" and a button "Use this key". Nothing is written until the operator presses it. A plugin update never changes a key the operator already set.
 
+**Left out (2026-12-06).** It saves the operator one key press on a screen that already records a key with one press, but it adds a field to the plugin API that has to stay stable, a provider-meta field, and a second operator flow. Revisit when a plugin author asks for it.
+
 ### A quiet hint on the menu itself
 
 The first time a key opens a particular GUI on this server, a corner line "G closes" for about four seconds, then never again for that GUI. Store the seen ids next to the overrides. No animation.
+
+**Done.** The client remembers which menu its last `keys.activate` asked for; a `gui.open` of that GUI within five seconds counts as opened by the key. The seen refs are `seen` in the personal file, at most 128.
 
 ## 4. Out of scope
 

@@ -120,6 +120,8 @@ public final class PlayerView {
             if (blocked && "hidden".equals(mode)) continue;
             if (blocked && "disabled".equals(mode)) element.disabled = true;
             stripCommands(element);
+            // The target id is only there for the client's menu-key hint. A player who may not open it doesn't learn it.
+            if (blocked && element.action != null) element.action.ref = null;
             kept.add(element);
         }
 

@@ -134,4 +134,23 @@ class MenuKeyTest {
         assertFalse(MenuKey.toJson(MenuKey.parse("r").chord()).has("force"));
         assertTrue(MenuKey.toJson(MenuKey.chord(null, null, true)).get("key").isJsonNull());
     }
+
+    /** A name Minecraft doesn't know made {@code InputConstants.getKey} throw on every client tick. */
+    @Test
+    void onlyKeysMinecraftNamesAreAllowed() {
+        assertTrue(MenuKey.parse("f24").ok());
+        assertEquals(MenuKey.Fault.UNKNOWN, MenuKey.parse("f25").fault());
+        assertFalse(MenuKey.allowedKey("key.keyboard.f25"));
+        assertNull(MenuKey.fromJson(JsonParser.parseString("{\"key\":\"key.keyboard.f25\",\"modifiers\":[]}").getAsJsonObject()));
+    }
+
+    @Test
+    void theClientNamesTheMainKeyAsItsLayoutShowsIt() {
+        MenuKey.Chord z = MenuKey.parse("ctrl+z").chord();
+        assertEquals("Ctrl+Y", z.label(key -> "key.keyboard.z".equals(key) ? "Y" : null), "the German key at the US Z position");
+        assertEquals("Ctrl+Z", z.label(key -> null));
+        assertEquals("Ctrl+Z", z.label(key -> " "));
+        assertEquals("Ctrl+Z", z.label(null));
+        assertEquals("", MenuKey.chord(null, List.of(), false).label(key -> "X"));
+    }
 }

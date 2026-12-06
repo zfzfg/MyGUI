@@ -95,6 +95,7 @@ public final class MyGuiServer {
     private final ServerIdentity identity;
     private final MenuKeyRequests menuKeyRequests;
     private String serverName = "";
+    private volatile boolean playerBinds;
     private final GroupStore groups;
     private final ProviderStore providers;
     private volatile Set<String> skipInstall = Set.of();
@@ -156,7 +157,7 @@ public final class MyGuiServer {
         this.clock.set(clock);
     }
 
-    private long now() {
+    long now() {
         return clock.get().getAsLong();
     }
 
@@ -190,6 +191,18 @@ public final class MyGuiServer {
         String cleaned = name.replaceAll("\\p{Cntrl}", "").trim();
         if (cleaned.length() > Limits.MAX_SERVER_NAME) cleaned = cleaned.substring(0, Limits.MAX_SERVER_NAME).trim();
         serverName = cleaned;
+    }
+
+    /**
+     * {@code keys.allow-player-binds}: players may give their own key to a released GUI they can open.
+     * Off by default, because the operator chooses which menus have keys. Players learn it with the next {@code keys.sync}.
+     */
+    public void setPlayerBinds(boolean allowed) {
+        playerBinds = allowed;
+    }
+
+    boolean playerBinds() {
+        return playerBinds;
     }
 
     public void onJoin(UUID player) {
@@ -600,6 +613,8 @@ public final class MyGuiServer {
         menuKeys.removeGui(guiId);
         platform.logger().info(name(actor) + " deleted GUI " + guiId + " (" + count + " versions)");
         refreshOpen(guiId);
+        // Without this, clients keep showing and firing the deleted GUI's key until they rejoin
+        broadcastMenuKeys();
         return null;
     }
 
@@ -2367,9 +2382,12 @@ public final class MyGuiServer {
         return true;
     }
 
-    /** Server keys as a short list, for a player without the mod. Empty when none are set. */
-    public String menuKeySummary() {
-        return menuKeyRequests.summary();
+    /**
+     * Server keys as a short list, for a player without the mod: only menus {@code viewer} may open. The console
+     * ({@code null}) sees all. The two names come in the viewer's language. Empty when there is nothing to list.
+     */
+    public String menuKeySummary(UUID viewer, String editorName, String lookName) {
+        return menuKeyRequests.summary(viewer, editorName, lookName);
     }
 
     public boolean menuKeysReady() {

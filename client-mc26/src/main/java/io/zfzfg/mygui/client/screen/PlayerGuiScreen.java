@@ -61,6 +61,10 @@ public final class PlayerGuiScreen extends Screen {
     private final int previewVersion;
     /** Mod-menu design applied on top of a file or server skin. Null when the server choice stays. */
     private String globalSkin;
+    /** "G closes", shown once when a menu key opened this GUI. No animation: it is there, then it is gone. */
+    private static final long KEY_HINT_MS = 4_000;
+    private String keyHint;
+    private long keyHintUntil;
 
     public PlayerGuiScreen(GuiDefinition gui, JsonObject overrides, boolean mayCustomize) {
         this(gui, overrides, mayCustomize, null, false, 0, null);
@@ -159,9 +163,19 @@ public final class PlayerGuiScreen extends Screen {
         return gui.id;
     }
 
-    /** A text field or a popup is using the keyboard. A menu key waits. */
+    /**
+     * A text field or a popup is using the keyboard, or this is an editor or version preview, which goes back where
+     * it came from with Esc. A menu key waits: its GUI has the same id, so it would close or replace the preview.
+     */
     public boolean menuKeyBlocked() {
-        return popup != null || state.focusedInput != null;
+        return popup != null || state.focusedInput != null || previewParent != null || versionPreview;
+    }
+
+    /** The menu key that opened this GUI also closes it. Shown in a corner for a few seconds. */
+    public void showKeyHint(String text) {
+        if (text == null || text.isBlank()) return;
+        keyHint = text;
+        keyHintUntil = System.currentTimeMillis() + KEY_HINT_MS;
     }
 
     private static String alsoKey(Element element) {
@@ -208,6 +222,15 @@ public final class PlayerGuiScreen extends Screen {
             ui.tooltip(Tr.c("mygui.player.customize_hint"));
         } else if (also == null && tip == null && hov != null && hov.type == ElementType.SLIDER) {
             ui.tooltip(Component.literal(state.value(hov)));
+        }
+        if (keyHint != null) {
+            if (System.currentTimeMillis() < keyHintUntil) {
+                int w = ui.font.width(keyHint);
+                g.fill(4, height - 18, 12 + w, height - 4, Theme.TOAST_BG);
+                ui.text(keyHint, 8, height - 15, Theme.TEXT);
+            } else {
+                keyHint = null;
+            }
         }
         if (mayCustomize && previewParent == null && !versionPreview) {
             ui.button(width - 74, 4, 66, 14, Tr.c("mygui.look.design"), Ui.Kind.NORMAL, true, Tr.c("mygui.look.design.tip"),

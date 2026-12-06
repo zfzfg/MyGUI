@@ -569,7 +569,7 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             msg.send(sender, "storage_error", "server.json");
             return;
         }
-        String summary = core.menuKeySummary();
+        String summary = core.menuKeySummary(actor(sender), msg.plain(sender, "keys_editor"), msg.plain(sender, "keys_look"));
         if (summary.isEmpty()) msg.send(sender, "keys_none");
         else msg.send(sender, "keys_need_mod", summary);
     }

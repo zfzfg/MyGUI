@@ -91,28 +91,86 @@ class MenuKeyPlanTest {
         assertFalse(kept.containsKey("gui:old" + (Limits.MAX_PERSONAL_KEY_ROWS + 7)));
     }
 
+    private static MenuKeyPlan.Hint hint(String previous, List<MenuKeyPlan.Published> published) {
+        return MenuKeyPlan.hint(previous, published, MenuKeyPlan.merge(published, Map.of(), Map.of()));
+    }
+
     @Test
     void theHintNamesANewSetOnceAndStaysQuietWhenNothingWasAdded() {
         var shop = menu("gui", "shop", "Shop", "r");
         var editor = menu("builtin", "editor", "", "f6");
-        assertNull(MenuKeyPlan.hint("builtin:editor|gui:shop", List.of()));
-        assertNull(MenuKeyPlan.hint("builtin:editor|gui:shop", List.of(editor, shop)));
-        MenuKeyPlan.Hint first = MenuKeyPlan.hint(null, List.of(shop, editor));
+        assertNull(hint("builtin:editor|gui:shop", List.of()));
+        assertNull(hint("builtin:editor|gui:shop", List.of(editor, shop)));
+        MenuKeyPlan.Hint first = hint(null, List.of(shop, editor));
         assertTrue(first.fresh());
         assertEquals(2, first.shown().size());
         assertEquals(0, first.more());
+        assertFalse(first.blocked());
         assertEquals("builtin:editor|gui:shop", first.hash());
 
         var warps = menu("gui", "warps", "Warps", "g");
-        MenuKeyPlan.Hint added = MenuKeyPlan.hint(first.hash(), List.of(shop, editor, warps));
+        MenuKeyPlan.Hint added = hint(first.hash(), List.of(shop, editor, warps));
         assertFalse(added.fresh());
-        assertEquals(List.of("gui:warps"), added.shown().stream().map(MenuKeyPlan.Published::ref).toList());
+        assertEquals(List.of("gui:warps"), added.shown().stream().map(MenuKeyPlan.Row::ref).toList());
 
         List<MenuKeyPlan.Published> many = new java.util.ArrayList<>();
         for (int i = 0; i < 5; i++) many.add(menu("gui", "m" + i, "M" + i, "f" + (i + 1)));
-        MenuKeyPlan.Hint capped = MenuKeyPlan.hint("", many);
+        MenuKeyPlan.Hint capped = hint("", many);
         assertEquals(3, capped.shown().size());
         assertEquals(2, capped.more());
+    }
+
+    /** A hand-edited file with repeats in its hash made Set.of throw on every keys.sync, and the client lost the connection. */
+    @Test
+    void repeatsInTheStoredHashAreFine() {
+        var shop = menu("gui", "shop", "Shop", "r");
+        var warps = menu("gui", "warps", "Warps", "g");
+        MenuKeyPlan.Hint hint = hint("gui:shop|gui:shop||", List.of(shop, warps));
+        assertEquals(List.of("gui:warps"), hint.shown().stream().map(MenuKeyPlan.Row::ref).toList());
+    }
+
+    @Test
+    void theHintNamesTheKeyThatReallyFires() {
+        var shop = menu("gui", "shop", "Shop", "e");
+        var warps = menu("gui", "warps", "Warps", "g");
+        List<MenuKeyPlan.Published> published = List.of(shop, warps);
+        Map<String, String> inventory = Map.of("key.keyboard.e", "Inventory");
+
+        MenuKeyPlan.Hint clash = MenuKeyPlan.hint(null, published, MenuKeyPlan.merge(published, Map.of(), inventory));
+        assertEquals(List.of("gui:warps"), clash.shown().stream().map(MenuKeyPlan.Row::ref).toList(), "E opens the inventory, not the shop");
+        assertEquals(0, clash.more());
+
+        MenuKeyPlan.Hint personal = MenuKeyPlan.hint(null, published, MenuKeyPlan.merge(published, Map.of("gui:shop", key("h")), inventory));
+        assertEquals("key.keyboard.h", personal.shown().get(0).effective().key());
+
+        MenuKeyPlan.Hint blocked = MenuKeyPlan.hint(null, List.of(shop), MenuKeyPlan.merge(List.of(shop), Map.of(), inventory));
+        assertTrue(blocked.blocked());
+        assertTrue(blocked.shown().isEmpty());
+        assertEquals("gui:shop", blocked.hash(), "stored, so the same set doesn't hint again");
+        assertTrue(MenuKeyPlan.hint(null, List.of(shop), null).blocked());
+        assertNull(MenuKeyPlan.hint(null, null, null));
+    }
+
+    @Test
+    void prunedFilesKeepPublishedMenusBeforeOwnOnesAndAFullFileRefusesANewRow() {
+        Map<String, MenuKey.Chord> overrides = new LinkedHashMap<>();
+        overrides.put("gui:shop", key("h"));
+        for (int i = 0; i < Limits.MAX_PERSONAL_KEY_ROWS; i++) overrides.put("gui:a" + i, key("g"));
+        Set<String> live = new java.util.LinkedHashSet<>();
+        live.add("gui:shop");
+        for (int i = 0; i < Limits.MAX_PERSONAL_KEY_ROWS; i++) live.add("gui:a" + i);
+        Map<String, MenuKey.Chord> kept = MenuKeyPlan.prune(overrides, live);
+        assertEquals(Limits.MAX_PERSONAL_KEY_ROWS, kept.size());
+        assertTrue(kept.containsKey("gui:shop"), "a published menu sorts after a0 but stays");
+        assertFalse(kept.containsKey("gui:a" + (Limits.MAX_PERSONAL_KEY_ROWS - 1)));
+
+        assertTrue(MenuKeyPlan.full(overrides, live, null));
+        assertTrue(MenuKeyPlan.full(overrides, live, "gui:new"));
+        assertFalse(MenuKeyPlan.full(overrides, live, "gui:shop"), "a row that exists is only replaced");
+        assertFalse(MenuKeyPlan.full(overrides, Set.of("gui:shop"), null));
+        assertFalse(MenuKeyPlan.full(null, live, null));
+        assertFalse(MenuKeyPlan.full(overrides, null, null));
+        assertFalse(MenuKeyPlan.full(overrides, java.util.Collections.singleton(null), null));
     }
 
     @Test
@@ -172,6 +230,138 @@ class MenuKeyPlanTest {
     }
 
     @Test
+    void ownMenusFireOnlyWhileTheServerAllowsThem() {
+        var shop = menu("gui", "shop", "Shop", "r");
+        Map<String, MenuKey.Chord> overrides = new LinkedHashMap<>();
+        overrides.put("gui:warps", key("g"));
+        overrides.put("gui:shop", key("h"));
+        overrides.put("gui:gone", MenuKey.chord(null, List.of(), false));
+        overrides.put("builtin:look", key("f7"));
+        overrides.put("gui:chest", key("e"));
+
+        assertEquals(List.of("gui:shop"), MenuKeyPlan.merge(List.of(shop), overrides, Map.of()).stream().map(MenuKeyPlan.Row::ref).toList());
+        List<MenuKeyPlan.Row> rows = MenuKeyPlan.merge(List.of(shop), overrides, Map.of("key.keyboard.e", "Inventory"), true, Map.of("warps", "Warps"));
+        assertEquals(List.of("gui:shop", "gui:chest", "gui:warps"), rows.stream().map(MenuKeyPlan.Row::ref).toList());
+        assertFalse(rows.get(0).own());
+        assertEquals("key.keyboard.h", rows.get(0).effective().key());
+
+        MenuKeyPlan.Row warps = rows.get(2);
+        assertTrue(warps.own());
+        assertNull(warps.server());
+        assertEquals("Warps", warps.title());
+        assertEquals("warps", warps.id());
+        assertEquals("key.keyboard.g", warps.effective().key());
+        assertTrue(warps.fires());
+
+        MenuKeyPlan.Row chest = rows.get(1);
+        assertEquals("", chest.title());
+        assertFalse(chest.fires());
+        assertEquals("Inventory", chest.conflict());
+        overrides.put("gui:chest", MenuKey.chord("key.keyboard.e", List.of(), true));
+        assertTrue(MenuKeyPlan.merge(List.of(), overrides, Map.of("key.keyboard.e", "Inventory"), true, null).get(0).fires());
+        assertTrue(MenuKeyPlan.merge(List.of(), null, Map.of(), true, Map.of()).isEmpty());
+    }
+
+    @Test
+    void aChordTakenByAnotherMenuOrAVanillaKeyIsNamed() {
+        var shop = menu("gui", "shop", "Shop", "r");
+        var vault = menu("gui", "vault", "Vault", "shift+g");
+        MenuKey.Chord off = MenuKey.chord(null, List.of(), false);
+        List<MenuKeyPlan.Row> rows = MenuKeyPlan.merge(List.of(shop, vault), Map.of("gui:vault", off), Map.of());
+        assertEquals("gui:shop", MenuKeyPlan.taken(rows, "gui:warps", key("r")).ref());
+        assertNull(MenuKeyPlan.taken(rows, "gui:shop", key("r")), "its own key is not taken");
+        assertNull(MenuKeyPlan.taken(rows, "gui:warps", key("shift+g")), "an off row uses no key");
+        assertNull(MenuKeyPlan.taken(rows, "gui:warps", key("shift+r")), "modifiers make another chord");
+        assertNull(MenuKeyPlan.taken(rows, "gui:warps", off));
+        assertNull(MenuKeyPlan.taken(null, "gui:warps", key("r")));
+        assertNull(MenuKeyPlan.taken(java.util.Arrays.asList(null, rows.get(0)), "gui:shop", key("r")));
+
+        Map<String, String> vanilla = Map.of("key.keyboard.q", "Drop");
+        assertEquals("Drop", MenuKeyPlan.vanilla(key("q"), vanilla));
+        assertEquals("Drop", MenuKeyPlan.vanilla(key("ctrl+q"), vanilla), "vanilla reads the key without modifiers");
+        assertNull(MenuKeyPlan.vanilla(key("g"), vanilla));
+        assertNull(MenuKeyPlan.vanilla(off, vanilla));
+        assertNull(MenuKeyPlan.vanilla(key("q"), null));
+        assertNull(MenuKeyPlan.vanilla(null, vanilla));
+    }
+
+    @Test
+    void choicesLeaveOutMenusThatAlreadyHaveARow() {
+        var shop = menu("gui", "shop", "Shop", "r");
+        List<MenuKeyPlan.Row> rows = MenuKeyPlan.merge(List.of(shop), Map.of("gui:warps", key("g")), Map.of(), true, Map.of());
+        List<MenuKeyPlan.Addable> addable = java.util.Arrays.asList(new MenuKeyPlan.Addable("warps", "Warps"), new MenuKeyPlan.Addable("zoo", "aviary"),
+                null, new MenuKeyPlan.Addable("NOT valid", "x"), new MenuKeyPlan.Addable("bank", ""), new MenuKeyPlan.Addable("shop", "Shop"),
+                new MenuKeyPlan.Addable("arena", null));
+        List<MenuKeyPlan.Addable> choices = MenuKeyPlan.choices(addable, rows);
+        assertEquals(List.of("arena", "zoo", "bank"), choices.stream().map(MenuKeyPlan.Addable::id).toList());
+        assertEquals("bank", MenuKeyPlan.label(choices.get(2)));
+        assertEquals("aviary", MenuKeyPlan.label(choices.get(1)));
+        assertTrue(MenuKeyPlan.choices(null, null).isEmpty());
+        assertEquals(1, MenuKeyPlan.choices(List.of(new MenuKeyPlan.Addable("shop", "Shop")), java.util.Arrays.asList((MenuKeyPlan.Row) null)).size());
+    }
+
+    @Test
+    void ownRowsCountAsLiveOnlyWhileAllowed() {
+        var shop = menu("gui", "shop", "Shop", "r");
+        Map<String, MenuKey.Chord> overrides = new LinkedHashMap<>();
+        overrides.put("gui:warps", key("g"));
+        overrides.put("gui:old", MenuKey.chord(null, List.of(), false));
+        overrides.put("builtin:look", key("f7"));
+        assertEquals(Set.of("gui:shop", "gui:warps"), MenuKeyPlan.live(java.util.Arrays.asList(shop, null), overrides, true));
+        assertEquals(Set.of("gui:shop"), MenuKeyPlan.live(List.of(shop), overrides, false));
+        assertTrue(MenuKeyPlan.live(null, null, true).isEmpty());
+
+        Map<String, MenuKey.Chord> crowded = new LinkedHashMap<>(overrides);
+        for (int i = 0; i < Limits.MAX_PERSONAL_KEY_ROWS; i++) crowded.put("gui:a" + i, MenuKey.chord(null, List.of(), false));
+        Map<String, MenuKey.Chord> kept = MenuKeyPlan.prune(crowded, MenuKeyPlan.live(List.of(shop), crowded, true));
+        assertTrue(kept.containsKey("gui:warps"), "the player's own menu stays while leftovers go");
+    }
+
+    @Test
+    void theCloseLineComesOnceForAMenuAKeyJustOpened() {
+        long at = 1_000_000;
+        assertTrue(MenuKeyPlan.closeHint("gui:shop", at, at + 300, "gui:shop", List.of()));
+        assertTrue(MenuKeyPlan.closeHint("gui:shop", at, at, "gui:shop", null));
+        assertFalse(MenuKeyPlan.closeHint("gui:shop", at, at + 300, "gui:shop", List.of("gui:shop")), "seen before");
+        assertFalse(MenuKeyPlan.closeHint("gui:shop", at, at + 300, "gui:vault", List.of()), "another GUI opened");
+        assertFalse(MenuKeyPlan.closeHint("gui:shop", at, at + MenuKeyPlan.KEY_OPEN_WINDOW_MS + 1, "gui:shop", List.of()), "too late");
+        assertFalse(MenuKeyPlan.closeHint("gui:shop", at, at - 1, "gui:shop", List.of()), "the clock went back");
+        assertFalse(MenuKeyPlan.closeHint(null, at, at, "gui:shop", List.of()), "no key was pressed");
+        assertFalse(MenuKeyPlan.closeHint("gui:shop", at, at, null, List.of()));
+
+        assertEquals(List.of("gui:a", "gui:b"), MenuKeyPlan.seen(java.util.Arrays.asList("gui:b", "gui:a", "nope", null), "gui:b"));
+        assertEquals(List.of("gui:a"), MenuKeyPlan.seen(List.of("gui:a"), "not a ref"));
+        assertEquals(List.of("builtin:editor"), MenuKeyPlan.seen(null, "builtin:editor"));
+        List<String> many = new java.util.ArrayList<>();
+        for (int i = 0; i < Limits.MAX_SEEN_KEY_HINTS + 5; i++) many.add("gui:m" + i);
+        List<String> capped = MenuKeyPlan.seen(many, "gui:new");
+        assertEquals(Limits.MAX_SEEN_KEY_HINTS, capped.size());
+        assertEquals("gui:new", capped.getLast());
+        assertFalse(capped.contains("gui:m0"), "the oldest go first");
+    }
+
+    @Test
+    void seenHintsRoundTripAndABadListMarksTheFileBroken(@TempDir Path dir) throws Exception {
+        String id = "6f1c0e3a-7b14-4d2a-9c31-0a6e5d8b4f20";
+        assertTrue(MenuKeyFile.write(dir, id, "S", "", Map.of(), Set.of(), List.of("gui:shop", "gui:shop", "builtin:look")));
+        assertEquals(List.of("gui:shop", "builtin:look"), MenuKeyFile.read(MenuKeyFile.file(dir, id)).seen());
+        assertTrue(MenuKeyFile.write(dir, id, "S", "", Map.of(), Set.of()));
+        assertEquals(List.of(), MenuKeyFile.read(MenuKeyFile.file(dir, id)).seen());
+
+        Path file = MenuKeyFile.file(dir, id);
+        Files.writeString(file, "{\"name\":\"S\",\"hintHash\":\"\",\"overrides\":{},\"seen\":null}");
+        assertEquals(List.of(), MenuKeyFile.read(file).seen());
+        Files.writeString(file, "{\"seen\":\"gui:shop\"}");
+        assertTrue(MenuKeyFile.read(file).broken());
+        Files.writeString(file, "{\"seen\":[{\"a\":1}]}");
+        assertTrue(MenuKeyFile.read(file).broken());
+        Files.writeString(file, "{\"seen\":[\"nope\"]}");
+        assertTrue(MenuKeyFile.read(file).broken());
+        assertFalse(MenuKeyFile.write(dir, id, "S", "", Map.of(), Set.of(), List.of("gui:shop")));
+        assertEquals("{\"seen\":[\"nope\"]}", Files.readString(file));
+    }
+
+    @Test
     void mergeSkipsWhatIsNotAMenuAndPruneDropsInvalidRows() {
         assertTrue(MenuKeyPlan.merge(null, null, null).isEmpty());
         var shop = menu("gui", "shop", null, "r");
@@ -184,8 +374,8 @@ class MenuKeyPlanTest {
 
         assertEquals("", MenuKeyPlan.hash(null));
         assertEquals("gui:shop", MenuKeyPlan.hash(java.util.Arrays.asList(null, shop, new MenuKeyPlan.Published("nope", "x", "", key("r")))));
-        assertNull(MenuKeyPlan.hint(null, null));
-        assertNull(MenuKeyPlan.hint("gui:shop|extra", List.of(shop)));
+        assertNull(hint(null, null));
+        assertNull(hint("gui:shop|extra", List.of(shop)));
 
         Map<String, MenuKey.Chord> messy = new LinkedHashMap<>();
         messy.put(null, key("r"));

@@ -46,6 +46,7 @@ import io.zfzfg.mygui.common.StackLayout;
 import io.zfzfg.mygui.common.Skins;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.ListExpander;
+import io.zfzfg.mygui.common.MenuKey;
 import net.minecraft.locale.Language;
 import io.zfzfg.mygui.common.model.Action;
 import io.zfzfg.mygui.common.model.ActionType;
@@ -3117,7 +3118,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         boolean ctrl = event.hasControlDown();
         int k = event.shortcutKey();
         if (doc == null) {
-            if (event.isEscape()) {
+            if (event.isEscape() || MenuKeyClient.pressed(event, MenuKey.BUILTIN, MenuKey.EDITOR)) {
                 onClose();
                 return true;
             }
@@ -3243,6 +3244,11 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                 inspectorDirty = true;
                 return true;
             }
+            onClose();
+            return true;
+        }
+        // Last, so every shortcut above wins. onClose still asks before unsaved changes go.
+        if (MenuKeyClient.pressed(event, MenuKey.BUILTIN, MenuKey.EDITOR)) {
             onClose();
             return true;
         }

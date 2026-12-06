@@ -197,8 +197,10 @@ public final class ClientSession {
                     if (screen instanceof PlayerGuiScreen old) old.markReplaced(); // Server hat schon umgeschaltet
                     boolean versionPreview = env.bool("preview");
                     Screen parent = versionPreview ? screen : null;
-                    mc.gui.setScreen(new PlayerGuiScreen(gui, player == null ? new JsonObject() : player, env.bool("customize"),
-                            parent, versionPreview, env.integer("version", 0), env.str("skinFrom")));
+                    PlayerGuiScreen opened = new PlayerGuiScreen(gui, player == null ? new JsonObject() : player, env.bool("customize"),
+                            parent, versionPreview, env.integer("version", 0), env.str("skinFrom"));
+                    mc.gui.setScreen(opened);
+                    if (!versionPreview) opened.showKeyHint(io.zfzfg.mygui.client.screen.MenuKeyClient.closeHint(gui.id));
                 } catch (GuiCodec.CodecException e) {
                     notify(Tr.c(e.key, e.detail == null ? "" : e.detail), true);
                 }
@@ -232,8 +234,8 @@ public final class ClientSession {
             case Protocol.LOOK_OPEN -> mc.gui.setScreen(new io.zfzfg.mygui.client.screen.LookScreen(null, env.str("gui")));
             case Protocol.KEYS_SYNC -> {
                 io.zfzfg.mygui.client.screen.MenuKeyClient.accept(env);
-                if (env.bool("open") && !(mc.gui.screen() instanceof io.zfzfg.mygui.client.screen.MenuKeysScreen))
-                    mc.gui.setScreen(new io.zfzfg.mygui.client.screen.MenuKeysScreen());
+                if (mc.gui.screen() instanceof io.zfzfg.mygui.client.screen.MenuKeysScreen keys) keys.synced();
+                else if (env.bool("open")) mc.gui.setScreen(new io.zfzfg.mygui.client.screen.MenuKeysScreen());
             }
             default -> {
                 if (screen instanceof Listener l) l.onEnvelope(env);

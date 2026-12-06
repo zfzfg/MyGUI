@@ -14,6 +14,12 @@ papi:
 # At most 48 characters. This is not the id that stores a player's keys.
 server-name: ""
 
+# Menu keys (/mygui key, /mygui keys)
+keys:
+  # true: players may also give their own key to a released GUI that has no server key,
+  # on their own client. A key never grants access: it opens only what /mygui open would open for them.
+  allow-player-binds: false
+
 # GUIs other plugins ship
 providers:
   # Plugin names whose GUIs are not installed or updated, so you can edit the same ids freely while building them.

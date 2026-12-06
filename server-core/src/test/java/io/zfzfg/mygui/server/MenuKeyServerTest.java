@@ -157,7 +157,7 @@ class MenuKeyServerTest {
         assertNull(t.server.setMenuKey(TestServer.PLAYER, false, MenuKey.GUI, "secret", "t"));
         assertNull(t.server.setMenuKey(TestServer.PLAYER, false, MenuKey.BUILTIN, MenuKey.EDITOR, "f6"));
         assertNull(t.server.setMenuKey(TestServer.PLAYER, false, MenuKey.BUILTIN, MenuKey.LOOK, "f7"));
-        String summary = t.server.menuKeySummary();
+        String summary = t.server.menuKeySummary(null, "Editor", "Designs");
         assertTrue(summary.contains("R: Shop"), summary);
         assertTrue(summary.contains("F6: Editor"), summary);
         assertTrue(summary.contains("F7: Designs"), summary);
@@ -253,6 +253,160 @@ class MenuKeyServerTest {
     }
 
     @Test
+    void ownKeysOpenOnlyWhileAllowedAndOnlyWhatThePlayerMayOpen() throws Exception {
+        TestServer t = new TestServer(temp);
+        save(t, "shop", "Shop");
+        save(t, "warps", "Warps");
+        save(t, "secret", "Secret");
+        t.server.meta().save("secret", GuiAccess.ADMIN);
+        assertEquals(VersionStore.Status.SAVED, t.server.versions().save(gui("draft", "Draft"), "draft", null, "test", false, null, g -> {}).status());
+        assertNull(t.server.setMenuKey(null, true, MenuKey.GUI, "shop", "r"));
+        t.platform.perms.add(Permissions.USE_ALL);
+        t.hello();
+
+        activate(t, MenuKey.GUI, "warps");
+        assertEquals("mygui.key.not_published", t.last().str("key"), "off by default");
+        t.receive(Protocol.KEYS_LIST, new JsonObject());
+        assertFalse(t.last().body().has("playerBinds"));
+        assertFalse(t.last().body().has("addable"));
+
+        t.server.setPlayerBinds(true);
+        t.server.reload(java.util.Map.of());
+        Envelope sync = t.last();
+        assertEquals(Protocol.KEYS_SYNC, sync.type(), "a reload tells the players");
+        assertTrue(sync.bool("playerBinds"));
+        assertFalse(sync.body().has("addable"), "only the keys screen asks for that list");
+        t.receive(Protocol.KEYS_LIST, new JsonObject());
+        JsonArray addable = t.last().arr("addable");
+        assertEquals(1, addable.size(), addable.toString());
+        assertEquals("warps", addable.get(0).getAsJsonObject().get("id").getAsString());
+        assertEquals("Warps", addable.get(0).getAsJsonObject().get("title").getAsString());
+        t.receive(Protocol.KEYS_LIST, new JsonObject());
+        assertTrue(t.last().bool("playerBinds"));
+        assertFalse(t.last().body().has("addable"), "asking again right away gets no second list");
+        t.clock.addAndGet(Limits.ADDABLE_RESEND_MS);
+        t.receive(Protocol.KEYS_LIST, new JsonObject());
+        assertEquals(1, t.last().arr("addable").size());
+        t.clock.addAndGet(-60_000);
+        t.receive(Protocol.KEYS_LIST, new JsonObject());
+        assertEquals(1, t.last().arr("addable").size(), "a clock that went back sends the list again");
+
+        int opens = count(t, Protocol.GUI_OPEN);
+        activate(t, MenuKey.GUI, "warps");
+        assertEquals("warps", t.last().obj("gui").get("id").getAsString());
+        activate(t, MenuKey.GUI, "secret");
+        assertEquals("mygui.error.no_permission", t.last().str("key"));
+        activate(t, MenuKey.GUI, "draft");
+        assertEquals("mygui.error.gui_not_found", t.last().str("key"), "a draft has no key, and without the versions right it doesn't exist");
+        activate(t, MenuKey.GUI, "missing");
+        assertEquals("mygui.error.gui_not_found", t.last().str("key"));
+        activate(t, MenuKey.GUI, "NOT valid");
+        assertEquals("mygui.key.not_published", t.last().str("key"));
+        activate(t, MenuKey.BUILTIN, MenuKey.EDITOR);
+        assertEquals("mygui.key.not_published", t.last().str("key"), "the editor and the designs only open with a server key");
+        assertEquals(opens + 1, count(t, Protocol.GUI_OPEN));
+
+        t.server.meta().save("warps", GuiAccess.ADMIN);
+        activate(t, MenuKey.GUI, "warps");
+        assertEquals("mygui.error.no_permission", t.last().str("key"), "access counts when the key is pressed");
+        t.receive(Protocol.KEYS_LIST, new JsonObject());
+        assertEquals(0, t.last().arr("addable").size());
+
+        t.server.meta().save("warps", GuiAccess.ALL);
+        t.server.setPlayerBinds(false);
+        activate(t, MenuKey.GUI, "warps");
+        assertEquals("mygui.key.not_published", t.last().str("key"));
+        assertEquals(opens + 1, count(t, Protocol.GUI_OPEN));
+    }
+
+    @Test
+    void anOperatorSeesEveryServerKeyAndAPlayerOnlyTheirMenus() throws Exception {
+        TestServer t = new TestServer(temp);
+        save(t, "shop", "Shop");
+        save(t, "secret", "Secret");
+        t.server.meta().save("secret", GuiAccess.ADMIN);
+        assertNull(t.server.setMenuKey(null, true, MenuKey.GUI, "shop", "r"));
+        assertNull(t.server.setMenuKey(null, true, MenuKey.GUI, "secret", "t"));
+        t.platform.perms.add(Permissions.USE_ALL);
+        t.platform.perms.add(Permissions.MANAGE);
+        t.hello();
+        t.receive(Protocol.KEYS_LIST, new JsonObject());
+        Envelope sync = t.last();
+        assertEquals(Set.of("shop"), ids(sync.arr("binds")), "binds are what this player may open");
+        assertEquals(Set.of("shop", "secret"), ids(sync.arr("all")), "the operator page sees the key on secret as taken");
+        assertFalse(sync.arr("all").get(0).getAsJsonObject().has("title"));
+
+        t.platform.perms.remove(Permissions.MANAGE);
+        t.receive(Protocol.KEYS_LIST, new JsonObject());
+        assertFalse(t.last().body().has("all"));
+        assertEquals(Set.of("shop"), ids(t.last().arr("binds")));
+    }
+
+    @Test
+    void theChatSummaryNamesOnlyThePlayersMenusAndABlankTitleBecomesTheId() throws Exception {
+        TestServer t = new TestServer(temp);
+        save(t, "shop", "Shop");
+        save(t, "secret", "Admin Panel");
+        save(t, "warps", " ");
+        t.server.meta().save("secret", GuiAccess.ADMIN);
+        assertNull(t.server.setMenuKey(null, true, MenuKey.GUI, "shop", "r"));
+        assertNull(t.server.setMenuKey(null, true, MenuKey.GUI, "secret", "shift+a"));
+        assertNull(t.server.setMenuKey(null, true, MenuKey.GUI, "warps", "g"));
+        assertNull(t.server.setMenuKey(null, true, MenuKey.BUILTIN, MenuKey.EDITOR, "f6"));
+        t.platform.perms.add(Permissions.USE_ALL);
+
+        String mine = t.server.menuKeySummary(TestServer.PLAYER, "Editeur", "Looks");
+        assertEquals("R: Shop, G: warps", mine, "no admin GUI, no editor, and an empty title doesn't read as a builtin screen");
+        String all = t.server.menuKeySummary(null, "Editeur", "Looks");
+        assertTrue(all.contains("Shift+A: Admin Panel") && all.contains("F6: Editeur"), all);
+
+        t.hello();
+        Envelope sync = sent(t).stream().filter(env -> Protocol.KEYS_SYNC.equals(env.type())).reduce((a, b) -> b).orElseThrow();
+        for (var row : sync.arr("binds")) {
+            JsonObject bind = row.getAsJsonObject();
+            if ("warps".equals(bind.get("id").getAsString())) assertEquals("warps", bind.get("title").getAsString());
+        }
+    }
+
+    @Test
+    void deletingAGuiWithAKeyTellsThePlayersAtOnce() throws Exception {
+        TestServer t = new TestServer(temp);
+        save(t, "shop", "Shop");
+        assertNull(t.server.setMenuKey(null, true, MenuKey.GUI, "shop", "r"));
+        t.platform.perms.add(Permissions.USE_ALL);
+        t.hello();
+        assertEquals(Set.of("shop"), ids(t.last().arr("binds")));
+        assertTrue(t.server.deleteGui(null, "shop"));
+        Envelope sync = t.last();
+        assertEquals(Protocol.KEYS_SYNC, sync.type());
+        assertEquals(0, sync.arr("binds").size());
+    }
+
+    @Test
+    void aButtonToAGuiThePlayerMayNotOpenDoesNotNameIt() throws Exception {
+        TestServer t = new TestServer(temp);
+        save(t, "shop", "Shop");
+        save(t, "staff_punish", "Punish");
+        t.server.meta().save("staff_punish", GuiAccess.ADMIN);
+        GuiDefinition menu = gui("menu", "Menu");
+        io.zfzfg.mygui.common.model.Element toShop = new io.zfzfg.mygui.common.model.Element("to_shop",
+                io.zfzfg.mygui.common.model.ElementType.BUTTON, new io.zfzfg.mygui.common.model.Rect(0, 0, 20, 10));
+        toShop.action = new io.zfzfg.mygui.common.model.Action(io.zfzfg.mygui.common.model.ActionType.OPEN_GUI, "shop");
+        io.zfzfg.mygui.common.model.Element toStaff = new io.zfzfg.mygui.common.model.Element("to_staff",
+                io.zfzfg.mygui.common.model.ElementType.BUTTON, new io.zfzfg.mygui.common.model.Rect(0, 20, 20, 10));
+        toStaff.action = new io.zfzfg.mygui.common.model.Action(io.zfzfg.mygui.common.model.ActionType.OPEN_GUI, "staff_punish");
+        menu.elements.addAll(List.of(toShop, toStaff));
+        t.server.guis().save(menu);
+        t.platform.perms.add(Permissions.USE_ALL);
+        t.hello();
+        assertEquals(io.zfzfg.mygui.api.OpenResult.OK, t.server.openGui(TestServer.PLAYER, "menu", true));
+        Envelope open = t.last();
+        String body = open.body().toString();
+        assertTrue(body.contains("\"ref\":\"shop\""), body);
+        assertFalse(body.contains("staff_punish"), "a denied button is still shown, but not where it leads");
+    }
+
+    @Test
     void loadLeavesABadNameABadSchemaAndTheThirtyThirdKeyAlone() throws Exception {
         TestServer t = new TestServer(temp);
         Path gui = temp.resolve("keys/gui");
@@ -284,6 +438,12 @@ class MenuKeyServerTest {
         body.addProperty("kind", kind);
         body.addProperty("id", id);
         t.receive(Protocol.KEYS_ACTIVATE, body);
+    }
+
+    private static Set<String> ids(JsonArray rows) {
+        Set<String> out = new java.util.HashSet<>();
+        for (var row : rows) out.add(row.getAsJsonObject().get("id").getAsString());
+        return out;
     }
 
     private static List<Envelope> sent(TestServer t) throws Exception {
