@@ -314,6 +314,30 @@ class BindTest {
     }
 
     @Test
+    void aFieldErrorFromARowButtonNamesTheFieldItReads() throws Exception {
+        rows.add(Map.of("id", "a"));
+        Element field = el("amount", ElementType.TEXT_INPUT);
+        field.rect = new Rect(0, 20, 30, 10);
+        Element list = el("list", ElementType.SCROLL);
+        list.list = new Element.ListConfig("demo-rows", 10, 12);
+        Element button = call(el("go", ElementType.BUTTON));
+        button.parent = "list";
+        button.action.args = Map.of("n", "{input.amount}", "id", "{row.id}");
+        open(field, list, button);
+        answer = ClickResult.fieldError("amount", "Nope");
+        click("go~0", Map.of("amount", "5"));
+        assertEquals(1, calls.size());
+        JsonObject error = sent(Protocol.ERROR).getLast().body();
+        assertEquals("amount", error.get("field").getAsString());
+
+        t.clock.addAndGet(1000);
+        answer = ClickResult.fieldError("elsewhere", null);
+        click("go~0", Map.of("amount", "5"));
+        assertEquals(2, calls.size());
+        assertFalse(sent(Protocol.ERROR).getLast().body().has("field"));
+    }
+
+    @Test
     void aMemberLeftOutClosesTheStackForThisPlayerAndComesBack() throws Exception {
         values.put("on", "false");
         Element box = el("box", ElementType.PANEL);

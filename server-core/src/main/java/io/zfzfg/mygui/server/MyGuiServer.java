@@ -1097,7 +1097,7 @@ public final class MyGuiServer {
                             Function<String, String> data, String clickKey, ClickResult result) {
         Element element = clicked.element();
         Action action = clicked.action();
-        if (!applyResult(session, env, element, String.valueOf(action.ref), target, result)) return;
+        if (!applyResult(session, env, element, action, String.valueOf(action.ref), target, result)) return;
         session.lastRun.put(clickKey, now());
         if (action.feedback != null && !action.feedback.isBlank()) {
             // The name goes in first: a value inserted after it is never read again
@@ -1177,7 +1177,7 @@ public final class MyGuiServer {
     }
 
     /** @return false when the action did not happen, so no cooldown or feedback follows */
-    private boolean applyResult(Session session, Envelope env, Element element, String ref, ExtensionRegistry.RegisteredAction target, ClickResult result) {
+    private boolean applyResult(Session session, Envelope env, Element element, Action action, String ref, ExtensionRegistry.RegisteredAction target, ClickResult result) {
         logClick(session, element, "call", ref, result instanceof ClickResult.Error || result instanceof ClickResult.FieldError ? "refused" : "ok");
         switch (result) {
             case null -> { }
@@ -1192,8 +1192,8 @@ public final class MyGuiServer {
                 JsonObject body = new JsonObject();
                 body.addProperty("key", "mygui.error.plugin");
                 body.add("args", toArray(new Object[]{text}));
-                // Only a field the action read: the client has no use for any other id, and it comes from plugin code
-                Action action = element.action;
+                // Only a field the action read: the client has no use for any other id, and it comes from plugin code.
+                // Use the resolved action, not the element's: a row copy carries the stripped player view, whose action has no args or commands left to read.
                 if (failed.elementId() != null && action != null && action.inputIds().contains(failed.elementId())) body.addProperty("field", failed.elementId());
                 send(session.player, Envelope.reply(env, Protocol.ERROR, body));
                 return false;
