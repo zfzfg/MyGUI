@@ -275,7 +275,7 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         ui.button(102, y + 14, 120, 14, Tr.c("mygui.access.admin"), "admin".equals(accessMode) ? Ui.Kind.SELECTED : Ui.Kind.NORMAL, true, null, () -> accessMode = "admin");
         ui.button(226, y + 14, 140, 14, Tr.c("mygui.prop.click_permission"), "permission".equals(accessMode) ? Ui.Kind.SELECTED : Ui.Kind.NORMAL, true, null, () -> accessMode = "permission");
         ui.button(width - 180, y + 32, 80, 14, Tr.c("mygui.access.save"), Ui.Kind.PRIMARY, true, null, this::saveAccess);
-        ui.button(width - 96, y + 32, 80, 14, Tr.c("mygui.access.cancel"), Ui.Kind.GHOST, true, null, () -> accessGui = null);
+        ui.button(width - 96, y + 32, 80, 14, Tr.c("mygui.access.cancel"), Ui.Kind.GHOST, true, null, this::cancelAccess);
     }
 
     private void drawDuplicate() {
@@ -332,6 +332,12 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         body.addProperty("mode", accessMode);
         if ("permission".equals(accessMode) && extra != null) body.addProperty("permission", extra.getValue().strip().toLowerCase(Locale.ROOT));
         ClientSession.request(Protocol.EDITOR_ACCESS, body);
+        accessGui = null;
+        if (extra != null) removeWidget(extra);
+        extra = null;
+    }
+
+    private void cancelAccess() {
         accessGui = null;
         if (extra != null) removeWidget(extra);
         extra = null;
@@ -493,7 +499,9 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
             return true;
         }
         if (event.isEscape()) {
-            back();
+            if (accessGui != null) cancelAccess();
+            else if (duplicateFrom != null) cancelDuplicate();
+            else back();
             return true;
         }
         // The editor's key closes the editor this list belongs to, asking first if it has unsaved changes. Typing wins.
