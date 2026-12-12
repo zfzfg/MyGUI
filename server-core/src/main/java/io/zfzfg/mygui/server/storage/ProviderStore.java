@@ -189,10 +189,45 @@ public final class ProviderStore {
 
     public synchronized void delete(String id) throws IOException {
         if (!Ids.isValid(id)) return;
-        Files.deleteIfExists(metaFile(id));
-        Files.deleteIfExists(baseFile(id));
+        try {
+            Files.deleteIfExists(metaFile(id));
+            Files.deleteIfExists(baseFile(id));
+        } catch (IOException e) {
+            noteDeleteFailure(id, e);
+            throw e;
+        }
         entries.remove(id);
         broken.remove(id);
+    }
+
+    /**
+     * One file may already be gone when the other cannot be removed, so memory has to say what
+     * {@link #loadAll} would say about the files that remain. Without this it keeps serving the
+     * old entry while the pair on disk is incomplete.
+     */
+    private void noteDeleteFailure(String id, IOException failure) {
+        if (!Files.exists(baseFile(id)) && !Files.exists(metaFile(id))) {
+            entries.remove(id);
+            broken.remove(id);
+            return;
+        }
+        String owner = null;
+        try {
+            JsonObject meta = JsonParser.parseString(Files.readString(metaFile(id), StandardCharsets.UTF_8)).getAsJsonObject();
+            owner = meta.get("owner").getAsString();
+            String hash = meta.get("sha256").getAsString();
+            String version = meta.has("pluginVersion") ? meta.get("pluginVersion").getAsString() : null;
+            String raw = Files.readString(baseFile(id), StandardCharsets.UTF_8);
+            if (!hash.equals(Chunks.sha256(raw))) throw new IOException("the base file doesn't match its hash");
+            entries.put(id, new Entry(owner, hash, version, decode(raw), notes(meta)));
+            broken.remove(id);
+            return;
+        } catch (IOException | RuntimeException | GuiCodec.CodecException e) {
+            // The owner stays as far as the meta file got us, as in loadAll.
+        }
+        entries.remove(id);
+        broken.put(id, owner);
+        log.warning("Provider files of " + id + " are broken, it gets no updates until they are fixed: " + failure.getMessage());
     }
 
     private Path baseFile(String id) {

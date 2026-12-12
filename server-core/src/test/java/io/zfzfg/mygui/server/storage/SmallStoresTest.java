@@ -468,6 +468,56 @@ class SmallStoresTest {
     }
 
     @Test
+    void aFailedProviderDeleteMarksThePairBroken() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("shop", providerRaw("shop", "Shop"), "Demo", "1");
+        Path base = providerDir.resolve("shop.base.json");
+        Path meta = providerDir.resolve("shop.meta.json");
+
+        // The meta file is already gone when deleting the blocked base file fails.
+        block(base);
+        assertThrows(IOException.class, () -> store.delete("shop"));
+        assertTrue(store.get("shop").isEmpty(), "memory must not keep serving the old entry");
+        assertTrue(store.isBroken("shop"));
+        assertTrue(store.known("shop"));
+
+        ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        assertEquals(List.of("providers/shop"), again.loadAll());
+        assertTrue(again.isBroken("shop"));
+        assertTrue(again.get("shop").isEmpty());
+        assertEquals(again.owner("shop"), store.owner("shop"), "the owner matches a fresh load of the remaining file");
+
+        unblock(base);
+        store.delete("shop");
+        assertFalse(store.known("shop"), "a retry after unblocking deletes both files");
+        assertFalse(Files.exists(base));
+        assertFalse(Files.exists(meta));
+
+        // Separately: the blocked meta file stops the delete before the base file is touched.
+        store.save("shop", providerRaw("shop", "Shop"), "Demo", "1");
+        assertTrue(store.get("shop").isPresent());
+        block(meta);
+        assertThrows(IOException.class, () -> store.delete("shop"));
+        assertTrue(store.get("shop").isEmpty(), "memory must not keep serving the old entry");
+        assertTrue(store.isBroken("shop"));
+        assertTrue(store.known("shop"));
+
+        ProviderStore againAfterMeta = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        assertEquals(List.of("providers/shop"), againAfterMeta.loadAll());
+        assertTrue(againAfterMeta.isBroken("shop"));
+        assertTrue(againAfterMeta.get("shop").isEmpty());
+        assertEquals(againAfterMeta.owner("shop"), store.owner("shop"), "the owner matches a fresh load of the remaining file");
+
+        unblock(meta);
+        store.delete("shop");
+        assertFalse(store.known("shop"), "a retry after unblocking deletes both files");
+        assertFalse(Files.exists(base));
+        assertFalse(Files.exists(meta));
+    }
+
+    @Test
     void aFailedLoadAllKeepsTheLastKnownStateOfEverySmallStore() throws Exception {
         Path guiDir = dir.resolve("guis");
         GuiStore guis = new GuiStore(guiDir, Logger.getAnonymousLogger());
