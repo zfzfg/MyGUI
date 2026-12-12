@@ -3,7 +3,13 @@ package io.zfzfg.mygui.api;
 import java.util.List;
 
 /**
- * @param version  version players see after this call, 0 when nothing was installed
+ * @param version  the new released version for {@link Status#INSTALLED}, {@link Status#UPDATED} and
+ *                 {@link Status#UPDATED_WITHOUT_CHANGES}; the currently released version for
+ *                 {@link Status#UNCHANGED} and for the too-many-versions {@link Status#REJECTED}
+ *                 (0 when no version is released yet, in both cases); and 0 for {@link Status#SKIPPED},
+ *                 for {@link Status#CONFLICT} and for every other {@link Status#REJECTED} — even when a
+ *                 released GUI with that id already exists and players still see it, so 0 must not be
+ *                 read as "no GUI is live"
  * @param problems readable reasons for {@link Status#REJECTED} and {@link Status#CONFLICT}, and what an update dropped
  */
 public record InstallResult(Status status, int version, List<String> problems) {
