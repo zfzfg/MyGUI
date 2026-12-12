@@ -109,6 +109,8 @@ Only texts, tooltips, titles and `bind` can read values. Commands can't read `{e
 
 A `DataSource` name must start with `<namespace>-`. Override `fetch(ValueContext, limit)` when rows depend on the GUI's parameters. Otherwise `fetch(UUID, limit)` is enough, but it must exist either way. `columns()` tells the editor which `{row.x}` to offer.
 
+The server itself provides `online_players`, `top_kills`, `top_deaths`, `top_play_time` and `top_jumps`. A GUI may use those names without your plugin registering them, and `GuiCheck` accepts them without a `lists(...)` declaration. Your own sources still need the declaration in `GuiCheck`, and unknown sources are still named.
+
 MyGUI copies the rows when it builds a view. A click reads that copy, so `ClickContext.row` holds what the player saw.
 
 ### Parameters and opening
@@ -325,6 +327,6 @@ When your plugin is gone, the locks end and the GUI can be edited and deleted li
           .assertValid(json);
   ```
 
-  It names every call, value, list and link your plugin didn't declare, and an invalid `access` block like `installGui` rejects. Only `actions.yml` templates and stored textures stay unchecked.
+  It names every call, value, list and link your plugin didn't declare, except the built-in sources above (`online_players`, `top_kills`, `top_deaths`, `top_play_time`, `top_jumps`), which need no `lists(...)` declaration, and an invalid `access` block like `installGui` rejects. Only `actions.yml` templates and stored textures stay unchecked.
 - **On a server:** put the file at `plugins/MyGUI/dev/<id>.json` and run `/mygui dev <id>` (needs `mygui.manage`). It installs through the normal path with the fragments your plugin registered, and open GUIs update at once. `skip-install` doesn't apply. Your jar's file comes back on the next start.
 - **As a picture:** from a MyGUI checkout, `.\test-env\run.ps1 render -File panel.json [-Values values.json]` starts the game with a test world, draws the file with the real painter and writes a PNG to `test-env\render`. It needs no server, and the picture carries the preview banner. `values.json` is a flat map such as `{ "ext:demo.clicks": "3" }`, and a fragment is read from `<name>.json` next to the file. List rows show sample data.

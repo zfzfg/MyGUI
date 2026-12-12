@@ -28,6 +28,10 @@ import java.util.Set;
  * <p>Two things only the running server knows stay unchecked: {@code actions.yml} templates and whether a texture hash is stored.
  */
 public final class GuiCheck {
+    // The names the server registers itself, see BuiltinDataSources in server-core. Keep the two in sync.
+    private static final Set<String> BUILTIN_SOURCES = Set.of(
+            "online_players", "top_kills", "top_deaths", "top_play_time", "top_jumps");
+
     private final String namespace;
     private final Set<String> actions = new HashSet<>(), lists = new HashSet<>(), guis = new HashSet<>();
     private final Map<String, String> fragments = new HashMap<>();
@@ -53,6 +57,7 @@ public final class GuiCheck {
         return this;
     }
 
+    /** Plugin list sources the GUI uses. The built-in sources ({@code online_players}, {@code top_kills}, {@code top_deaths}, {@code top_play_time}, {@code top_jumps}) need no declaration. */
     public GuiCheck lists(String... names) {
         lists.addAll(List.of(names));
         return this;
@@ -78,7 +83,8 @@ public final class GuiCheck {
         if (!access.isEmpty()) return access;
         String self = prepared.gui().id;
         ValidationContext context = new ValidationContext(null, id -> guis.contains(id) || id.equals(self), null, null,
-                lists::contains, actions::contains, known -> values && known.equals(namespace));
+                source -> lists.contains(source) || (source != null && BUILTIN_SOURCES.contains(source)),
+                actions::contains, known -> values && known.equals(namespace));
         List<ValidationIssue> issues = GuiValidator.validate(prepared.gui(), context);
         return new ArrayList<>(GuiBundleCheck.describe(GuiBundleCheck.withoutOwnLinks(issues, namespace)));
     }

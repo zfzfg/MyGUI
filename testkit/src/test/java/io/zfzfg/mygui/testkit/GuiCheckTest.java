@@ -23,6 +23,10 @@ class GuiCheckTest {
     private static final String VALUE = "{\"id\":\"l\",\"type\":\"label\",\"text\":\"{ext:demo.x}\",\"rect\":{\"x\":0,\"y\":20,\"w\":10,\"h\":10}}";
     private static final String LIST = "{\"id\":\"s\",\"type\":\"scroll\",\"rect\":{\"x\":0,\"y\":40,\"w\":10,\"h\":10},\"list\":{\"source\":\"demo-rows\",\"limit\":5,\"rowHeight\":12}}";
 
+    private static String scroll(String source) {
+        return "{\"id\":\"s\",\"type\":\"scroll\",\"rect\":{\"x\":0,\"y\":40,\"w\":10,\"h\":10},\"list\":{\"source\":\"" + source + "\",\"limit\":5,\"rowHeight\":12}}";
+    }
+
     @Test
     void whatThePluginRegistersPasses() {
         GuiCheck check = GuiCheck.forNamespace("demo").actions("go").values().lists("demo-rows");
@@ -38,6 +42,21 @@ class GuiCheckTest {
         assertTrue(check.check(gui(LIST)).toString().contains("mygui.validation.list_source"));
         AssertionError error = assertThrows(AssertionError.class, () -> check.assertValid(gui(CALL)));
         assertTrue(error.getMessage().contains("demo:go"), error.getMessage());
+    }
+
+    @Test
+    void builtInSourcesPassWithoutDeclarationAndUnknownOnesAreNamed() {
+        GuiCheck check = GuiCheck.forNamespace("demo");
+        // The server registers these itself, so a plugin GUI may use them undeclared
+        for (String source : List.of("online_players", "top_kills", "top_deaths", "top_play_time", "top_jumps")) {
+            assertEquals(List.of(), check.check(gui(scroll(source))), source);
+        }
+        // An unknown source is still named, and a plugin source still needs its declaration
+        String unknown = check.check(gui(scroll("nope-rows"))).toString();
+        assertTrue(unknown.contains("mygui.validation.list_source"), unknown);
+        assertTrue(unknown.contains("nope-rows"), unknown);
+        assertTrue(check.check(gui(scroll("demo-rows"))).toString().contains("mygui.validation.list_source"));
+        assertEquals(List.of(), check.lists("demo-rows").check(gui(scroll("demo-rows"))));
     }
 
     @Test
