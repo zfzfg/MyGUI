@@ -781,6 +781,7 @@
   "mygui.validation.bind_selected_value": "The text to compare with needs a value under \"Selected\" and can have at most %s characters.",
   "mygui.element.progress": "Progress",
   "mygui.element.progress.tip": "A bar that shows how full something is",
+  "mygui.element.progress.default": "Progress",
   "mygui.prop.bind.count": "Count",
   "mygui.prop.barColor": "Bar color",
   "mygui.prop.highlight_dirty": "Highlight while input is unsaved",

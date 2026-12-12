@@ -20,7 +20,7 @@ Dieses Dokument legt fest, was MyGUI zusichert und welcher Test das jeweils bele
 | Q7 | Editor-Aktionen lassen sich immer rückgängig machen und erzeugen keine ungültigen Zustände. | `EditorStateModelTest`, `ClientCoreTest`, `ValueCatalogTest` |
 | Q8 | Plugin und Mod starten und funktionieren zusammen auf der echten Zielversion. | `run.ps1 smoke`, `run.ps1 e2e-full` |
 | Q8a | Ein fremdes Plugin lädt die API über Plugin-Grenzen, läuft auch ohne MyGUI, und beim Deaktivieren verschwinden seine Registrierungen. | `test-env/sample-plugin` mit `run.ps1 smoke` („plugin disabled“, „without MyGUI“) und `MyGuiE2E.pluginGui` |
-| Q9 | Jeder sichtbare Text ist in beiden Sprachen vorhanden, Platzhalter stimmen überein. | `checkLang` |
+| Q9 | Jeder sichtbare Text ist in beiden Sprachen vorhanden, Platzhalter stimmen überein. | `checkLang`, `ElementDefaultsTest` (Default-Text jedes Elementtyps mit Text, auch des dynamisch gebauten Schlüssels) |
 
 Aussagen wie „kein Paket“ und „jedes GUI“ sind so genau, wie die Tests reichen: Sie prüfen zufällige und gezielt beschädigte Eingaben, keinen vollständigen Beweis.
 
@@ -96,6 +96,7 @@ Der Lauf lohnt sich wieder nach größeren Änderungen an diesen Klassen: `./gra
 Das prüft kein Test, das muss jemand ansehen:
 
 - Editor bedienen: Ziehen, Einrasten, Größe ändern, Rückgängig mit der Maus, Inspector, Vorschau, Farbwähler.
+- Neuer Fortschrittsbalken im Editor (Deutsch und Englisch): Er zeigt „Fortschritt“/„Progress“ statt des rohen Schlüssels `mygui.element.progress.default`, auch nach dem Speichern. Dass der Schlüssel in beiden Sprachen existiert, prüft `ElementDefaultsTest`; wie der Balken auf der Fläche aussieht, prüft kein Test.
 - Entwurf-Banner im Editor bei kleinem Fenster: „Verwerfen“ fragt erst mit „Entwurf verwerfen“ / „Entwurf behalten“ nach. Abbrechen und Esc lassen Banner und Entwurf stehen, danach geht „Entwurf laden“ noch; erst der erste Knopf löscht den Entwurf.
 - Bestätigungsdialoge mit der Tastatur bedienen: Eingabe bestätigt wie der erste Knopf (Verwerfen, Löschen, Freigeben), Esc bricht weiter ab. `MyGuiE2E.shortcuts` prüft die Eingabe am Verwerfen-Dialog.
 - Bestätigungsdialog mit langem Text bei skalierter UI 640×360: Eine GUI mit vielen neuen Konsolen-Befehlen speichern fragt mit einer begrenzten Vorschau nach und nennt die ausgelassenen („und %s weitere“ / „and %s more“). Der Dialog bleibt vollständig auf dem Bildschirm, Titel und beide Knöpfe sind sichtbar und mit der Maus klickbar; ein kurzer Dialog sieht unverändert aus. Die Begrenzung prüfen `ClientCoreTest` (`consolePreview…`) und `ClientPiecesTest` (`DialogFit`), das Anklicken im Spiel prüft kein Test.

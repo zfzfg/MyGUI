@@ -781,6 +781,7 @@
   "mygui.validation.bind_selected_value": "Der Vergleichstext braucht einen Wert unter „Ausgewählt“ und darf höchstens %s Zeichen haben.",
   "mygui.element.progress": "Fortschritt",
   "mygui.element.progress.tip": "Ein Balken, der anzeigt, wie voll etwas ist",
+  "mygui.element.progress.default": "Fortschritt",
   "mygui.prop.bind.count": "Anzahl",
   "mygui.prop.barColor": "Farbe des Balkens",
   "mygui.prop.highlight_dirty": "Hervorheben, solange Eingaben ungespeichert sind",
