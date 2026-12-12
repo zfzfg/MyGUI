@@ -55,6 +55,42 @@ class ClientPiecesTest {
     }
 
     @Test
+    void aShortLibraryStaysAtTheTop() {
+        assertEquals(0, RowScroll.maxFirst(5, 20));
+        assertEquals(0, RowScroll.clamp(10, 5, 20));
+        assertEquals(0, RowScroll.scroll(0, 5, 20, 3));
+    }
+
+    @Test
+    void aLongLibraryScrollsPastTheFirstScreenfulToTheLastRow() {
+        assertEquals(180, RowScroll.maxFirst(200, 20));
+        assertEquals(3, RowScroll.scroll(0, 200, 20, 3));
+        assertEquals(180, RowScroll.scroll(179, 200, 20, 3));
+        // The window never moves past the end, so the last rows end the list exactly.
+        assertEquals(180, RowScroll.scroll(180, 200, 20, 3));
+        assertEquals(200, RowScroll.scroll(180, 200, 20, 3) + 20);
+    }
+
+    @Test
+    void scrollingBackUpStopsAtTheTopAndAShrunkWindowIsClamped() {
+        assertEquals(0, RowScroll.scroll(2, 200, 20, -3));
+        assertEquals(0, RowScroll.scroll(0, 200, 20, -1));
+        assertEquals(0, RowScroll.clamp(-4, 200, 20));
+        // Fewer files after a refresh, or a taller window, pull the window back into range.
+        assertEquals(10, RowScroll.clamp(180, 30, 20));
+        assertEquals(0, RowScroll.clamp(180, 10, 20));
+        assertEquals(120, RowScroll.clamp(180, 200, 80));
+    }
+
+    @Test
+    void aDegenerateWindowStillClamps() {
+        assertEquals(2, RowScroll.maxFirst(3, 0));
+        assertEquals(0, RowScroll.maxFirst(0, 20));
+        assertEquals(0, RowScroll.clamp(5, 0, 20));
+        assertEquals(0, RowScroll.clamp(5, -4, 20));
+    }
+
+    @Test
     void aStateWinsOverTheAuthoredFillButNotOverThePlayersChoice() {
         Element button = new Element("b", ElementType.BUTTON, new Rect());
         button.style.color = "#FF000001";

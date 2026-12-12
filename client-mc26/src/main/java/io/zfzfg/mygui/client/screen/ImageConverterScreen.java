@@ -2,6 +2,7 @@ package io.zfzfg.mygui.client.screen;
 
 import io.zfzfg.mygui.client.ui.EditorLook;
 import com.mojang.blaze3d.platform.NativeImage;
+import io.zfzfg.mygui.client.core.RowScroll;
 import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.client.core.image.ImageConverter;
 import io.zfzfg.mygui.client.core.image.ImageConverter.Mode;
@@ -55,6 +56,10 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
     private DynamicTexture resultTex, sourceTex;
     private int resultTexSize = -1;
     private List<Path> library = List.of();
+    /** First visible library row; the wheel over the list moves this window. */
+    private int libraryScroll;
+    // List geometry and visible row count from the last render, for the wheel hit test (like srcX/srcY below).
+    private int libX, libY, libW, libH, libRows;
     private String uploadRequest;
     private Popup popup;
     private boolean draggingCrop;
@@ -90,6 +95,8 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
         } catch (IOException e) {
             library = List.of();
         }
+        // A refreshed list starts at the top instead of keeping a window into the old one.
+        libraryScroll = 0;
     }
 
     @Override
@@ -231,13 +238,20 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
         ui.button(x + w - 14, y - 2, 14, 12, Component.literal("📁"), Ui.Kind.GHOST, true, Tr.c("mygui.converter.open_folder"), this::openFolder);
         y += 12;
         int listH = h - (dropH + 8 + 12);
+        libX = x;
+        libY = y;
+        libW = w;
+        libH = listH;
+        int rows = Math.max(1, listH / 13);
+        libRows = rows;
         if (library.isEmpty()) {
             ui.wrapped(Tr.c("mygui.converter.library.empty"), x, y, w, Theme.TEXT_DISABLED);
             return;
         }
-        int rows = Math.max(1, listH / 13);
-        for (int i = 0; i < Math.min(rows, library.size()); i++) {
-            Path p = library.get(i);
+        // A taller window or a shorter list must not leave the window past the last row.
+        libraryScroll = RowScroll.clamp(libraryScroll, library.size(), rows);
+        for (int i = 0; i < rows && libraryScroll + i < library.size(); i++) {
+            Path p = library.get(libraryScroll + i);
             int ry = y + i * 13;
             String name = p.getFileName().toString();
             boolean sel = name.equals(sourceName);
@@ -246,6 +260,12 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
             else if (rh) g.fill(x, ry, x + w, ry + 13, Theme.SURFACE_RAISED);
             ui.text(ui.clip(name, w - 6), x + 3, ry + 3, Theme.TEXT);
             ui.region(x, ry, w, 13, e -> load(p));
+        }
+        int maxFirst = RowScroll.maxFirst(library.size(), rows);
+        if (maxFirst > 0 && listH > 0) {
+            int barH = Math.max(8, listH * rows / library.size());
+            int barY = y + Math.max(0, listH - barH) * libraryScroll / maxFirst;
+            g.fill(x + w - 3, barY, x + w - 1, Math.min(y + listH, barY + barH), Theme.LINE_STRONG);
         }
     }
 
@@ -450,6 +470,11 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
         if (source != null && s.mode == Mode.CROP && x >= srcX && y >= srcY && x < srcX + srcW && y < srcY + srcH) {
             s.zoom = Math.max(1, Math.min(8, s.zoom + scrollY * .25));
             rerender();
+            return true;
+        }
+        if (x >= libX && y >= libY && x < libX + libW && y < libY + libH) {
+            // Three rows a notch; RowScroll stops at the first and last row.
+            libraryScroll = RowScroll.scroll(libraryScroll, library.size(), libRows, -(int) Math.signum(scrollY) * 3);
             return true;
         }
         return super.mouseScrolled(x, y, scrollX, scrollY);
