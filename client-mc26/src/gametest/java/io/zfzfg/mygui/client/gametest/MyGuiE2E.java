@@ -2,6 +2,7 @@ package io.zfzfg.mygui.client.gametest;
 
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
+import io.zfzfg.mygui.client.core.EditorSettings;
 import io.zfzfg.mygui.client.core.EditorState;
 import io.zfzfg.mygui.client.core.MenuKeyFile;
 import io.zfzfg.mygui.client.render.TextureLoader;
@@ -107,6 +108,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         versionDeleteNamesTheVersion(ctx);
         pluginGui(ctx);
         menuKeyKeepsOldKeyWhenWriteFails(ctx);
+        editorSettingsKeepOldFileWhenWriteFails(ctx);
         rightsAreCheckedOnTheServer(ctx);
         ctx.runOnClient(mc -> mc.disconnect(new TitleScreen(), false));
         ctx.waitTicks(20);
@@ -866,6 +868,58 @@ public class MyGuiE2E implements FabricClientGameTest {
                     }
                 }
             } catch (IOException | ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.waitTicks(5);
+    }
+
+    /**
+     * Editor settings whose temp file cannot be written keep the old settings file. Regression:
+     * {@code save()} wrote {@code mygui-editor.json} in place, so a crash mid-write left truncated
+     * JSON and the next start fell back to the defaults. The {@code .tmp} path as a directory is
+     * the blocked write; reading the file back is what a restart would load.
+     */
+    private void editorSettingsKeepOldFileWhenWriteFails(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> {
+            int originalScale = EditorLook.settings().scale;
+            try {
+                Path target = FabricLoader.getInstance().getConfigDir().resolve("mygui-editor.json");
+                Path tmp = FabricLoader.getInstance().getConfigDir().resolve("mygui-editor.json.tmp");
+                // A leftover blocker from an interrupted run must not fail the baseline.
+                deleteTree(tmp);
+                Files.createDirectories(target.getParent());
+                int baseline = originalScale == 1 ? 2 : 1;
+                int blocked = baseline == 3 ? 4 : 3;
+                try {
+                    EditorLook.settings().scale = baseline;
+                    EditorLook.save();
+                    if (EditorSettings.parse(Files.readString(target, StandardCharsets.UTF_8)).scale != baseline)
+                        throw new AssertionError("the baseline settings are not in the file");
+                    String intact = Files.readString(target, StandardCharsets.UTF_8);
+
+                    Files.createDirectories(tmp);
+                    EditorLook.settings().scale = blocked;
+                    EditorLook.save();
+                    if (!intact.equals(Files.readString(target, StandardCharsets.UTF_8)))
+                        throw new AssertionError("a failed save changed mygui-editor.json");
+                    if (EditorSettings.parse(Files.readString(target, StandardCharsets.UTF_8)).scale != baseline)
+                        throw new AssertionError("a failed save changed the settings in the file");
+
+                    deleteTree(tmp);
+                    EditorLook.save();
+                    if (EditorSettings.parse(Files.readString(target, StandardCharsets.UTF_8)).scale != blocked)
+                        throw new AssertionError("the retried save after unblocking was not persisted");
+                } finally {
+                    try {
+                        deleteTree(tmp);
+                        EditorLook.settings().scale = originalScale;
+                        EditorLook.save();
+                    } catch (IOException | RuntimeException e) {
+                        // The next run clears a leftover blocker before its baseline.
+                    }
+                }
+            } catch (IOException e) {
                 throw new AssertionError(e);
             }
         });

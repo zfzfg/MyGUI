@@ -9,8 +9,11 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 /**
  * Applies the editor settings while editor screens are open and undoes them afterwards, so the
@@ -46,7 +49,15 @@ public final class EditorLook {
 
     public static void save() {
         try {
-            Files.writeString(file(), new GsonBuilder().setPrettyPrinting().create().toJson(settings.toJson()));
+            Path target = file();
+            Path tmp = target.resolveSibling("mygui-editor.json.tmp");
+            Files.createDirectories(target.getParent());
+            Files.writeString(tmp, new GsonBuilder().setPrettyPrinting().create().toJson(settings.toJson()), StandardCharsets.UTF_8);
+            try {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
             MyGuiClient.LOG.warn("Could not save editor settings", e);
         }
