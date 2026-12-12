@@ -637,6 +637,15 @@ class PluginApiTest {
     }
 
     @Test
+    void aValueCutOnTheLimitKeepsWholeCharacters() throws Exception {
+        String emoji = "\uD83D\uDE00";
+        ext.values((key, context) -> "x".repeat(Limits.MAX_TEXT_LENGTH - 1) + emoji + "tail");
+        open(gui("shop", label("{ext:demo.x}")), null);
+        assertEquals("x".repeat(Limits.MAX_TEXT_LENGTH - 1), lastView().find("label").orElseThrow().text,
+                "the emoji straddles the limit, so the cut ends before it instead of on a lone surrogate");
+    }
+
+    @Test
     void aFailingValueSourceDoesNotBreakTheView() throws Exception {
         ext.values((key, context) -> {
             throw new IllegalStateException("boom");

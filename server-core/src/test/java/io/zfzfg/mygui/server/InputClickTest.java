@@ -4,6 +4,7 @@ import io.zfzfg.mygui.api.DataSource;
 import io.zfzfg.mygui.api.OpenResult;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.common.GuiCodec;
+import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.model.Action;
 import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.Element;
@@ -412,6 +413,28 @@ class InputClickTest {
         JsonObject values = resolve("papi:allowed", "papi:secret");
         assertEquals("1,500", values.get("papi:allowed").getAsString());
         assertEquals("", values.get("papi:secret").getAsString());
+    }
+
+    @Test
+    void resolveCutsLongValuesOnACharacterBoundary() throws Exception {
+        t.platform.papiActive = true;
+        t.platform.allowedPapiList.add("long");
+        String emoji = "\uD83D\uDE00";
+        t.platform.papiValues.put("long", "x".repeat(Limits.MAX_TEXT_LENGTH - 1) + emoji + "tail");
+        JsonObject values = resolve("papi:long");
+        assertEquals("x".repeat(Limits.MAX_TEXT_LENGTH - 1), values.get("papi:long").getAsString(),
+                "the emoji straddles the limit, so the cut ends before it instead of on a lone surrogate");
+    }
+
+    @Test
+    void theServerNameIsCutOnACharacterBoundary() {
+        String emoji = "\uD83D\uDE00";
+        t.server.setServerName("x".repeat(Limits.MAX_SERVER_NAME - 2) + emoji);
+        assertEquals("x".repeat(Limits.MAX_SERVER_NAME - 2) + emoji, t.server.serverName(),
+                "an emoji that fits whole stays");
+        t.server.setServerName("x".repeat(Limits.MAX_SERVER_NAME - 1) + emoji + "tail");
+        assertEquals("x".repeat(Limits.MAX_SERVER_NAME - 1), t.server.serverName(),
+                "an emoji straddling the limit goes entirely");
     }
 
     @Test

@@ -189,7 +189,7 @@ public final class MyGuiServer {
             return;
         }
         String cleaned = name.replaceAll("\\p{Cntrl}", "").trim();
-        if (cleaned.length() > Limits.MAX_SERVER_NAME) cleaned = cleaned.substring(0, Limits.MAX_SERVER_NAME).trim();
+        if (cleaned.length() > Limits.MAX_SERVER_NAME) cleaned = Placeholders.clip(cleaned, Limits.MAX_SERVER_NAME).trim();
         serverName = cleaned;
     }
 
@@ -774,7 +774,7 @@ public final class MyGuiServer {
 
     private static String shortMessage(String source) {
         String text = "Update from " + source;
-        return text.length() > Limits.MAX_VERSION_MESSAGE ? text.substring(0, Limits.MAX_VERSION_MESSAGE) : text;
+        return Placeholders.clip(text, Limits.MAX_VERSION_MESSAGE);
     }
 
     private static GuiAccess parseAccess(JsonElement json) {
@@ -1943,7 +1943,7 @@ public final class MyGuiServer {
             String value = PlayerView.resolveScalar(session.player, key, platform, Map.of(), extensions);
             if (value == null) continue;
             String clean = Placeholders.clean(value);
-            values.addProperty(key, clean.length() > Limits.MAX_TEXT_LENGTH ? clean.substring(0, Limits.MAX_TEXT_LENGTH) : clean);
+            values.addProperty(key, Placeholders.clip(clean, Limits.MAX_TEXT_LENGTH));
         }
         JsonObject body = new JsonObject();
         body.add("values", values);
@@ -1955,7 +1955,7 @@ public final class MyGuiServer {
         String partial = env.str("partial");
         if (partial == null) partial = "";
         partial = CommandText.normalize(partial);
-        if (partial.length() > Limits.MAX_COMMAND_LENGTH) partial = partial.substring(0, Limits.MAX_COMMAND_LENGTH);
+        partial = Placeholders.clip(partial, Limits.MAX_COMMAND_LENGTH);
         JsonArray list = new JsonArray();
         int n = 0;
         for (String suggestion : platform.suggestCommand(session.player, partial)) {
