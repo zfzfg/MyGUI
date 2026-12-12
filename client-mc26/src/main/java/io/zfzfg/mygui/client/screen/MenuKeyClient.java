@@ -264,15 +264,21 @@ public final class MenuKeyClient {
 
     public static boolean save(String ref, MenuKey.Chord chord) {
         if (!MenuKeyFile.validServerId(serverId) || fileBroken || MenuKey.kindOf(ref) == null || chord == null) return false;
-        overrides.put(ref, chord);
-        return write();
+        Map<String, MenuKey.Chord> next = new LinkedHashMap<>(overrides);
+        next.put(ref, chord);
+        if (!write(next)) return false;
+        overrides = next;
+        return true;
     }
 
     /** Drops the personal row: a published menu follows the server key again, the player's own menu is gone. */
     public static boolean useServer(String ref) {
         if (!MenuKeyFile.validServerId(serverId) || fileBroken || MenuKey.kindOf(ref) == null) return false;
-        overrides.remove(ref);
-        return write();
+        Map<String, MenuKey.Chord> next = new LinkedHashMap<>(overrides);
+        next.remove(ref);
+        if (!write(next)) return false;
+        overrides = next;
+        return true;
     }
 
     public static boolean hasRow(String ref) {
@@ -392,7 +398,12 @@ public final class MenuKeyClient {
     }
 
     private static boolean write() {
-        boolean ok = MenuKeyFile.write(dir(), serverId, serverName, hintHash, overrides, MenuKeyPlan.live(published, overrides, playerBinds), seen);
+        return write(overrides);
+    }
+
+    /** Writes the given rows first, so a failed write leaves memory at what the file says. */
+    private static boolean write(Map<String, MenuKey.Chord> rows) {
+        boolean ok = MenuKeyFile.write(dir(), serverId, serverName, hintHash, rows, MenuKeyPlan.live(published, rows, playerBinds), seen);
         if (!ok) fileBroken = MenuKeyFile.read(MenuKeyFile.file(dir(), serverId)).broken();
         return ok;
     }

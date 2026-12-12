@@ -3,7 +3,11 @@ package io.zfzfg.mygui.client.gametest;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.zfzfg.mygui.client.core.EditorState;
+import io.zfzfg.mygui.client.core.MenuKeyFile;
 import io.zfzfg.mygui.client.render.TextureLoader;
+import io.zfzfg.mygui.client.screen.MenuKeyClient;
+import io.zfzfg.mygui.common.MenuKey;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
@@ -36,8 +40,13 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.stream.Stream;
 import io.zfzfg.mygui.client.core.GuiFit;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -94,6 +103,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         saveReleaseOpenClick(ctx);
         versionDeleteNamesTheVersion(ctx);
         pluginGui(ctx);
+        menuKeyKeepsOldKeyWhenWriteFails(ctx);
         rightsAreCheckedOnTheServer(ctx);
         ctx.runOnClient(mc -> mc.disconnect(new TitleScreen(), false));
         ctx.waitTicks(20);
@@ -722,6 +732,104 @@ public class MyGuiE2E implements FabricClientGameTest {
         });
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(5);
+    }
+
+    /**
+     * A personal key whose file cannot be written keeps the old key in memory. Regression: {@code save()} and
+     * {@code useServer()} changed the in-memory rows before the write, so a refused write still fired the new
+     * key for the rest of the session and the next good write stored it. The {@code .tmp} path as a directory
+     * is the blocked write; reading the file back is what a restart would load.
+     */
+    private void menuKeyKeepsOldKeyWhenWriteFails(ClientGameTestContext ctx) {
+        ctx.waitFor(mc -> MenuKeyClient.synced(), 200);
+        ctx.runOnClient(mc -> {
+            String ref = "builtin:editor";
+            try {
+                Field idField = MenuKeyClient.class.getDeclaredField("serverId");
+                idField.setAccessible(true);
+                String serverId = (String) idField.get(null);
+                if (!MenuKeyFile.validServerId(serverId)) throw new AssertionError("no server id for the key file: " + serverId);
+                Path dir = FabricLoader.getInstance().getConfigDir().resolve("mygui-keys");
+                Path tmp = dir.resolve(serverId + ".json.tmp");
+                MenuKey.Chord oldKey = MenuKey.parse("h").chord();
+                MenuKey.Chord newKey = MenuKey.parse("j").chord();
+                if (oldKey == null || newKey == null) throw new AssertionError("no chord for the test keys");
+                // A leftover blocker from an interrupted run must not fail the baseline.
+                deleteTree(tmp);
+                Files.createDirectories(dir);
+                boolean hadOriginal = menuKeyOverrides().containsKey(ref);
+                MenuKey.Chord original = menuKeyOverrides().get(ref);
+                try {
+                    if (!MenuKeyClient.save(ref, oldKey))
+                        throw new AssertionError("the baseline key save was refused, is the key file broken? " + MenuKeyFile.read(MenuKeyFile.file(dir, serverId)));
+                    if (!oldKey.equals(menuKeyOverrides().get(ref)) || !oldKey.equals(persistedKey(dir, serverId, ref)))
+                        throw new AssertionError("the baseline key is not in memory and file alike");
+
+                    Files.createDirectories(tmp);
+                    if (MenuKeyClient.save(ref, newKey)) throw new AssertionError("a save with a blocked write reported success");
+                    if (!oldKey.equals(menuKeyOverrides().get(ref)))
+                        throw new AssertionError("a failed save changed the key in memory to " + menuKeyOverrides().get(ref));
+                    if (!oldKey.equals(persistedKey(dir, serverId, ref))) throw new AssertionError("a failed save changed the key file");
+                    if (MenuKeyClient.useServer(ref)) throw new AssertionError("a drop with a blocked write reported success");
+                    if (!MenuKeyClient.hasRow(ref) || !oldKey.equals(menuKeyOverrides().get(ref)))
+                        throw new AssertionError("a failed drop changed the key in memory");
+
+                    deleteTree(tmp);
+                    if (!MenuKeyClient.save(ref, newKey)) throw new AssertionError("the retry after unblocking was refused");
+                    if (!newKey.equals(menuKeyOverrides().get(ref)) || !newKey.equals(persistedKey(dir, serverId, ref)))
+                        throw new AssertionError("the retried save is not in memory and file alike");
+
+                    Files.createDirectories(tmp);
+                    if (MenuKeyClient.useServer(ref)) throw new AssertionError("a drop with a blocked write reported success");
+                    if (!newKey.equals(menuKeyOverrides().get(ref)) || !newKey.equals(persistedKey(dir, serverId, ref)))
+                        throw new AssertionError("a failed drop changed the key in memory or file");
+
+                    deleteTree(tmp);
+                    if (!MenuKeyClient.useServer(ref)) throw new AssertionError("the retried drop after unblocking was refused");
+                    if (MenuKeyClient.hasRow(ref) || menuKeyOverrides().containsKey(ref) || persistedKey(dir, serverId, ref) != null)
+                        throw new AssertionError("the retried drop left the key in memory or file");
+                } finally {
+                    try {
+                        deleteTree(tmp);
+                        if (hadOriginal) MenuKeyClient.save(ref, original);
+                        else MenuKeyClient.useServer(ref);
+                    } catch (IOException | RuntimeException e) {
+                        // The next run clears a leftover blocker before its baseline.
+                    }
+                }
+            } catch (IOException | ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.waitTicks(5);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, MenuKey.Chord> menuKeyOverrides() {
+        try {
+            Field field = MenuKeyClient.class.getDeclaredField("overrides");
+            field.setAccessible(true);
+            return (Map<String, MenuKey.Chord>) field.get(null);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static MenuKey.Chord persistedKey(Path dir, String serverId, String ref) {
+        return MenuKeyFile.read(MenuKeyFile.file(dir, serverId)).overrides().get(ref);
+    }
+
+    private static void deleteTree(Path path) throws IOException {
+        if (!Files.exists(path)) return;
+        try (Stream<Path> walk = Files.walk(path)) {
+            walk.sorted(Comparator.reverseOrder()).forEach(p -> {
+                try {
+                    Files.deleteIfExists(p);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            });
+        }
     }
 
     /** Typing a brace in a text field offers values, the field keeps the keys, and Enter takes the first one. */
