@@ -1,6 +1,8 @@
 package io.zfzfg.mygui.server.storage;
 
+import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.MenuKey;
+import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.server.RateLimiter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -317,6 +319,87 @@ class SmallStoresTest {
         assertTrue(store.clear(MenuKey.GUI, "shop"));
         assertNull(store.get(MenuKey.GUI, "shop"));
         assertFalse(Files.exists(file));
+    }
+
+    private static String providerRaw(String id, String title) {
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = id;
+        gui.title = title;
+        return GuiCodec.toJson(gui);
+    }
+
+    @Test
+    void aFailedMetaWriteMarksTheProviderPairBroken() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("shop", providerRaw("shop", "Shop"), "Demo", "1");
+        assertTrue(store.get("shop").isPresent());
+        assertFalse(store.isBroken("shop"));
+
+        // The new base is already on disk when the meta write fails on the blocked temp file.
+        Path shopMetaTmp = providerDir.resolve("shop.meta.json.tmp");
+        Files.createDirectory(shopMetaTmp);
+        assertThrows(IOException.class, () -> store.save("shop", providerRaw("shop", "New shop"), "Demo", "2"));
+        assertTrue(store.get("shop").isEmpty(), "memory must not keep serving the old entry");
+        assertTrue(store.isBroken("shop"));
+        assertTrue(store.known("shop"));
+        assertEquals("Demo", store.owner("shop"), "the owner still comes from the meta file on disk");
+
+        // A fresh load says the same about the pair on disk.
+        ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        assertEquals(List.of("providers/shop"), again.loadAll());
+        assertTrue(again.isBroken("shop"));
+        assertTrue(again.get("shop").isEmpty());
+        assertEquals("Demo", again.owner("shop"));
+
+        // A first save that fails the same way has no meta file to take the owner from.
+        Path bankMetaTmp = providerDir.resolve("bank.meta.json.tmp");
+        Files.createDirectory(bankMetaTmp);
+        assertThrows(IOException.class, () -> store.save("bank", providerRaw("bank", "Bank"), "Demo", "1"));
+        assertTrue(store.isBroken("bank"));
+        assertTrue(store.get("bank").isEmpty());
+        assertNull(store.owner("bank"));
+
+        // Unblocked, a later successful save clears the broken state again.
+        Files.delete(shopMetaTmp);
+        Files.delete(bankMetaTmp);
+        store.save("shop", providerRaw("shop", "New shop"), "Demo", "2");
+        assertFalse(store.isBroken("shop"));
+        ProviderStore.Entry shop = store.get("shop").orElseThrow();
+        assertEquals("New shop", shop.base().title);
+        assertEquals("Demo", shop.owner());
+        assertEquals("2", shop.pluginVersion());
+        store.save("bank", providerRaw("bank", "Bank"), "Demo", "1");
+        assertFalse(store.isBroken("bank"));
+        assertTrue(store.get("bank").isPresent());
+
+        ProviderStore reloaded = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        assertEquals(List.of(), reloaded.loadAll());
+        assertEquals("New shop", reloaded.get("shop").orElseThrow().base().title);
+    }
+
+    @Test
+    void aFailedMetaWriteWithTheSameBaseKeepsTheEntryThatMatchesTheDisk() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        String shop = providerRaw("shop", "Shop");
+        store.save("shop", shop, "Demo", "1");
+        String hash = store.get("shop").orElseThrow().sha256();
+
+        // Rewriting the same base leaves the pair on disk matching its meta file, broken temp file or not.
+        Path metaTmp = providerDir.resolve("shop.meta.json.tmp");
+        Files.createDirectory(metaTmp);
+        assertThrows(IOException.class, () -> store.save("shop", shop, "Demo", "2"));
+        assertFalse(store.isBroken("shop"));
+        ProviderStore.Entry entry = store.get("shop").orElseThrow();
+        assertEquals(hash, entry.sha256());
+        assertEquals("1", entry.pluginVersion(), "the meta file on disk still names the old version");
+
+        Files.delete(metaTmp);
+        store.save("shop", shop, "Demo", "2");
+        assertEquals("2", store.get("shop").orElseThrow().pluginVersion());
     }
 
     @Test

@@ -150,10 +150,40 @@ public final class ProviderStore {
             notes.forEach(note -> rows.add(noteTree(note)));
             meta.add("notes", rows);
         }
+        String metaJson = GuiCodec.GSON.toJson(meta);
         AtomicFiles.write(baseFile(id), raw);
-        AtomicFiles.write(metaFile(id), GuiCodec.GSON.toJson(meta));
+        try {
+            AtomicFiles.write(metaFile(id), metaJson);
+        } catch (IOException e) {
+            noteMetaFailure(id, hash, base, e);
+            throw e;
+        }
         entries.put(id, new Entry(owner, hash, pluginVersion, base, List.copyOf(notes)));
         broken.remove(id);
+    }
+
+    /**
+     * The base is already replaced, so memory has to say what {@link #loadAll} would say about the pair on disk.
+     * Without this it keeps serving the old entry while the files no longer belong together.
+     */
+    private void noteMetaFailure(String id, String hash, GuiDefinition base, IOException failure) {
+        String owner = null;
+        try {
+            JsonObject diskMeta = JsonParser.parseString(Files.readString(metaFile(id), StandardCharsets.UTF_8)).getAsJsonObject();
+            owner = diskMeta.get("owner").getAsString();
+            String diskHash = diskMeta.get("sha256").getAsString();
+            String version = diskMeta.has("pluginVersion") ? diskMeta.get("pluginVersion").getAsString() : null;
+            if (hash.equals(diskHash)) {
+                entries.put(id, new Entry(owner, diskHash, version, base, notes(diskMeta)));
+                broken.remove(id);
+                return;
+            }
+        } catch (IOException | RuntimeException e) {
+            // The owner stays as far as the meta file got us, as in loadAll.
+        }
+        entries.remove(id);
+        broken.put(id, owner);
+        log.warning("Provider files of " + id + " are broken, it gets no updates until they are fixed: " + failure.getMessage());
     }
 
     public synchronized void delete(String id) throws IOException {
