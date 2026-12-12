@@ -155,6 +155,21 @@ class DynamicListTest {
     }
 
     @Test
+    void oversizedGridValuesAreClamped() {
+        List<Map<String, String>> rows = new ArrayList<>();
+        for (int i = 0; i < 40; i++) rows.add(Map.of());
+        List<Element> out = expand(gui(list(100000, Integer.MAX_VALUE), child("c", ElementType.LABEL, null)), rows);
+        assertEquals(41, out.size(), "every row still shows");
+        // Width clamps to 512, so the second row sits at 2 + 512 instead of wrapping negative
+        assertEquals(2 + Limits.MAX_GUI_WIDTH, out.get(2).rect.x);
+        assertEquals(3, out.get(2).rect.y);
+        // Columns clamp to 32, so row 32 starts the second line
+        assertEquals(2, out.get(33).rect.x);
+        assertEquals(23, out.get(33).rect.y);
+        assertTrue(out.stream().skip(1).allMatch(e -> e.rect.x >= 0 && e.rect.y >= 0), "no wrapped coordinates");
+    }
+
+    @Test
     void aGridWithoutWidthStaysAList() {
         for (Integer[] bad : new Integer[][]{{3, null}, {3, 0}, {3, -5}, {1, 30}, {null, 30}, {0, 30}}) {
             List<Element> out = expand(gui(list(bad[0], bad[1]), child("c", ElementType.LABEL, null)), FIVE);
