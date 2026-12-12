@@ -44,8 +44,6 @@ public final class KeyBindingStore {
     }
 
     public synchronized List<String> loadAll() throws IOException {
-        active.clear();
-        broken.clear();
         Files.createDirectories(root.resolve("gui"));
         Files.createDirectories(root.resolve("builtin"));
         List<String> problems = new ArrayList<>();
@@ -57,6 +55,8 @@ public final class KeyBindingStore {
             builtin.filter(path -> path.getFileName().toString().endsWith(".json")).forEach(files::add);
         }
         files.sort(Path::compareTo);
+        active.clear();
+        broken.clear();
         for (Path file : files) read(file, problems);
         return problems;
     }

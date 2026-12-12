@@ -114,6 +114,31 @@ class VersionStoreTest {
     }
 
     @Test
+    void aVersionsDirectoryReplacedByAFileKeepsTheHistory() throws Exception {
+        release("one");
+        draft("two");
+        assertEquals(2, versions.versionCount("shop"));
+
+        Path versionsDir = root.resolve("versions");
+        Path moved = root.resolve("versions-moved");
+        Files.move(versionsDir, moved);
+        Files.writeString(versionsDir, "not a directory");
+        assertThrows(IOException.class, () -> versions.loadAndAdopt(guis));
+        assertEquals(2, versions.versionCount("shop"), "a failed reload keeps the history in memory");
+        assertEquals(2, versions.latestNumber("shop"));
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertEquals(List.of(2, 1), versions.history("shop").stream().map(m -> m.v).toList());
+        assertTrue(versions.has("shop"));
+
+        Files.delete(versionsDir);
+        Files.move(moved, versionsDir);
+        assertEquals(List.of(), versions.loadAndAdopt(guis));
+        assertEquals(2, versions.versionCount("shop"), "after the directory is back, loading reflects the disk");
+        assertEquals("one", versions.released("shop").orElseThrow().title);
+        assertEquals("two", versions.get("shop", 2).orElseThrow().title);
+    }
+
+    @Test
     void savingAfterABrokenIndexNeverReusesANumber() throws Exception {
         release("one");
         release("two");

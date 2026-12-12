@@ -86,11 +86,12 @@ public final class VersionStore {
      * A released file that no longer matches its hash becomes a new released version.
      */
     public synchronized List<String> loadAndAdopt(GuiStore guis) throws IOException {
-        indexes.clear();
         Files.createDirectories(dir);
         List<String> problems = new ArrayList<>();
-        try (Stream<Path> folders = Files.list(dir)) {
-            for (Path folder : folders.filter(Files::isDirectory).toList()) {
+        try (Stream<Path> stream = Files.list(dir)) {
+            List<Path> folders = stream.filter(Files::isDirectory).toList();
+            indexes.clear();
+            for (Path folder : folders) {
                 String id = folder.getFileName().toString();
                 if (!Ids.isValid(id)) {
                     problems.add(id);

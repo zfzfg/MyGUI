@@ -48,13 +48,14 @@ public final class ProviderStore {
     }
 
     public synchronized List<String> loadAll() throws IOException {
-        entries.clear();
-        broken.clear();
         Files.createDirectories(dir);
         TreeSet<String> ids = new TreeSet<>();
         List<String> problems = new ArrayList<>();
-        try (Stream<Path> files = Files.list(dir)) {
-            for (Path file : files.toList()) {
+        try (Stream<Path> stream = Files.list(dir)) {
+            List<Path> files = stream.toList();
+            entries.clear();
+            broken.clear();
+            for (Path file : files) {
                 String name = file.getFileName().toString();
                 String suffix = name.endsWith(BASE) ? BASE : name.endsWith(META) ? META : null;
                 if (suffix == null) continue;

@@ -43,12 +43,13 @@ public final class ItemBindingStore {
     }
 
     public synchronized List<String> loadAll() throws IOException {
-        guiOf.clear();
-        broken.clear();
         Files.createDirectories(dir);
         List<String> problems = new ArrayList<>();
-        try (Stream<Path> files = Files.list(dir)) {
-            for (Path file : files.filter(p -> p.getFileName().toString().endsWith(".json")).sorted().toList()) {
+        try (Stream<Path> stream = Files.list(dir)) {
+            List<Path> files = stream.filter(p -> p.getFileName().toString().endsWith(".json")).sorted().toList();
+            guiOf.clear();
+            broken.clear();
+            for (Path file : files) {
                 String name = file.getFileName().toString();
                 String material = name.substring(0, name.length() - ".json".length());
                 if (!validMaterial(material)) {

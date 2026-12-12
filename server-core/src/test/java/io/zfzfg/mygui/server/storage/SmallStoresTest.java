@@ -105,6 +105,38 @@ class SmallStoresTest {
         assertEquals(GuiAccess.ALL, again.access("shop"));
     }
 
+    /** Moves a store directory aside and puts a regular file where the directory was. */
+    private static Path replaceDirWithFile(Path directory) throws IOException {
+        Path moved = directory.resolveSibling(directory.getFileName() + "-moved");
+        Files.move(directory, moved);
+        Files.writeString(directory, "not a directory");
+        return moved;
+    }
+
+    private static void restoreDir(Path directory, Path moved) throws IOException {
+        Files.delete(directory);
+        Files.move(moved, directory);
+    }
+
+    @Test
+    void aMetaDirectoryReplacedByAFileKeepsTheLastKnownAccess() throws Exception {
+        Path metaDir = dir.resolve("meta");
+        GuiMetaStore store = new GuiMetaStore(metaDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("shop", GuiAccess.ADMIN);
+        assertEquals(GuiAccess.ADMIN, store.access("shop"));
+
+        Path moved = replaceDirWithFile(metaDir);
+        assertThrows(IOException.class, store::loadAll);
+        assertEquals(GuiAccess.ADMIN, store.access("shop"), "a failed reload must not fall back to ALL");
+        assertTrue(store.has("shop"));
+
+        restoreDir(metaDir, moved);
+        Files.writeString(metaDir.resolve("shop.meta.json"), "{\"schema\":1,\"open\":{\"mode\":\"all\"}}");
+        assertEquals(List.of(), store.loadAll());
+        assertEquals(GuiAccess.ALL, store.access("shop"), "after the directory is back, loading reflects the disk");
+    }
+
     @Test
     void playerDataRoundTripAndReset() throws Exception {
         UUID player = UUID.randomUUID();
@@ -400,6 +432,71 @@ class SmallStoresTest {
         Files.delete(metaTmp);
         store.save("shop", shop, "Demo", "2");
         assertEquals("2", store.get("shop").orElseThrow().pluginVersion());
+    }
+
+    @Test
+    void aFailedLoadAllKeepsTheLastKnownStateOfEverySmallStore() throws Exception {
+        Path guiDir = dir.resolve("guis");
+        GuiStore guis = new GuiStore(guiDir, Logger.getAnonymousLogger());
+        guis.loadAll();
+        GuiDefinition shop = new GuiDefinition();
+        shop.id = "shop";
+        shop.title = "Shop";
+        guis.save(shop);
+        Path movedGuis = replaceDirWithFile(guiDir);
+        assertThrows(IOException.class, guis::loadAll);
+        assertTrue(guis.has("shop"), "a failed reload keeps the GUIs in memory");
+        assertEquals("Shop", guis.get("shop").orElseThrow().title);
+        restoreDir(guiDir, movedGuis);
+        assertEquals(List.of(), guis.loadAll());
+        assertTrue(guis.has("shop"));
+
+        Path lookDir = dir.resolve("look");
+        LookStore looks = new LookStore(lookDir, Logger.getAnonymousLogger());
+        looks.loadAll();
+        looks.save("shop", new LookStore.Look("store", null, null));
+        Path movedLook = replaceDirWithFile(lookDir);
+        assertThrows(IOException.class, looks::loadAll);
+        assertEquals("store", looks.get("shop").alias());
+        assertEquals("shop", looks.aliasOwner("store"));
+        restoreDir(lookDir, movedLook);
+        assertEquals(List.of(), looks.loadAll());
+        assertEquals("store", looks.get("shop").alias());
+
+        Path itemDir = dir.resolve("items");
+        ItemBindingStore items = new ItemBindingStore(itemDir, Logger.getAnonymousLogger());
+        items.loadAll();
+        items.bind("stone", "shop");
+        Path movedItems = replaceDirWithFile(itemDir);
+        assertThrows(IOException.class, items::loadAll);
+        assertEquals("shop", items.guiOf("stone"), "a failed reload keeps the bindings");
+        restoreDir(itemDir, movedItems);
+        assertEquals(List.of(), items.loadAll());
+        assertEquals("shop", items.guiOf("stone"));
+
+        Path providerDir = dir.resolve("providers");
+        ProviderStore providers = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        providers.loadAll();
+        providers.save("shop", providerRaw("shop", "Shop"), "Demo", "1");
+        Path movedProviders = replaceDirWithFile(providerDir);
+        assertThrows(IOException.class, providers::loadAll);
+        assertTrue(providers.get("shop").isPresent(), "a failed reload keeps the provider entries");
+        assertEquals("Demo", providers.owner("shop"));
+        assertFalse(providers.isBroken("shop"));
+        restoreDir(providerDir, movedProviders);
+        assertEquals(List.of(), providers.loadAll());
+        assertEquals("Shop", providers.get("shop").orElseThrow().base().title);
+
+        Path keyDir = dir.resolve("keys");
+        KeyBindingStore keys = new KeyBindingStore(keyDir, Logger.getAnonymousLogger());
+        keys.loadAll();
+        assertNull(keys.bind(MenuKey.GUI, "shop", MenuKey.chord("key.keyboard.r", List.of(), false)));
+        Path movedKeys = replaceDirWithFile(keyDir);
+        assertThrows(IOException.class, keys::loadAll);
+        assertNotNull(keys.get(MenuKey.GUI, "shop"), "a failed reload keeps the menu keys");
+        restoreDir(keyDir, movedKeys);
+        assertEquals(List.of(), keys.loadAll());
+        assertNotNull(keys.get(MenuKey.GUI, "shop"));
     }
 
     @Test

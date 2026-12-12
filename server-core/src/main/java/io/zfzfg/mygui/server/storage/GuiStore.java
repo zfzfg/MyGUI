@@ -31,14 +31,15 @@ public final class GuiStore {
     /** Lädt alle Dateien neu. Defekte Dateien werden protokolliert und übersprungen. */
     public synchronized List<String> loadAll() throws IOException {
         Files.createDirectories(dir);
-        guis.clear();
         List<String> broken = new ArrayList<>();
-        try (Stream<Path> files = Files.list(dir)) {
-            for (Path f : files.filter(p -> {
+        try (Stream<Path> stream = Files.list(dir)) {
+            List<Path> files = stream.filter(p -> {
                 String name = p.getFileName().toString();
                 // <id>.meta.json is access, not a GUI. The old filter would report it as broken.
                 return name.endsWith(".json") && !name.endsWith(".meta.json");
-            }).toList()) {
+            }).toList();
+            guis.clear();
+            for (Path f : files) {
                 String name = f.getFileName().toString();
                 String id = name.substring(0, name.length() - 5);
                 try {

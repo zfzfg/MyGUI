@@ -32,12 +32,13 @@ public final class GuiMetaStore {
 
     /** Reads every meta file. A broken file becomes {@link GuiAccess#ADMIN} and is reported, not overwritten. */
     public synchronized List<String> loadAll() throws IOException {
-        cache.clear();
-        broken.clear();
         Files.createDirectories(dir);
         List<String> problems = new ArrayList<>();
-        try (Stream<Path> files = Files.list(dir)) {
-            for (Path file : files.filter(p -> p.getFileName().toString().endsWith(".meta.json")).toList()) {
+        try (Stream<Path> stream = Files.list(dir)) {
+            List<Path> files = stream.filter(p -> p.getFileName().toString().endsWith(".meta.json")).toList();
+            cache.clear();
+            broken.clear();
+            for (Path file : files) {
                 String name = file.getFileName().toString();
                 String id = name.substring(0, name.length() - ".meta.json".length());
                 if (!Ids.isValid(id)) {
