@@ -63,7 +63,7 @@ final class DemoGui {
     private ClickResult bump(ClickContext click) {
         // A hand-edited file can hold anything, so the handler checks what it is told
         String crate = click.args().get("crate");
-        if (!CRATES.containsKey(crate)) return ClickResult.error("This crate doesn't exist.");
+        if (crate == null || !CRATES.containsKey(crate)) return ClickResult.error("This crate doesn't exist.");
         int count = clicks.merge(click.player(), 1, Integer::sum);
         plugin.getLogger().info("demo-bump-" + crate + "-" + count);
         // Sends what changed on the next tick, while the GUI stays open

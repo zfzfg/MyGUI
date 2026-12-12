@@ -75,7 +75,7 @@ A button with `"type": "call"` and `"ref": "demo:bump"` runs your handler. The i
 ```java
 private ClickResult bump(ClickContext click) {
     String crate = click.args().get("crate");
-    if (!CRATES.containsKey(crate)) return ClickResult.error("This crate doesn't exist.");
+    if (crate == null || !CRATES.containsKey(crate)) return ClickResult.error("This crate doesn't exist.");
     count(click.player(), crate);
     api.refresh(click.player());
     return ClickResult.ok();
