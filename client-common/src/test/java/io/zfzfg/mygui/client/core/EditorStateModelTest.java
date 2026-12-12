@@ -262,6 +262,50 @@ class EditorStateModelTest {
         });
     }
 
+    /**
+     * The import path keeps explicit JSON nulls, unlike a round trip through a tree.
+     * They must become the model defaults instead of crashing the editor.
+     */
+    @Test
+    void explicitNullsFromJsonAreNormalizedOnLoad() throws Exception {
+        GuiDefinition noElements = GuiCodec.fromJson(
+                "{\"schema\":9,\"id\":\"broken\",\"size\":null,\"elements\":null}");
+        EditorState empty = assertDoesNotThrow(() -> new EditorState(noElements));
+        assertNotNull(empty.gui().elements);
+        assertTrue(empty.gui().elements.isEmpty());
+        assertNotNull(empty.gui().size);
+        assertEquals(176, empty.gui().size.w);
+        assertEquals(120, empty.gui().size.h);
+        assertDoesNotThrow(() -> {
+            empty.revalidate();
+            empty.elementAt(10, 10);
+            empty.selectAll();
+            empty.checkpoint();
+            empty.moveSelected(1, 1);
+            empty.contentBottom();
+        });
+
+        GuiDefinition nullRectAndType = GuiCodec.fromJson(
+                "{\"schema\":9,\"id\":\"broken\",\"size\":null,\"elements\":["
+                        + "{\"id\":\"a\",\"type\":null,\"rect\":null,\"text\":\"hi\"}]}");
+        EditorState doc = assertDoesNotThrow(() -> new EditorState(nullRectAndType));
+        assertNotNull(doc.gui().size);
+        assertEquals(176, doc.gui().size.w);
+        assertEquals(120, doc.gui().size.h);
+        Element element = doc.gui().elements.getFirst();
+        assertEquals(ElementType.BUTTON, element.type);
+        assertNotNull(element.rect);
+        assertDoesNotThrow(() -> {
+            doc.revalidate();
+            doc.elementAt(10, 10);
+            doc.selectAll();
+            doc.checkpoint();
+            doc.moveSelected(1, 1);
+            doc.contentBottom();
+        });
+        assertEquals(Set.of("a"), doc.selection());
+    }
+
     @Test
     void renamingAFieldUpdatesEverythingThatReadsIt() {
         io.zfzfg.mygui.common.model.GuiDefinition g = new io.zfzfg.mygui.common.model.GuiDefinition();

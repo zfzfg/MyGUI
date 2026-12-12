@@ -59,8 +59,15 @@ public final class EditorState {
     public void load(GuiDefinition gui) {
         this.gui = gui;
         // From a hand-edited file. A hole cannot be shown or edited, and saving must not bring it back.
+        // Explicit JSON nulls survive parsing, so they take the model defaults instead of crashing later.
+        if (gui.elements == null) gui.elements = new ArrayList<>();
+        if (gui.size == null) gui.size = new GuiDefinition.Size(176, 120);
         gui.elements.removeIf(java.util.Objects::isNull);
-        for (Element e : gui.elements) if (e.id == null) e.id = uniqueId("element");
+        for (Element e : gui.elements) {
+            if (e.id == null) e.id = uniqueId("element");
+            if (e.type == null) e.type = ElementType.BUTTON;
+            if (e.rect == null) e.rect = new Rect();
+        }
         selection.clear();
         locked.clear();
         hidden.clear();
