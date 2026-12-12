@@ -11,9 +11,12 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -637,6 +640,59 @@ class SmallStoresTest {
         assertThrows(IOException.class, () -> store.create("economy", "Shop"));
         assertEquals(deep, Files.readString(file));
         assertEquals(List.of("groups.json"), store.loadAll(), "a reload completes the same way");
+    }
+
+    @Test
+    void aDirectoryAtGroupsJsonIsBrokenAndStaysInPlace() throws Exception {
+        Path file = dir.resolve("groups.json");
+        Logger log = Logger.getLogger("test-groups-directory");
+        List<String> warnings = new ArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                warnings.add(record.getMessage());
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        log.addHandler(handler);
+        log.setUseParentHandlers(false);
+        try {
+            GroupStore store = new GroupStore(file, log);
+            assertEquals(List.of(), store.loadAll(), "a genuinely missing file loads empty with no problem");
+            assertFalse(store.isBroken());
+            store.create("economy", "Shop");
+            String saved = Files.readString(file);
+            assertEquals("Shop", store.title("economy"));
+
+            block(file);
+            assertEquals(List.of("groups.json"), store.loadAll(), "a directory at groups.json is reported by name");
+            assertTrue(store.isBroken());
+            assertFalse(store.known("economy"), "titles are cleared while the file is broken");
+            assertEquals("economy", store.title("economy"), "headings fall back to the id");
+            assertTrue(warnings.stream().anyMatch(message -> message.contains("broken")), warnings.toString());
+            assertThrows(IOException.class, () -> store.create("other", "Other"), "create is refused as a broken write");
+            assertThrows(IOException.class, () -> store.rename("economy", "Shoppe"), "rename is refused as a broken write");
+            assertThrows(IOException.class, () -> store.delete("economy"), "delete is refused as a broken write");
+            assertTrue(Files.isDirectory(file), "the directory stays in place for the admin");
+
+            unblock(file);
+            Files.writeString(file, saved);
+            assertEquals(List.of(), store.loadAll(), "restoring the file clears the problem on reload");
+            assertFalse(store.isBroken());
+            assertTrue(store.known("economy"));
+            assertEquals("Shop", store.title("economy"));
+            store.rename("economy", "Shoppe");
+            assertEquals("Shoppe", store.title("economy"), "writes work again after the restore");
+        } finally {
+            log.removeHandler(handler);
+        }
     }
 
     @Test

@@ -37,7 +37,8 @@ public final class GroupStore {
     public synchronized List<String> loadAll() {
         titles.clear();
         broken = false;
-        if (!Files.isRegularFile(file)) return List.of();
+        // Only a genuinely missing file is empty; anything present that is not a readable file is broken below.
+        if (Files.notExists(file)) return List.of();
         try {
             JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
             if (root.has("schema") && !root.get("schema").isJsonNull() && root.get("schema").getAsInt() != SCHEMA)
