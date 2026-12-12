@@ -113,4 +113,8 @@ Bilder auf das Editor-Fenster ziehen oder in `.minecraft/mygui-images` ablegen. 
 | `client-common` | Editor-Zustand, Undo/Redo, Einrasten, Bild-Konverter (ohne Minecraft) |
 | `client-mc26` | Fabric-Mod für MC 26.3: Screens, Renderer, Netzwerk |
 
+## Lizenz
+
+Alle Rechte vorbehalten: © 2026 Collin Lerche. Der Quellcode ist nur zur Ansicht veröffentlicht. Nutzen, Kopieren, Verändern, Weitergeben und Forken sind ohne schriftliche Genehmigung nicht erlaubt. Details in [LICENSE](LICENSE).
+
 Alle Module nutzen Java 25. Ziel sind die aktuellen Minecraft-Versionen; ältere Versionen werden nicht unterstützt. Ein Fabric-Server-Adapter ist zurückgestellt, aber später möglich (siehe [docs/Future_Plans/PROMPT_FABRIC_SERVER.md](docs/Future_Plans/PROMPT_FABRIC_SERVER.md)).

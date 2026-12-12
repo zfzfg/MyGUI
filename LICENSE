@@ -1,0 +1,67 @@
+MyGUI Proprietary License (All Rights Reserved)
+
+Copyright (c) 2026 Collin Lerche. All rights reserved.
+
+This license is strict. It is NOT an open-source license. The source code is
+published for inspection only.
+
+1. Definitions
+   "Software" means all files in this repository, including the source code,
+   build scripts, documentation, language files, images and the JSON schema,
+   and every copy or part of them.
+   "Licensor" means Collin Lerche.
+
+2. Permitted use
+   You may view and read the Software on GitHub or in a local clone for
+   personal evaluation, and you may make temporary copies that are needed for
+   that purpose.
+
+3. Prohibited use
+   Unless you have prior written permission from the Licensor, you may NOT:
+   a) use, run, build, deploy or host the Software or any part of it, on a
+      server, client or any other system, including for testing;
+   b) copy, reproduce or redistribute the Software, in whole or in part, in
+      source or binary form, including as a pull request, patch, snippet or
+      download;
+   c) modify, adapt, translate or create derivative works of the Software;
+   d) sublicense, sell, rent, lease, lend or otherwise commercially exploit the
+      Software or anything derived from it;
+   e) use the Software or its names, GUI formats, protocols or designs to build
+      a competing product or service;
+   f) remove or alter copyright or license notices;
+   g) create a fork of this repository, or mirror it, outside of GitHub's own
+      view-only pages.
+
+4. Contributions
+   The Licensor does not accept contributions under this license. Any material
+   you send is only licensed to the Licensor, who may use it without
+   restriction, unless the Licensor agrees otherwise in writing.
+
+5. Third-party components
+   This license does not cover third-party software that the project uses or
+   that is included in it, such as Minecraft, Fabric, Paper, Gradle and the
+   libraries listed in the build files. Those keep their own licenses. The
+   Gradle wrapper files (gradlew, gradlew.bat and gradle/wrapper/) carry the
+   Apache License 2.0 notice in their headers and stay under that license.
+
+6. Ownership
+   All rights, title and interest in the Software, including copyright, remain
+   with the Licensor. No right is granted by implication, estoppel or otherwise.
+
+7. Termination
+   Any use that violates this license ends your right to view the Software.
+   Sections 3, 6, 8 and 9 survive termination.
+
+8. No warranty
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO MERCHANTABILITY, FITNESS FOR A
+   PARTICULAR PURPOSE AND NON-INFRINGEMENT.
+
+9. Limitation of liability
+   TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE LICENSOR IS NOT LIABLE FOR ANY
+   CLAIM, DAMAGE OR OTHER LIABILITY ARISING FROM THE SOFTWARE OR ITS USE.
+
+10. Permission requests
+    To request permission for any use not listed as permitted above, contact
+    the Licensor through the contact details on the GitHub profile of
+    zfzfg.
