@@ -385,6 +385,12 @@ class BindTest {
         return lastUpdate().getAsJsonObject("values").getAsJsonObject(id).get("disabled").getAsBoolean();
     }
 
+    private long pluginTimeouts() throws Exception {
+        return sent(Protocol.ERROR).stream()
+                .filter(env -> env.body().has("key") && "mygui.error.plugin_timeout".equals(env.body().get("key").getAsString()))
+                .count();
+    }
+
     @Test
     void aSlowActionGreysItsButtonAndRefusesASecondClick() throws Exception {
         open(asyncButton());
@@ -467,6 +473,29 @@ class BindTest {
         api.close(TestServer.PLAYER);
         futures.getLast().complete(ClickResult.toast("Gone"));
         assertFalse(t.last().body().toString().contains("Gone"));
+    }
+
+    @Test
+    void aClockStepBackwardsRestartsTheAsyncTimeout() throws Exception {
+        open(asyncButton());
+        click("slow", null);
+        assertEquals(1, calls.size());
+
+        t.clock.addAndGet(-3_600_000);
+        t.server.tick();
+        assertEquals(0, pluginTimeouts(), "the wait restarts from the stepped-back time");
+        assertTrue(disabledInLastUpdate("slow"), "still running");
+
+        t.clock.addAndGet(30_000);
+        t.server.tick();
+        assertEquals(1, pluginTimeouts());
+        assertEquals("mygui.error.plugin_timeout", sent(Protocol.ERROR).getLast().body().get("key").getAsString());
+        assertFalse(disabledInLastUpdate("slow"));
+
+        t.server.tick();
+        assertEquals(1, pluginTimeouts(), "sent exactly once");
+        click("slow", null);
+        assertEquals(2, calls.size(), "the pending entry is cleared");
     }
 
     @Test

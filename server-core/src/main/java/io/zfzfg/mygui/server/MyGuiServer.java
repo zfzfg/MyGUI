@@ -1158,9 +1158,15 @@ public final class MyGuiServer {
 
     private void expirePending(Session session, long currentNow) {
         session.pending.entrySet().removeIf(entry -> {
-            if (currentNow - entry.getValue().startedAt() < ASYNC_TIMEOUT_MS) return false;
+            Session.Pending pending = entry.getValue();
+            // A clock that went back restarts the wait from the stepped-back time, or the button stays greyed until the clock catches up
+            if (currentNow < pending.startedAt) {
+                pending.startedAt = currentNow;
+                return false;
+            }
+            if (currentNow - pending.startedAt < ASYNC_TIMEOUT_MS) return false;
             session.refreshMarked = true;
-            error(session.player, entry.getValue().request(), "mygui.error.plugin_timeout");
+            error(session.player, pending.request, "mygui.error.plugin_timeout");
             return true;
         });
     }

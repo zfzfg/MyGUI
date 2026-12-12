@@ -2,6 +2,7 @@ package io.zfzfg.mygui.server;
 
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.protocol.ChunkAssembler;
+import io.zfzfg.mygui.common.protocol.Envelope;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -26,8 +27,16 @@ final class Session {
     /** When this player last got the GUIs the keys screen can add, see {@link Limits#ADDABLE_RESEND_MS}. */
     long addableSentAt = Long.MIN_VALUE;
 
-    /** @param request answered when the action ends */
-    record Pending(long startedAt, io.zfzfg.mygui.common.protocol.Envelope request) {}
+    /** One running async action. {@code startedAt} is not final: a clock that went back restarts its wait in place, so the answer still finds this same entry. */
+    static final class Pending {
+        long startedAt;
+        final Envelope request;
+
+        Pending(long startedAt, Envelope request) {
+            this.startedAt = startedAt;
+            this.request = request;
+        }
+    }
 
     /** True once a valid hello arrived. */
     boolean hasMod;
