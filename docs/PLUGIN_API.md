@@ -292,7 +292,9 @@ When your plugin is gone, the locks end: admins can delete the GUI, and the serv
 | GUI id, list name, parameter key | `[a-z0-9_-]{1,32}` |
 | Parameters | 8 per GUI, values up to 64 characters |
 | `args` | 16 per button |
-| Texts and values | 256 characters. Longer values are cut. |
+| GUI title in the file | 64 characters. Longer is rejected at install. |
+| Texts in the file (elements, tooltips, confirmations, feedback) | 256 characters. Longer is rejected at install. |
+| Values and texts from plugin sources and handlers at runtime | 256 characters. Longer values are cut. |
 | Tooltip lines after filling in values | 16 |
 | Rows per list | 100 |
 | Fields one button reads | 8 |
