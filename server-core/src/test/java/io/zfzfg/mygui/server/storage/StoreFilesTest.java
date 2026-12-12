@@ -77,6 +77,33 @@ class StoreFilesTest {
     }
 
     @Test
+    void aFailedGuiMetaDeleteKeepsMemoryMatchingDisk() throws Exception {
+        Files.writeString(dir.resolve("shop.json"), guiJson("shop", ""));
+        Files.writeString(dir.resolve("shop.meta.json"), "{}");
+        GuiStore store = new GuiStore(dir, Logger.getLogger("test"));
+        store.loadAll();
+        assertTrue(store.has("shop"));
+        Path meta = dir.resolve("shop.meta.json");
+        Files.delete(meta);
+        Files.createDirectory(meta);
+        Files.writeString(meta.resolve("child"), "x");
+
+        assertThrows(IOException.class, () -> store.delete("shop"));
+        assertEquals(Files.isRegularFile(dir.resolve("shop.json")), store.has("shop"),
+                "memory matches the GUI file on disk");
+        GuiStore fresh = new GuiStore(dir, Logger.getLogger("test"));
+        fresh.loadAll();
+        assertEquals(fresh.has("shop"), store.has("shop"), "memory matches a fresh load");
+
+        Files.delete(meta.resolve("child"));
+        Files.delete(meta);
+        assertTrue(store.delete("shop"));
+        assertFalse(store.has("shop"));
+        assertFalse(Files.exists(dir.resolve("shop.json")));
+        assertFalse(Files.exists(meta));
+    }
+
+    @Test
     void textureStoreRepairsATruncatedFile() throws Exception {
         TextureStore store = new TextureStore(dir);
         String hash = store.store(png());

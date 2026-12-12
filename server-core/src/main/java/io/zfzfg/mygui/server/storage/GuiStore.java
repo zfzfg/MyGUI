@@ -95,8 +95,10 @@ public final class GuiStore {
     public synchronized boolean delete(String id) throws IOException {
         if (!Ids.isValid(id)) return false;
         boolean had = guis.containsKey(id);
-        boolean file = Files.deleteIfExists(dir.resolve(id + ".json"));
+        // Meta first: if it cannot be removed, the GUI file and memory stay in step,
+        // so a retry after fixing the meta file still deletes both.
         Files.deleteIfExists(dir.resolve(id + ".meta.json"));
+        boolean file = Files.deleteIfExists(dir.resolve(id + ".json"));
         guis.remove(id);
         return had || file;
     }
