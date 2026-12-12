@@ -80,22 +80,24 @@ public final class GuiCheck {
     }
 
     /** Plugin list sources the GUI uses, by full name (also of other plugins). The built-in sources ({@code online_players}, {@code top_kills}, {@code top_deaths}, {@code top_play_time}, {@code top_jumps}) need no declaration.
-     * @throws IllegalArgumentException when a name is null */
+     * @throws IllegalArgumentException when a name is not a valid id ([a-z0-9_-]{1,32}), like {@code addList()} on the server */
     public GuiCheck lists(String... names) {
         if (names == null) throw new IllegalArgumentException("List names must not be null");
         for (String name : names) {
-            if (name == null) throw new IllegalArgumentException("List name must not be null: " + name);
+            if (!Ids.isValid(name))
+                throw new IllegalArgumentException("List name must match [a-z0-9_-]{1,32}: " + name);
         }
         lists.addAll(List.of(names));
         return this;
     }
 
     /** GUIs of other plugins or the server that a button opens, by full name. Links inside the namespace always pass, pages install one after the other.
-     * @throws IllegalArgumentException when an id is null */
+     * @throws IllegalArgumentException when an id is not a valid id ([a-z0-9_-]{1,32}), like gui and list ids on the server */
     public GuiCheck guis(String... ids) {
         if (ids == null) throw new IllegalArgumentException("GUI ids must not be null");
         for (String id : ids) {
-            if (id == null) throw new IllegalArgumentException("GUI id must not be null: " + id);
+            if (!Ids.isValid(id))
+                throw new IllegalArgumentException("GUI id must match [a-z0-9_-]{1,32}: " + id);
         }
         guis.addAll(List.of(ids));
         return this;

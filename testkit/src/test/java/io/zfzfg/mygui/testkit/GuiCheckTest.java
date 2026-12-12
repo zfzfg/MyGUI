@@ -222,4 +222,53 @@ class GuiCheckTest {
         assertThrows(IllegalArgumentException.class,
                 () -> GuiCheck.forNamespace("demo").guis((String[]) null));
     }
+
+    @Test
+    void invalidListNamesAreRejectedLikeOnTheServer() {
+        // ExtensionRegistry.addList requires Ids.isValid ([a-z0-9_-]{1,32}), so a malformed name must fail here at once
+        String[] invalid = {null, "", "BAD!", "Demo-Rows", "demo rows", "demo!rows", "a".repeat(33)};
+        for (String name : invalid) {
+            IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                    () -> GuiCheck.forNamespace("demo").lists(name), String.valueOf(name));
+            assertTrue(error.getMessage().contains("[a-z0-9_-]{1,32}"), error.getMessage());
+            assertTrue(error.getMessage().contains(String.valueOf(name)), error.getMessage());
+        }
+        assertThrows(IllegalArgumentException.class, () -> GuiCheck.forNamespace("demo").lists((String[]) null));
+        assertNotNull(GuiCheck.forNamespace("demo").lists("a", "a1_b-2", "a".repeat(32)));
+        // A refused batch declares nothing, not even the valid names before the bad one
+        GuiCheck check = GuiCheck.forNamespace("demo");
+        assertThrows(IllegalArgumentException.class, () -> check.lists("demo-rows", "BAD!"));
+        assertTrue(check.check(gui(scroll("demo-rows"))).toString().contains("mygui.validation.list_source"));
+    }
+
+    @Test
+    void invalidGuiNamesAreRejectedLikeOnTheServer() {
+        // The validator requires a valid id for open_gui refs, so a malformed name must fail here at once
+        String[] invalid = {null, "", "BAD!", "Other-Panel", "BAD GUI", "other panel", "other!", "a".repeat(33)};
+        for (String id : invalid) {
+            IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                    () -> GuiCheck.forNamespace("demo").guis(id), String.valueOf(id));
+            assertTrue(error.getMessage().contains("[a-z0-9_-]{1,32}"), error.getMessage());
+            assertTrue(error.getMessage().contains(String.valueOf(id)), error.getMessage());
+        }
+        assertThrows(IllegalArgumentException.class, () -> GuiCheck.forNamespace("demo").guis((String[]) null));
+        assertNotNull(GuiCheck.forNamespace("demo").guis("a", "a1_b-2", "a".repeat(32)));
+        // A refused batch declares nothing, not even the valid ids before the bad one
+        GuiCheck check = GuiCheck.forNamespace("demo");
+        assertThrows(IllegalArgumentException.class, () -> check.guis("other-panel", "BAD GUI"));
+        assertTrue(check.check(gui(button("{\"type\":\"open_gui\",\"ref\":\"other-panel\"}")))
+                .toString().contains("mygui.validation.gui_missing"));
+    }
+
+    @Test
+    void validListAndGuiNamesStillPass() {
+        // Own, other-plugin and built-in list names are valid ids and stay declarable
+        GuiCheck lists = GuiCheck.forNamespace("demo").lists("demo-rows", "other-rows", "online_players");
+        assertEquals(List.of(), lists.check(gui(scroll("demo-rows"))));
+        assertEquals(List.of(), lists.check(gui(scroll("other-rows"))));
+        assertEquals(List.of(), lists.check(gui(scroll("online_players"))));
+        // Other-plugin GUI names stay declarable by their full name
+        assertEquals(List.of(), GuiCheck.forNamespace("demo").guis("other-panel")
+                .check(gui(button("{\"type\":\"open_gui\",\"ref\":\"other-panel\"}"))));
+    }
 }
