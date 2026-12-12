@@ -87,11 +87,13 @@ private ClickResult bump(ClickContext click) {
 | Result | Effect |
 |---|---|
 | `ok()` or `null` | Nothing more. The button's `feedback`, `cooldown` and `closeAfter` apply. |
-| `toast(text)` | Shows the text. |
+| `toast(text)` | Shows the text, and the button's `feedback`, `cooldown` and `closeAfter` also apply. |
 | `error(text)` | The action counts as not done: the text shows, with no cooldown and no feedback. |
-| `fieldError(elementId, text)` | Like `error`, and it also marks that field when the action reads it. The field keeps what the player typed. |
-| `close()` | Closes the GUI. |
-| `open(guiId, params)` | Opens that GUI after its normal access check. Params that break the limits show a generic error and go to the log. |
+| `fieldError(elementId, text)` | Like `error` (no cooldown and no feedback), and it also marks that field when the action reads it. The field keeps what the player typed. |
+| `close()` | Closes the GUI, and the button's `feedback` and `cooldown` also apply. `closeAfter` adds nothing, because the GUI is already closed. |
+| `open(guiId, params)` | Opens that GUI after its normal access check. On success the button's `feedback` and `cooldown` also apply, but `closeAfter` does not close the GUI just opened. Params that break the limits show a generic error and go to the log. |
+
+An `error`, a `fieldError`, bad params for `open` and a failed `open` start neither feedback nor cooldown.
 
 MyGUI doesn't translate your texts. GUI texts are also a single language. Plugin texts — the `toast`, `error` and `fieldError` texts of a `ClickResult` and `api.toast` — are shown untranslated, but formatting codes (`§` and `&` colours) and control characters are removed first and the result is cut at 256 characters, so Bukkit colour codes never reach the player. A null toast text shows nothing; a null `error` or `fieldError` text shows as empty.
 
