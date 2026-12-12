@@ -359,6 +359,7 @@ public final class GuiValidator {
                 break;
             }
         }
+        rowPlaceholders(out, id, e, gui, a);
         switch (a.type) {
             case CLOSE -> {}
             case OPEN_URL -> {
@@ -371,6 +372,37 @@ public final class GuiValidator {
             case RUN_PLAYER, RUN_CONSOLE -> run(out, id, a, context.actionExists());
             case CALL -> call(out, id, e, gui, context);
         }
+    }
+
+    /**
+     * A row value only fills on a list template click, and a command there only ever reads the name and the rank.
+     * Anything else would be saved but could never run, because the server drops such a click, so it is reported here.
+     * Feedback and confirm only show a value, so there any row field is fine inside a list.
+     */
+    private static void rowPlaceholders(List<ValidationIssue> out, String id, Element e, GuiDefinition gui, Action a) {
+        boolean inList = inList(e, gui);
+        if (a.type == ActionType.RUN_PLAYER || a.type == ActionType.RUN_CONSOLE) {
+            for (String command : a.commands()) {
+                String bad = badRow(command, inList);
+                if (bad != null) out.add(new ValidationIssue(id, "mygui.validation.placeholder_row_outside", bad));
+            }
+        }
+        if (!inList) {
+            for (String text : new String[]{a.feedback, a.confirm}) {
+                String bad = badRow(text, false);
+                if (bad != null) out.add(new ValidationIssue(id, "mygui.validation.placeholder_row_outside", bad));
+            }
+        }
+    }
+
+    /** The first row key the server could not fill, or null when every row placeholder in the text fills. */
+    private static String badRow(String text, boolean inList) {
+        if (text == null) return null;
+        String rest = inList ? text.replace("{row.name}", "").replace("{row.rank}", "") : text;
+        int at = rest.indexOf("{row.");
+        if (at < 0) return null;
+        int end = rest.indexOf('}', at);
+        return end > at ? rest.substring(at + 1, end) : rest.substring(at + 1);
     }
 
     private static void call(List<ValidationIssue> out, String id, Element e, GuiDefinition gui, ValidationContext context) {

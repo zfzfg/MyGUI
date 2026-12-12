@@ -601,6 +601,55 @@ class ValidatorRulesTest {
         rejected("mygui.validation.input_unknown", reading("give a").andThen(g -> g.elements.getLast().action.confirm = "{input.nothing}"));
     }
 
+    private static Consumer<GuiDefinition> rowButton(String command) {
+        return g -> {
+            Element list = new Element("s", ElementType.SCROLL, new Rect(0, 0, 50, 50));
+            list.list = new Element.ListConfig("src", 5, 12);
+            g.elements.add(list);
+            Element button = new Element("b", ElementType.BUTTON, new Rect(0, 20, 10, 10));
+            button.parent = "s";
+            button.action = new Action(ActionType.RUN_PLAYER, null);
+            button.action.command = command;
+            g.elements.add(button);
+        };
+    }
+
+    @Test
+    void rowPlaceholdersOnlyFillInListCommandsAndDialogs() {
+        String outside = "mygui.validation.placeholder_row_outside";
+        // A standalone button has no row, so every row text in its command can never be filled and the click would silently do nothing
+        rejected(outside, reading("give {row.name}"));
+        rejected(outside, reading("give {row.value}"));
+        rejected(outside, reading("give {row.ping}"));
+        rejected(outside, reading("give {row.}"));
+        rejected(outside, reading("give {row.name"));
+        rejected(outside, reading("give a").andThen(g -> g.elements.getLast().action.more = List.of("give {row.rank}")));
+        rejected(outside, reading("give a").andThen(g -> g.elements.getLast().action.feedback = "Hi {row.name}"));
+        rejected(outside, reading("give a").andThen(g -> g.elements.getLast().action.confirm = "{row.rank}?"));
+
+        GuiDefinition standalone = gui();
+        reading("give {row.name}").accept(standalone);
+        assertEquals("b", GuiValidator.validate(standalone, null, null).getFirst().elementId());
+
+        // In a list template only the name and the rank fill a command, the server drops the click for anything else
+        accepted(rowButton("give {row.name}"));
+        accepted(rowButton("give {row.rank} {row.name}"));
+        accepted(rowButton("give {row.name}").andThen(g -> g.elements.getLast().action.more = List.of("give {row.rank}")));
+        rejected(outside, rowButton("give {row.value}"));
+        rejected(outside, rowButton("give {row.ping}"));
+        rejected(outside, rowButton("give {row.}"));
+        rejected(outside, rowButton("give {row.nameX}"));
+        rejected(outside, rowButton("give {row.name}").andThen(g -> g.elements.getLast().action.more = List.of("give {row.value}")));
+        rejected(outside, rowButton("give {row.value}").andThen(g -> {
+            g.elements.getLast().action.type = ActionType.RUN_CONSOLE;
+            g.elements.getLast().action.permission = "a.b";
+        }));
+
+        // Dialog texts only show a row value, so inside a list any row field is fine there
+        accepted(rowButton("give {row.name}").andThen(g -> g.elements.getLast().action.feedback = "Hi {row.name}, {row.value}"));
+        accepted(rowButton("give {row.rank}").andThen(g -> g.elements.getLast().action.confirm = "Give to {row.name}?"));
+    }
+
     @Test
     void aFieldInsideAListHasNoSingleValue() {
         rejected("mygui.validation.input_in_list", SLIDER.andThen(g -> {
