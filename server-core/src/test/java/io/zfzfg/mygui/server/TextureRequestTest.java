@@ -34,6 +34,19 @@ class TextureRequestTest {
     }
 
     @Test
+    void aClockStepBackwardsSendsAgain() throws Exception {
+        TestServer t = new TestServer(temp);
+        String hash = uploaded(t);
+
+        t.receive(Protocol.TEXTURE_REQUEST, request(hash));
+        assertEquals(1, chunks(t, hash));
+
+        t.clock.addAndGet(-3_600_000);
+        t.receive(Protocol.TEXTURE_REQUEST, request(hash));
+        assertEquals(2, chunks(t, hash), "a clock that went back counts as elapsed time");
+    }
+
+    @Test
     void aNewSessionGetsTheTextureAgain() throws Exception {
         TestServer t = new TestServer(temp);
         String hash = uploaded(t);
