@@ -62,14 +62,20 @@ public final class GuiCheck {
     }
 
     /** Actions registered with {@code action(id, ...)} or {@code asyncAction(id, ...)}, without the namespace. Only this namespace's ids can be declared this way; a call to another namespace is named.
-     * @throws IllegalArgumentException when an id does not match [a-z0-9_]{1,32}, like {@code action()} on the server */
+     * @throws IllegalArgumentException when an id does not match [a-z0-9_]{1,32} or was already declared, like {@code action()} on the server */
     public GuiCheck actions(String... ids) {
         if (ids == null) throw new IllegalArgumentException("Action ids must not be null");
         for (String id : ids) {
             if (id == null || !ACTION_ID.matcher(id).matches())
                 throw new IllegalArgumentException("Action id must match [a-z0-9_]{1,32}: " + id);
         }
-        for (String id : ids) actions.add(namespace + ":" + id);
+        Set<String> batch = new HashSet<>();
+        for (String id : ids) {
+            String ref = namespace + ":" + id;
+            if (actions.contains(ref) || !batch.add(ref))
+                throw new IllegalArgumentException("Action already registered: " + ref);
+        }
+        actions.addAll(batch);
         return this;
     }
 

@@ -205,6 +205,42 @@ class GuiCheckTest {
     }
 
     @Test
+    void duplicateActionIdsAreRejectedLikeOnTheServer() {
+        // ExtensionRegistry keeps sync and async actions in one map and refuses a second registration of the same id
+        String stop = button("{\"type\":\"call\",\"ref\":\"demo:stop\"}");
+        IllegalArgumentException within = assertThrows(IllegalArgumentException.class,
+                () -> GuiCheck.forNamespace("demo").actions("go", "go"));
+        assertTrue(within.getMessage().contains("already registered"), within.getMessage());
+        assertTrue(within.getMessage().contains("demo:go"), within.getMessage());
+
+        GuiCheck check = GuiCheck.forNamespace("demo").actions("go");
+        IllegalArgumentException across = assertThrows(IllegalArgumentException.class,
+                () -> check.actions("go"));
+        assertTrue(across.getMessage().contains("already registered"), across.getMessage());
+        assertTrue(across.getMessage().contains("demo:go"), across.getMessage());
+        // The first declaration still stands, so the call still passes
+        assertEquals(List.of(), check.check(gui(CALL)));
+
+        // A refused batch declares nothing, not even distinct ids before the duplicate
+        GuiCheck withinBatch = GuiCheck.forNamespace("demo");
+        assertThrows(IllegalArgumentException.class, () -> withinBatch.actions("stop", "go", "go"));
+        assertTrue(withinBatch.check(gui(stop)).toString().contains("mygui.validation.call_missing"));
+        assertTrue(withinBatch.check(gui(CALL)).toString().contains("mygui.validation.call_missing"));
+        assertEquals(List.of(), withinBatch.actions("go").check(gui(CALL)));
+
+        GuiCheck acrossBatch = GuiCheck.forNamespace("demo").actions("go");
+        assertThrows(IllegalArgumentException.class, () -> acrossBatch.actions("stop", "go"));
+        assertTrue(acrossBatch.check(gui(stop)).toString().contains("mygui.validation.call_missing"));
+        assertEquals(List.of(), acrossBatch.check(gui(CALL)));
+
+        // Distinct ids within one call and across calls still pass
+        GuiCheck distinct = GuiCheck.forNamespace("demo").actions("go").actions("stop");
+        assertEquals(List.of(), distinct.check(gui(CALL)));
+        assertEquals(List.of(), distinct.check(gui(stop)));
+        assertEquals(List.of(), GuiCheck.forNamespace("demo").actions("go", "stop").check(gui(CALL)));
+    }
+
+    @Test
     void nullElementsInListsAndGuisAreRejected() {
         // These used to slip through (actions) or throw a bare NPE from List.of (lists, guis)
         IllegalArgumentException list = assertThrows(IllegalArgumentException.class,
