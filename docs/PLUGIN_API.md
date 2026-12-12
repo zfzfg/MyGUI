@@ -149,7 +149,7 @@ It's the normal GUI JSON, with `editPolicy` and the optional `access` at the top
 - **`id`** must start with `<namespace>-`.
 - **`$schema`:** `docs/mygui-gui.schema.json` gives you completion and checks in your editor. It is generated from the model, for the current schema.
 - **`include`** puts shared pieces in place, see [Fragments](#fragments).
-- **`access`** applies only when the GUI has no access rule yet. Modes are `all`, `admin` and `permission` (with `"permission": "your.node"`). `all` and `admin` ignore a `permission` field. A non-object or null `access`, an unknown or missing mode, and `permission` without a usable node make `installGui` return `REJECTED` (`Invalid access`) and make `testkit` name the same problem. After that, admins own this setting and your file never changes it. Without `access`, the default applies: `mygui.use.<gui>` or `mygui.use.*`.
+- **`access`** is applied only on the first install and only if no access rule exists yet. Modes are `all`, `admin` and `permission` (with `"permission": "your.node"`). `all` and `admin` ignore a `permission` field. A non-object or null `access`, an unknown or missing mode, and `permission` without a usable node make `installGui` return `REJECTED` (`Invalid access`) and make `testkit` name the same problem. Adding or changing it in later file versions has no effect on the stored rule, even when the first version had no `access` block: an update never touches it. Afterwards the only later change is the admin rule set by `/mygui access` or `editor.access`. Without `access` on the first install, the default applies: `mygui.use.<gui>` or `mygui.use.*`.
 
 ### `editPolicy`
 
