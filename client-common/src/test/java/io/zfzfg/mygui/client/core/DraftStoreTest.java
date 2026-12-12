@@ -1,6 +1,10 @@
 package io.zfzfg.mygui.client.core;
 
+import io.zfzfg.mygui.common.model.EditPolicy;
+import io.zfzfg.mygui.common.model.Element;
+import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
+import io.zfzfg.mygui.common.model.Rect;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -9,6 +13,7 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -90,6 +95,64 @@ class DraftStoreTest {
         Files.writeString(occupied.resolve("child"), "x");
         store.delete("nested");
         assertTrue(Files.exists(occupied.resolve("child")));
+    }
+
+    @Test
+    void aDamagedDraftRestoresAndStaysOneUndoableCheckpoint() throws Exception {
+        Files.writeString(temp.resolve("shop.json"), """
+                {"schema":9,"id":"shop","title":"Draft","size":{"w":176,"h":120},"refresh":9,
+                 "background":{"color":"#FF000000"},
+                 "elements":[null,
+                   {"id":null,"type":"button","rect":{"x":0,"y":0,"w":10,"h":10},"text":"repaired"},
+                   {"id":"buy","type":"button","rect":{"x":10,"y":10,"w":80,"h":20},"text":"Buy"}]}
+                """);
+        GuiDefinition current = gui("Current");
+        current.size = new GuiDefinition.Size(200, 100);
+        current.refresh = 5;
+        current.elements.add(new Element("old", ElementType.BUTTON, new Rect(0, 0, 10, 10)));
+        EditorState doc = new EditorState(current);
+
+        doc.restoreDraft(null);
+        assertFalse(doc.canUndo(), "no checkpoint for nothing");
+
+        DraftStore store = new DraftStore(temp);
+        GuiDefinition draft = store.read("shop", doc.gui());
+        assertNotNull(draft);
+        assertEquals(2, draft.elements.size(), "the null entry is gone");
+        assertTrue(draft.elements.stream().noneMatch(e -> e == null));
+        assertNotNull(draft.elements.getFirst().id, "the element without an id got one");
+
+        doc.select("old", false);
+        doc.restoreDraft(draft);
+        assertEquals("Draft", doc.gui().title);
+        assertEquals(176, doc.gui().size.w);
+        assertEquals(Integer.valueOf(9), doc.gui().refresh);
+        assertEquals(2, doc.gui().elements.size());
+        assertTrue(doc.gui().elements.stream().noneMatch(e -> e == null));
+        assertTrue(doc.selection().isEmpty());
+        assertTrue(doc.selected().isEmpty());
+        doc.select("buy", false);
+        assertEquals(java.util.List.of("buy"), doc.selected().stream().map(e -> e.id).toList());
+        assertEquals("buy", doc.elementAt(15, 15).id);
+
+        assertTrue(doc.canUndo());
+        doc.undo();
+        assertEquals("Current", doc.gui().title);
+        assertEquals(200, doc.gui().size.w);
+        assertEquals(Integer.valueOf(5), doc.gui().refresh);
+        assertEquals(java.util.List.of("old"), doc.gui().elements.stream().map(e -> e.id).toList());
+        assertFalse(doc.canUndo(), "the restore was one checkpoint, not two");
+
+        // A plugin's GUI keeps its size and refresh against the draft, too.
+        doc.gui().editPolicy = new EditPolicy();
+        doc.restoreDraft(store.read("shop", doc.gui()));
+        assertEquals("Draft", doc.gui().title);
+        assertEquals(200, doc.gui().size.w);
+        assertEquals(Integer.valueOf(5), doc.gui().refresh);
+        assertEquals(2, doc.gui().elements.size());
+        assertTrue(doc.canUndo());
+        doc.undo();
+        assertFalse(doc.canUndo());
     }
 
     private static GuiDefinition gui(String title) {

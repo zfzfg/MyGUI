@@ -58,22 +58,47 @@ public final class EditorState {
     /** Ersetzt das Dokument (z. B. nach dem Laden vom Server) und leert die Historie. */
     public void load(GuiDefinition gui) {
         this.gui = gui;
-        // From a hand-edited file. A hole cannot be shown or edited, and saving must not bring it back.
-        // Explicit JSON nulls survive parsing, so they take the model defaults instead of crashing later.
-        if (gui.elements == null) gui.elements = new ArrayList<>();
-        if (gui.size == null) gui.size = new GuiDefinition.Size(176, 120);
-        gui.elements.removeIf(java.util.Objects::isNull);
-        for (Element e : gui.elements) {
-            if (e.id == null) e.id = uniqueId("element");
-            if (e.type == null) e.type = ElementType.BUTTON;
-            if (e.rect == null) e.rect = new Rect();
-        }
+        sanitize(gui);
         selection.clear();
         locked.clear();
         hidden.clear();
         undo.clear();
         redo.clear();
         savedSnapshot = GuiCodec.toJson(gui);
+        revalidate();
+    }
+
+    /**
+     * Fills the holes a hand-edited or damaged file can carry. A null list entry cannot be shown or
+     * edited, and saving must not bring it back. Explicit JSON nulls survive parsing, so they take the
+     * model defaults instead of crashing later.
+     */
+    static void sanitize(GuiDefinition gui) {
+        if (gui.elements == null) gui.elements = new ArrayList<>();
+        if (gui.size == null) gui.size = new GuiDefinition.Size(176, 120);
+        gui.elements.removeIf(java.util.Objects::isNull);
+        for (Element e : gui.elements) {
+            if (e.id == null) e.id = uniqueId(gui, "element");
+            if (e.type == null) e.type = ElementType.BUTTON;
+            if (e.rect == null) e.rect = new Rect();
+        }
+    }
+
+    /**
+     * Takes a recovered draft over the open document as one undoable step. Size and refresh stay a
+     * plugin's own, like everywhere else. The draft goes through the same cleanup as a loaded file, so
+     * a damaged draft cannot crash the editor while rendering.
+     */
+    public void restoreDraft(GuiDefinition draft) {
+        if (draft == null) return;
+        checkpoint();
+        gui.title = draft.title;
+        if (EditLocks.guiFunctionEditable(gui)) gui.size = draft.size;
+        gui.background = draft.background;
+        if (EditLocks.guiFunctionEditable(gui)) gui.refresh = draft.refresh;
+        gui.elements = draft.elements;
+        sanitize(gui);
+        selection.clear();
         revalidate();
     }
 
@@ -762,6 +787,10 @@ public final class EditorState {
     public String uniqueId(String base) {
         base = io.zfzfg.mygui.common.Ids.sanitize(base);
         if (base.length() > 28) base = base.substring(0, 28);
+        return uniqueId(gui, base);
+    }
+
+    private static String uniqueId(GuiDefinition gui, String base) {
         for (int n = 1; ; n++) {
             String id = base + "_" + n;
             if (gui.find(id).isEmpty()) return id;

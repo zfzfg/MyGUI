@@ -964,16 +964,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         g.fill(x, y, x + w, y + h, Theme.WARNING_BG);
         g.outline(x, y, w, h, Theme.WARNING);
         Runnable restoreDraft = () -> {
-            doc.checkpoint();
-            GuiDefinition restored = draft;
-            restored.id = doc.gui().id;
-            doc.gui().title = restored.title;
-            if (EditLocks.guiFunctionEditable(doc.gui())) doc.gui().size = restored.size;
-            doc.gui().background = restored.background;
-            if (EditLocks.guiFunctionEditable(doc.gui())) doc.gui().refresh = restored.refresh;
-            doc.gui().elements = restored.elements;
-            doc.selection().clear();
-            doc.revalidate();
+            doc.restoreDraft(draft);
             draft = null;
             inspectorDirty = true;
         };

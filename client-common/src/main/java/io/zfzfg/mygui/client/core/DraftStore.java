@@ -49,8 +49,10 @@ public final class DraftStore {
         Path f = file(id);
         try {
             if (!Files.isRegularFile(f)) return null;
-            // The copy fills in fields a damaged file has set to null, like a GUI that came from the server
+            // The copy fills in fields a damaged file has set to null, like a GUI that came from the server.
+            // Null list entries stay through the copy, so the draft gets the same cleanup as a loaded GUI.
             GuiDefinition draft = GuiCodec.copy(GuiCodec.fromJson(Files.readString(f, StandardCharsets.UTF_8)));
+            EditorState.sanitize(draft);
             if (current != null && GuiCodec.toJson(draft).equals(GuiCodec.toJson(current))) {
                 Files.deleteIfExists(f);
                 return null;
