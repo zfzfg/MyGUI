@@ -278,7 +278,11 @@ public final class EditorState {
     }
 
     private String newId(String base) {
-        return uniqueId(gui.editPolicy == null ? base : EditPolicy.CUSTOM_PREFIX + base);
+        if (gui.editPolicy == null) return uniqueId(base);
+        // One prefix is the ownership mark. Strip any already there, so duplicating an own element does not grow it.
+        String stripped = base;
+        while (stripped.startsWith(EditPolicy.CUSTOM_PREFIX)) stripped = stripped.substring(EditPolicy.CUSTOM_PREFIX.length());
+        return uniqueId(EditPolicy.CUSTOM_PREFIX + stripped);
     }
 
     /** A child of a plugin's list would become part of its row template, and the server refuses that. */

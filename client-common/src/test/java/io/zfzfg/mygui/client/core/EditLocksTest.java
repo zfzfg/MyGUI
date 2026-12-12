@@ -2,6 +2,7 @@ package io.zfzfg.mygui.client.core;
 
 import com.google.gson.JsonParser;
 import io.zfzfg.mygui.common.GuiCodec;
+import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.ProvidedGuiMerge;
 import io.zfzfg.mygui.common.model.Action;
@@ -171,6 +172,45 @@ class EditLocksTest {
         assertNull(pasted.hidden);
         assertNull(pasted.parent, "not into the plugin's list");
         assertTrue(EditLocks.inside(new Rect(100, 100, 100, 80), pasted.rect));
+    }
+
+    @Test
+    void duplicatingAnOwnElementKeepsASingleCustomPrefix() {
+        EditorState doc = doc();
+        Element own = doc.add(ElementType.BUTTON, 120, 120, "x");
+        assertEquals("custom_button_1", own.id, "a newly added element still gets the prefix");
+
+        doc.select(own.id, false);
+        assertEquals(0, doc.duplicateSelected());
+        Element copy = doc.selected().getFirst();
+        assertEquals("custom_button_2", copy.id);
+
+        doc.select(copy.id, false);
+        assertEquals(0, doc.duplicateSelected());
+        Element copyOfCopy = doc.selected().getFirst();
+        assertEquals("custom_button_3", copyOfCopy.id);
+
+        doc.select(own.id, false);
+        doc.copy();
+        assertEquals(0, doc.paste());
+        assertEquals("custom_button_4", doc.selected().getFirst().id);
+
+        // An id already doubled by the old bug comes back to one prefix.
+        assertEquals(0, doc.insert(List.of(element("custom_custom_widget_1", ElementType.BUTTON, 120, 120, 40, 12))));
+        assertEquals("custom_widget_1", doc.selected().getFirst().id);
+
+        // A plugin element pasted in still gets the prefix, exactly once.
+        assertEquals(0, doc.insert(List.of(element("thing_3", ElementType.BUTTON, 130, 130, 40, 12))));
+        assertEquals("custom_thing_1", doc.selected().getFirst().id);
+
+        List<String> ids = doc.gui().elements.stream().map(e -> e.id).toList();
+        assertEquals(ids.size(), ids.stream().distinct().count(), "every copy has its own id");
+        for (String id : ids) {
+            if (!id.startsWith(EditPolicy.CUSTOM_PREFIX)) continue;
+            assertFalse(id.startsWith(EditPolicy.CUSTOM_PREFIX + EditPolicy.CUSTOM_PREFIX), id);
+            assertTrue(Ids.isValid(id), id);
+        }
+        assertEquals(List.of(), ProvidedGuiMerge.violations(base(), base().editPolicy, GuiCodec.copy(doc.gui())));
     }
 
     @Test
