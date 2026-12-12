@@ -70,7 +70,7 @@ InstallResult result = extension.installGui(json, plugin.getPluginMeta().getVers
 
 A button with `"type": "call"` and `"ref": "demo:bump"` runs your handler. The id matches `[a-z0-9_]{1,32}`.
 
-`ActionInfo(label, description, permission)` is what the editor shows. If `permission` is set to a non-blank value, the clicker needs it, and so does a creator who adds the action to a button. A null or blank `permission` means no permission: anyone with access to the GUI may click, and adding the action to a button needs `mygui.command.console`.
+`ActionInfo(label, description, permission)` is what the editor shows. A click runs the handler only when the clicker has both permissions that are set: the `ActionInfo` permission and the button's own `permission` from the GUI file. A null or blank `ActionInfo` permission counts as none, so anyone with access to the GUI may click unless the button sets its own permission. A creator who adds the action to a button needs the `ActionInfo` permission or, when that permission is null or blank, `mygui.command.console`; the creator does not need the button's own permission.
 
 ```java
 private ClickResult bump(ClickContext click) {
@@ -278,7 +278,7 @@ When your plugin is gone, the locks end: admins can delete the GUI, and the serv
 ## Rules for handlers and sources
 
 - **Main thread:** every API method except `apiVersion` must run on the server's main thread and throws `IllegalStateException` elsewhere. Handlers, values and lists are called there too. Do long work on another thread, in an `asyncAction` or by coming back through the scheduler to call `refresh` or `toast`. Anything over 50 ms is logged with your plugin's name.
-- **Check your own objects:** MyGUI checks that the GUI is open, the access rule, `ActionInfo.permission`, the time between clicks and the cooldown. Only you know whether this player may touch the object in `params` or `args`, so check that in every handler. Values and lists must not reveal another player's objects.
+- **Check your own objects:** MyGUI checks that the GUI is open, the access rule, `ActionInfo.permission`, the button's own `permission` from the file, the time between clicks and the cooldown. Only you know whether this player may touch the object in `params` or `args`, so check that in every handler. Values and lists must not reveal another player's objects.
 - **Free text is untrusted:** `inputs` and `args` may hold anything a player typed into a text field. The field's rules have been checked, but treat the text as data, and never build a command or file name from it.
 - **Hand-edited files:** an admin can change `guis/<id>.json` directly and such a GUI still loads, so `args` may differ from what your file says.
 - **Exceptions:** an exception in a handler, or a future that fails, is caught and logged, and the player sees a generic error. Don't use exceptions for expected refusals, return `ClickResult.error` instead.
