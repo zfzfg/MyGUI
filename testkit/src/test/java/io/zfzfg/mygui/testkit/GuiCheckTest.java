@@ -35,6 +35,22 @@ class GuiCheckTest {
     }
 
     @Test
+    void invalidNamespacesAreRejectedLikeRegister() {
+        // register() only accepts [a-z0-9_]{1,16}, so forNamespace must refuse the rest at once
+        String[] invalid = {null, "", "   ", "Demo", "demo-ns", "demo ns", "demo!",
+                "Demo_Namespace_Too_Long!!", "abcdefghijklmnopq"};
+        for (String namespace : invalid) {
+            IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                    () -> GuiCheck.forNamespace(namespace), String.valueOf(namespace));
+            assertTrue(error.getMessage().contains("[a-z0-9_]{1,16}"), error.getMessage());
+        }
+        // Boundaries of the same pattern stay valid
+        assertNotNull(GuiCheck.forNamespace("a"));
+        assertNotNull(GuiCheck.forNamespace("a1_b2"));
+        assertNotNull(GuiCheck.forNamespace("abcdefghijklmnop"));
+    }
+
+    @Test
     void whatItDoesntRegisterIsNamed() {
         GuiCheck check = GuiCheck.forNamespace("demo");
         assertTrue(check.check(gui(CALL)).toString().contains("mygui.validation.call_missing"));

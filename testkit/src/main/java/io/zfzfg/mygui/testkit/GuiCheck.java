@@ -15,6 +15,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Runs a plugin's GUI file through the checks {@code installGui} runs, without a server, so a mistake fails a unit test.
@@ -33,6 +34,8 @@ import java.util.Set;
  * server accepts it when that plugin is registered. {@code lists(...)} and {@code guis(...)}, by contrast, take full names.
  */
 public final class GuiCheck {
+    // The namespace pattern of ExtensionRegistry.register in server-core. Keep the two in sync.
+    private static final Pattern NAMESPACE = Pattern.compile("[a-z0-9_]{1,16}");
     // The names the server registers itself, see BuiltinDataSources in server-core. Keep the two in sync.
     private static final Set<String> BUILTIN_SOURCES = Set.of(
             "online_players", "top_kills", "top_deaths", "top_play_time", "top_jumps");
@@ -46,7 +49,10 @@ public final class GuiCheck {
         this.namespace = namespace;
     }
 
+    /** @throws IllegalArgumentException when the namespace does not match [a-z0-9_]{1,16}, like {@code register()} on the server */
     public static GuiCheck forNamespace(String namespace) {
+        if (namespace == null || !NAMESPACE.matcher(namespace).matches())
+            throw new IllegalArgumentException("Namespace must match [a-z0-9_]{1,16}: " + namespace);
         return new GuiCheck(namespace);
     }
 
