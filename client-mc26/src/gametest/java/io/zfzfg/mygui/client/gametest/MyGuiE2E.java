@@ -59,6 +59,7 @@ import java.lang.reflect.Field;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -99,6 +100,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         actions(ctx);
         inputReachesTheCommand(ctx);
         fadingImage(ctx);
+        brokenTexture(ctx);
         lookSurvivesPreview(ctx);
         shortcuts(ctx);
         listPopupStartsOnTheSelectedOption(ctx);
@@ -669,6 +671,39 @@ public class MyGuiE2E implements FabricClientGameTest {
         ctx.takeScreenshot("fade_image");
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(5);
+    }
+
+    /** A hash-matching file that is no PNG is tried once, then remembered as broken until the disconnect clears it. */
+    private void brokenTexture(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> {
+            try {
+                byte[] garbage = "not a png".getBytes(StandardCharsets.UTF_8);
+                String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(garbage));
+                TextureLoader.putLocal(hash, garbage); // the cache accepts it (hash matches), decoding fails
+                assertTextureState("BROKEN", hash, true);
+                for (int i = 0; i < 3; i++) {
+                    if (TextureLoader.get(hash) != null) throw new AssertionError("broken texture must stay a placeholder");
+                }
+                assertTextureState("BROKEN", hash, true);
+                assertTextureState("PENDING", hash, false);
+                assertTextureState("REQUESTED", hash, false);
+                TextureLoader.reset(); // disconnect: one new try is allowed
+                assertTextureState("BROKEN", hash, false);
+                if (TextureLoader.get(hash) != null) throw new AssertionError("broken texture must stay a placeholder");
+                assertTextureState("BROKEN", hash, true);
+                assertTextureState("PENDING", hash, false);
+            } catch (NoSuchAlgorithmException | IllegalAccessException | NoSuchFieldException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.waitTicks(5);
+    }
+
+    private static void assertTextureState(String field, String hash, boolean expected) throws IllegalAccessException, NoSuchFieldException {
+        Field f = TextureLoader.class.getDeclaredField(field);
+        f.setAccessible(true);
+        boolean actual = ((Collection<?>) f.get(null)).contains(hash);
+        if (actual != expected) throw new AssertionError(field + " contains " + hash + ": expected " + expected + " but was " + actual);
     }
 
     private void shortcuts(ClientGameTestContext ctx) {

@@ -31,6 +31,8 @@ public final class TextureLoader {
     private static final Map<String, int[]> SIZES = new HashMap<>();
     private static final Set<String> REQUESTED = new LinkedHashSet<>();
     private static final Set<String> PENDING = new LinkedHashSet<>();
+    /** Hashes whose PNG could not be decoded this session: tried once, then placeholder only until {@link #reset()}. */
+    private static final Set<String> BROKEN = new LinkedHashSet<>();
     private static final ChunkAssembler ASSEMBLER = new ChunkAssembler(64, Limits.MAX_TEXTURE_BYTES);
     private static TextureCache cache;
 
@@ -46,9 +48,13 @@ public final class TextureLoader {
         if (!Ids.isHash(hash)) return null;
         Identifier id = LOADED.get(hash);
         if (id != null) return id;
-        if (REQUESTED.contains(hash) || PENDING.contains(hash)) return null; // nicht jeden Frame die Platte fragen
+        if (BROKEN.contains(hash) || REQUESTED.contains(hash) || PENDING.contains(hash)) return null; // nicht jeden Frame die Platte fragen
         Optional<byte[]> local = cache.read(hash);
-        if (local.isPresent() && register(hash, local.get())) return LOADED.get(hash);
+        if (local.isPresent()) {
+            // register() remembers undecodable data as BROKEN, so a bad cache file is neither retried nor re-logged every frame
+            if (register(hash, local.get())) return LOADED.get(hash);
+            return null;
+        }
         PENDING.add(hash);
         return null;
     }
@@ -100,10 +106,11 @@ public final class TextureLoader {
         return cache == null || !Ids.isHash(hash) ? Optional.empty() : cache.read(hash);
     }
 
-    /** Nach dem Verlassen des Servers: offene Anfragen vergessen, geladene Texturen behalten. */
+    /** Nach dem Verlassen des Servers: offene Anfragen und als kaputt gemerkte Texturen vergessen, geladene Texturen behalten. */
     public static void reset() {
         REQUESTED.clear();
         PENDING.clear();
+        BROKEN.clear();
     }
 
     private static boolean register(String hash, byte[] png) {
@@ -115,6 +122,7 @@ public final class TextureLoader {
             LOADED.put(hash, id);
             return true;
         } catch (IOException | RuntimeException e) {
+            BROKEN.add(hash); // the hash matches the data, so re-requesting would only fetch the same undecodable PNG again
             MyGuiClient.LOG.warn("Could not load texture {}: {}", hash, e.getMessage());
             return false;
         }
