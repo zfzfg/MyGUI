@@ -263,7 +263,7 @@ Ein Slider, Schalter oder Textfeld löst nie selbst einen Befehl aus. Ein Knopf 
 
 **Werte behalten (`persist`):** Der Creator schaltet es pro Slider, Schalter oder Zahlenfeld ein, ein neues Recht gibt es nicht. `gui.click` und `gui.closed` tragen die Werte in `persist`, denn ein Schließen-Knopf lässt den Server schließen, und danach kommt kein `gui.closed`. Der Server prüft gegen die gespeicherte GUI und schreibt nur bei einer Änderung. Der Wert gilt nur in dieser GUI. Passt er nach einer GUI-Änderung nicht mehr, wird er beim Slider eingepasst, beim Zahlenfeld gilt wieder der Startwert.
 
-**Noch nicht gebaut, jeweils eine eigene Entscheidung:** Formulare mit Freitext (neue Aktionsart, Ziel, Begrenzung, Moderation), Suche in Listen, Rechnungen wie eine Preisanzeige, Vorlagen mit eigenen Feldgrenzen, behaltene Werte in anderen GUIs, Fortschrittsbalken.
+**Noch nicht gebaut, jeweils eine eigene Entscheidung:** Formulare mit Freitext (neue Aktionsart, Ziel, Begrenzung, Moderation), Suche in Listen, Rechnungen wie eine Preisanzeige, Vorlagen mit eigenen Feldgrenzen, behaltene Werte in anderen GUIs.
 
 ### Einfügbare Werte im Editor
 
