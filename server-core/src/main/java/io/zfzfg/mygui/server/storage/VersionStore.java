@@ -366,7 +366,7 @@ public final class VersionStore {
 
     public synchronized boolean deleteGui(String id) throws IOException {
         if (!Ids.isValid(id)) return false;
-        boolean had = indexes.remove(id) != null;
+        boolean had = indexes.containsKey(id);
         Path folder = dir.resolve(id);
         if (Files.isDirectory(folder)) {
             try (Stream<Path> walk = Files.walk(folder)) {
@@ -381,6 +381,8 @@ public final class VersionStore {
                 throw e.getCause();
             }
         }
+        // Only after the folder is gone: a failed delete must keep the history in memory, matching the files.
+        indexes.remove(id);
         return had;
     }
 

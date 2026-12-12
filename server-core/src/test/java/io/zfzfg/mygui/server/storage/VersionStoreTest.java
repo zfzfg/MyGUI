@@ -3,6 +3,7 @@ package io.zfzfg.mygui.server.storage;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.model.GuiDefinition;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -10,7 +11,11 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -472,6 +477,54 @@ class VersionStoreTest {
         assertFalse(Files.exists(folder()));
         assertFalse(versions.deleteGui("shop"));
         assertFalse(versions.deleteGui("../x"));
+    }
+
+    /** A folder that cannot be emptied must not lose its in-memory history either. */
+    @Test
+    void failedDeleteGuiKeepsVersionHistoryInMemory() throws Exception {
+        release("one");
+        draft("two");
+        Path folder = folder();
+        PosixFileAttributeView view = Files.getFileAttributeView(folder, PosixFileAttributeView.class);
+        Assumptions.assumeTrue(view != null, "POSIX permissions are needed to make the folder read-only");
+        Set<PosixFilePermission> writable = view.readAttributes().permissions();
+        Set<PosixFilePermission> readOnly = EnumSet.copyOf(writable);
+        readOnly.remove(PosixFilePermission.OWNER_WRITE);
+        readOnly.remove(PosixFilePermission.GROUP_WRITE);
+        readOnly.remove(PosixFilePermission.OTHERS_WRITE);
+        view.setPermissions(readOnly);
+        try {
+            // Root ignores the mode bits, so only keep the test where the folder really blocks deletes.
+            boolean blocked;
+            try {
+                Path probe = Files.createFile(folder.resolve("probe"));
+                Files.delete(probe);
+                blocked = false;
+            } catch (IOException e) {
+                blocked = true;
+            }
+            Assumptions.assumeTrue(blocked, "a read-only folder does not block deletes here");
+
+            assertThrows(IOException.class, () -> versions.deleteGui("shop"));
+            assertTrue(versions.has("shop"), "a failed delete must keep the history in memory, matching the files");
+            assertEquals(2, versions.latestNumber("shop"));
+            assertEquals(2, versions.versionCount("shop"));
+            assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+            assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+            assertEquals("two", versions.get("shop", 2).orElseThrow().title);
+            assertTrue(Files.exists(folder.resolve("1.json")));
+            assertTrue(Files.exists(folder.resolve("2.json")));
+            assertTrue(Files.exists(folder.resolve("index.json")));
+        } finally {
+            view.setPermissions(writable);
+        }
+
+        assertTrue(versions.deleteGui("shop"));
+        assertFalse(versions.has("shop"));
+        assertEquals(0, versions.latestNumber("shop"));
+        assertEquals(0, versions.versionCount("shop"));
+        assertFalse(Files.exists(folder));
+        assertFalse(versions.deleteGui("shop"), "a successful delete reports true only once");
     }
 
     @Test
