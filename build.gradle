@@ -131,6 +131,19 @@ tasks.register('checkLang') {
         def usedMessages = sources.findAll { it.path.contains('server-paper') || it.path.contains('server-core') }.collectMany { f ->
             (f.getText('UTF-8') =~ /(?:\bmsg|messages\(\)|platform)\.(?:send|get|message|plain)\([^"\n]*"([a-z0-9_]+)"/).collect { it[1] }
         }.toSet()
+        // messageKey() returns chat keys that no literal send call names, so check its return values too.
+        // Its protocol keys contain dots, so only the short chat keys match the pattern below.
+        def commandFile = sources.find { it.name == 'MyGuiCommand.java' }
+        def commandText = commandFile ? commandFile.getText('UTF-8') : ''
+        def messageKeyStart = commandText.indexOf('String messageKey(String key)')
+        def messageKeyEnd = messageKeyStart < 0 ? -1 : commandText.indexOf('\n    }', messageKeyStart)
+        if (messageKeyEnd < 0) {
+            problems << 'code: MyGuiCommand.messageKey not found; its returned message keys cannot be checked'
+        } else {
+            def returnedKeys = (commandText.substring(messageKeyStart, messageKeyEnd) =~ /"([a-z0-9_]+)"/).collect { it[1] }
+            if (returnedKeys.isEmpty()) problems << 'code: MyGuiCommand.messageKey returns no literal message keys; they cannot be checked'
+            else usedMessages.addAll(returnedKeys)
+        }
         (usedMessages - enMsg.keySet()).each { problems << "code: $it is not in messages_en.properties" }
 
         // plugin.yml has to declare every node: only then do its defaults and children apply
