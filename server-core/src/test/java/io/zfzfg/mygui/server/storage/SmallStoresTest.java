@@ -39,6 +39,39 @@ class SmallStoresTest {
     }
 
     @Test
+    void accessFileWithASchemaThisVersionDoesNotWriteIsBroken() throws Exception {
+        Path future = dir.resolve("future.meta.json");
+        byte[] futureBytes = "{\"schema\":99,\"open\":{\"mode\":\"all\"}}".getBytes(StandardCharsets.UTF_8);
+        Files.write(future, futureBytes);
+        Files.writeString(dir.resolve("zero.meta.json"), "{\"schema\":0,\"open\":{\"mode\":\"all\"}}");
+        Files.writeString(dir.resolve("current.meta.json"), "{\"schema\":1,\"open\":{\"mode\":\"permission\",\"permission\":\"mygui.shop\"}}");
+        Files.writeString(dir.resolve("legacy.meta.json"), "{\"open\":{\"mode\":\"all\"}}");
+        GuiMetaStore store = new GuiMetaStore(dir, Logger.getAnonymousLogger());
+
+        List<String> problems = store.loadAll();
+        assertEquals(2, problems.size(), problems.toString());
+        assertTrue(problems.containsAll(List.of("future.meta.json", "zero.meta.json")), problems.toString());
+        for (String id : List.of("future", "zero")) {
+            assertTrue(store.isBroken(id), id);
+            assertEquals(GuiAccess.ADMIN, store.access(id), id);
+            assertTrue(store.has(id), id);
+            assertThrows(IOException.class, () -> store.save(id, GuiAccess.ALL), id);
+        }
+        assertArrayEquals(futureBytes, Files.readAllBytes(future), "the unknown-schema file stays byte-identical");
+
+        assertFalse(store.isBroken("current"));
+        assertEquals(GuiAccess.Mode.PERMISSION, store.access("current").mode());
+        assertEquals("mygui.shop", store.access("current").permission());
+        store.save("current", GuiAccess.ALL);
+        assertEquals(GuiAccess.ALL, store.access("current"));
+
+        assertFalse(store.isBroken("legacy"));
+        assertEquals(GuiAccess.ALL, store.access("legacy"));
+        store.save("legacy", GuiAccess.ADMIN);
+        assertEquals(GuiAccess.ADMIN, store.access("legacy"));
+    }
+
+    @Test
     void brokenAccessFileIsNotOverwrittenUntilRepairedAndReloaded() throws Exception {
         Path file = dir.resolve("bad.meta.json");
         byte[] broken = "{ nope".getBytes(StandardCharsets.UTF_8);

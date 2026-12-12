@@ -20,6 +20,8 @@ import java.util.stream.Stream;
 
 /** {@code guis/<id>.meta.json}. Holds only who may open the GUI, never the design or the history. */
 public final class GuiMetaStore {
+    public static final int SCHEMA = 1;
+
     private final Path dir;
     private final Logger log;
     private final Map<String, GuiAccess> cache = new HashMap<>();
@@ -80,7 +82,7 @@ public final class GuiMetaStore {
         open.addProperty("mode", access.mode().wire());
         if (access.permission() != null) open.addProperty("permission", access.permission());
         JsonObject root = new JsonObject();
-        root.addProperty("schema", 1);
+        root.addProperty("schema", SCHEMA);
         root.add("open", open);
         AtomicFiles.write(dir.resolve(id + ".meta.json"), GuiCodec.GSON.toJson(root));
         cache.put(id, access);
@@ -96,6 +98,8 @@ public final class GuiMetaStore {
 
     private static GuiAccess parse(String json) {
         JsonObject root = JsonParser.parseString(json).getAsJsonObject();
+        if (root.has("schema") && !root.get("schema").isJsonNull() && root.get("schema").getAsInt() != SCHEMA)
+            throw new IllegalStateException("schema");
         JsonObject open = root.getAsJsonObject("open");
         if (open == null || !open.has("mode")) throw new IllegalStateException("open");
         String permission = open.has("permission") && !open.get("permission").isJsonNull() ? open.get("permission").getAsString() : null;
