@@ -79,13 +79,13 @@ class ValidatorRulesTest {
     @Test
     void aProgressBarIsCheckedLikeARange() {
         assertEquals(List.of(), stateIssues(ElementType.PROGRESS, e -> {
-            e.value = 500.0;
+            e.value = 50.0;
             e.bind = new Element.Bindings();
             e.bind.value = "param.v";
             e.bind.min = "param.lo";
             e.bind.max = "param.hi";
             e.bind.variant = "param.state";
-        }), "a value outside the range is only drawn full");
+        }));
         assertTrue(stateIssues(ElementType.PROGRESS, e -> {
             e.min = 10.0;
             e.max = 5.0;
@@ -96,6 +96,41 @@ class ValidatorRulesTest {
             e.bind.enabled = "param.a";
         }).contains("mygui.validation.bind_type"));
         assertFalse(InputRules.isInput(new Element("p", ElementType.PROGRESS, new Rect())), "nothing for a click to read");
+    }
+
+    @Test
+    void aProgressValueMustStayInsideItsRange() {
+        assertEquals(List.of("mygui.validation.input_value"), stateIssues(ElementType.PROGRESS, e -> {
+            e.min = 50.0;
+            e.max = 60.0;
+            e.value = 5.0;
+        }));
+        assertEquals(List.of("mygui.validation.input_value"), stateIssues(ElementType.PROGRESS, e -> {
+            e.min = 50.0;
+            e.max = 60.0;
+            e.value = 61.0;
+        }));
+        assertEquals(List.of("mygui.validation.input_value"), stateIssues(ElementType.PROGRESS, e -> {
+            e.max = 10.0;
+            e.value = 999.0;
+        }));
+        assertEquals(List.of("mygui.validation.input_value"), stateIssues(ElementType.PROGRESS, e -> e.value = -1.0),
+                "below the default range");
+        assertEquals(List.of("mygui.validation.input_value"), stateIssues(ElementType.PROGRESS, e -> e.value = 101.0),
+                "above the default range");
+        assertEquals(List.of(), stateIssues(ElementType.PROGRESS, e -> e.value = null));
+        assertEquals(List.of(), stateIssues(ElementType.PROGRESS, e -> e.value = 0.0));
+        assertEquals(List.of(), stateIssues(ElementType.PROGRESS, e -> e.value = 100.0));
+        assertEquals(List.of(), stateIssues(ElementType.PROGRESS, e -> {
+            e.min = 50.0;
+            e.max = 60.0;
+            e.value = 50.0;
+        }));
+        assertEquals(List.of(), stateIssues(ElementType.PROGRESS, e -> {
+            e.min = 50.0;
+            e.max = 60.0;
+            e.value = 60.0;
+        }));
     }
 
     @Test

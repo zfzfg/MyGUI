@@ -211,7 +211,7 @@ public final class GuiValidator {
             out.add(new ValidationIssue(id, "mygui.validation.slider_range"));
         else if (ranged && e.step != null && (e.step < 1 || e.step > InputRules.max(e) - InputRules.min(e)))
             out.add(new ValidationIssue(id, "mygui.validation.input_step"));
-        if (slider && e.value != null && (e.value < InputRules.min(e) || e.value > InputRules.max(e)))
+        if ((slider || e.type == ElementType.PROGRESS) && e.value != null && (e.value < InputRules.min(e) || e.value > InputRules.max(e)))
             out.add(new ValidationIssue(id, "mygui.validation.input_value"));
         if (e.maxLength != null && (e.maxLength < 1 || e.maxLength > Limits.MAX_TEXT_LENGTH))
             out.add(new ValidationIssue(id, "mygui.validation.input_length", Limits.MAX_TEXT_LENGTH));
