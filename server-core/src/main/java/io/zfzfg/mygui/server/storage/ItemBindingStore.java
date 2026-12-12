@@ -96,8 +96,9 @@ public final class ItemBindingStore {
     /** @return false when that item had no binding */
     public synchronized boolean clear(String material) throws IOException {
         if (!validMaterial(material) || broken.contains(material)) return false;
-        boolean had = guiOf.remove(material) != null;
+        boolean had = guiOf.containsKey(material);
         boolean file = Files.deleteIfExists(dir.resolve(material + ".json"));
+        guiOf.remove(material);
         return had || file;
     }
 

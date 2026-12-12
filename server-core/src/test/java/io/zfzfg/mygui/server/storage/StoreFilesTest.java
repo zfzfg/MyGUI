@@ -57,6 +57,26 @@ class StoreFilesTest {
     }
 
     @Test
+    void aFailedGuiDeleteKeepsTheGui() throws Exception {
+        Files.writeString(dir.resolve("shop.json"), guiJson("shop", ""));
+        GuiStore store = new GuiStore(dir, Logger.getLogger("test"));
+        store.loadAll();
+        assertTrue(store.has("shop"));
+        Path file = dir.resolve("shop.json");
+        Files.delete(file);
+        Files.createDirectory(file);
+        Files.writeString(file.resolve("child"), "x");
+
+        assertThrows(IOException.class, () -> store.delete("shop"));
+        assertTrue(store.has("shop"), "a failed delete keeps the GUI, matching the file");
+
+        Files.delete(file.resolve("child"));
+        Files.delete(file);
+        assertTrue(store.delete("shop"));
+        assertFalse(store.has("shop"));
+    }
+
+    @Test
     void textureStoreRepairsATruncatedFile() throws Exception {
         TextureStore store = new TextureStore(dir);
         String hash = store.store(png());

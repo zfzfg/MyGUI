@@ -77,8 +77,8 @@ public final class GuiMetaStore {
 
     public synchronized void delete(String id) throws IOException {
         if (!Ids.isValid(id)) return;
-        cache.remove(id);
         Files.deleteIfExists(dir.resolve(id + ".meta.json"));
+        cache.remove(id);
     }
 
     private static GuiAccess parse(String json) {

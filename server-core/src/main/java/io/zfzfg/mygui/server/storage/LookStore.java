@@ -117,8 +117,8 @@ public final class LookStore {
         if (!Ids.isValid(id)) throw new IllegalArgumentException("id");
         if (broken.contains(id)) throw new IOException("Not overwriting the broken look file " + id);
         if (look == null || look.empty()) {
-            cache.remove(id);
             Files.deleteIfExists(dir.resolve(id + ".json"));
+            cache.remove(id);
         } else {
             JsonObject root = new JsonObject();
             root.addProperty("schema", SCHEMA);

@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.server.storage;
 
+import io.zfzfg.mygui.common.MenuKey;
 import io.zfzfg.mygui.server.RateLimiter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -138,6 +139,94 @@ class SmallStoresTest {
         assertTrue(again.loadAll().isEmpty());
         assertEquals("Shop", again.title("economy"), "the failed rename and delete never reached the file");
         assertEquals("Other", again.title("other"));
+    }
+
+    /** Replaces a file with a non-empty directory, so deleting it fails. */
+    private static void block(Path file) throws IOException {
+        Files.deleteIfExists(file);
+        Files.createDirectory(file);
+        Files.writeString(file.resolve("child"), "x");
+    }
+
+    private static void unblock(Path file) throws IOException {
+        Files.delete(file.resolve("child"));
+        Files.delete(file);
+    }
+
+    @Test
+    void aFailedAccessDeleteKeepsTheStoredRule() throws Exception {
+        GuiMetaStore store = new GuiMetaStore(dir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("shop", GuiAccess.ADMIN);
+        Path file = dir.resolve("shop.meta.json");
+        block(file);
+
+        assertThrows(IOException.class, () -> store.delete("shop"));
+        assertEquals(GuiAccess.ADMIN, store.access("shop"), "a failed delete must not open the GUI");
+        assertTrue(store.has("shop"));
+
+        unblock(file);
+        store.delete("shop");
+        assertEquals(GuiAccess.ALL, store.access("shop"));
+        assertFalse(Files.exists(file));
+    }
+
+    @Test
+    void aFailedLookClearKeepsTheLookAndItsAlias() throws Exception {
+        Path lookDir = dir.resolve("look");
+        LookStore store = new LookStore(lookDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("shop", new LookStore.Look("store", null, null));
+        Path file = lookDir.resolve("shop.json");
+        block(file);
+
+        assertThrows(IOException.class, () -> store.save("shop", LookStore.Look.EMPTY));
+        assertEquals("store", store.get("shop").alias());
+        assertEquals("shop", store.aliasOwner("store"));
+
+        unblock(file);
+        store.save("shop", LookStore.Look.EMPTY);
+        assertTrue(store.get("shop").empty());
+        assertNull(store.aliasOwner("store"));
+        assertFalse(Files.exists(file));
+    }
+
+    @Test
+    void aFailedItemClearKeepsTheBinding() throws Exception {
+        Path itemDir = dir.resolve("items");
+        ItemBindingStore store = new ItemBindingStore(itemDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.bind("stone", "shop");
+        Path file = itemDir.resolve("stone.json");
+        block(file);
+
+        assertThrows(IOException.class, () -> store.clear("stone"));
+        assertEquals("shop", store.guiOf("stone"), "a failed clear keeps the binding");
+
+        unblock(file);
+        assertTrue(store.clear("stone"));
+        assertNull(store.guiOf("stone"));
+        assertFalse(Files.exists(file));
+    }
+
+    @Test
+    void aFailedKeyClearKeepsTheBinding() throws Exception {
+        Path keyDir = dir.resolve("keys");
+        KeyBindingStore store = new KeyBindingStore(keyDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        assertNull(store.bind(MenuKey.GUI, "shop", MenuKey.chord("key.keyboard.r", List.of(), false)));
+        Path file = keyDir.resolve("gui").resolve("shop.json");
+        block(file);
+
+        assertThrows(IOException.class, () -> store.clear(MenuKey.GUI, "shop"));
+        assertNotNull(store.get(MenuKey.GUI, "shop"), "a failed clear keeps the binding");
+        assertThrows(IOException.class, () -> store.removeGui("shop"));
+        assertNotNull(store.get(MenuKey.GUI, "shop"), "a failed removeGui keeps the binding");
+
+        unblock(file);
+        assertTrue(store.clear(MenuKey.GUI, "shop"));
+        assertNull(store.get(MenuKey.GUI, "shop"));
+        assertFalse(Files.exists(file));
     }
 
     @Test

@@ -93,9 +93,10 @@ public final class GuiStore {
     /** Removes the GUI file and a sibling meta file so a reused id does not inherit old rules. */
     public synchronized boolean delete(String id) throws IOException {
         if (!Ids.isValid(id)) return false;
-        boolean had = guis.remove(id) != null;
+        boolean had = guis.containsKey(id);
         boolean file = Files.deleteIfExists(dir.resolve(id + ".json"));
         Files.deleteIfExists(dir.resolve(id + ".meta.json"));
+        guis.remove(id);
         return had || file;
     }
 }

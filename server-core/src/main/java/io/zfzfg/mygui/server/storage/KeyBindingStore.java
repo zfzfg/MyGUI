@@ -98,8 +98,9 @@ public final class KeyBindingStore {
     public synchronized boolean clear(String kind, String id) throws IOException {
         String ref = MenuKey.ref(kind, id);
         if (ref == null || broken.containsKey(ref)) return false;
-        boolean had = active.remove(ref) != null;
+        boolean had = active.containsKey(ref);
         boolean file = Files.deleteIfExists(file(kind, id));
+        active.remove(ref);
         return had || file;
     }
 
@@ -107,9 +108,9 @@ public final class KeyBindingStore {
     public synchronized void removeGui(String guiId) throws IOException {
         if (!Ids.isValid(guiId)) return;
         String ref = MenuKey.ref(MenuKey.GUI, guiId);
+        Files.deleteIfExists(root.resolve("gui").resolve(guiId + ".json"));
         active.remove(ref);
         broken.remove(ref);
-        Files.deleteIfExists(root.resolve("gui").resolve(guiId + ".json"));
     }
 
     private void read(Path file, List<String> problems) {
