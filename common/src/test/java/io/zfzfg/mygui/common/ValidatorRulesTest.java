@@ -736,6 +736,18 @@ class ValidatorRulesTest {
     void linkAndOpenGuiTargets() {
         accepted(action(ActionType.OPEN_URL, a -> a.url = "https://example.com"));
         rejected("mygui.validation.url", action(ActionType.OPEN_URL, a -> a.url = "file:///x"));
+        accepted(action(ActionType.OPEN_URL, a -> {
+            a.url = "https://example.com";
+            a.permission = "shop.vip";
+        }));
+        accepted(action(ActionType.OPEN_URL, a -> {
+            a.url = "https://example.com";
+            a.permission = " ";
+        }));
+        rejected("mygui.validation.permission", action(ActionType.OPEN_URL, a -> {
+            a.url = "https://example.com";
+            a.permission = "A.* BAD";
+        }));
         accepted(action(ActionType.OPEN_GUI, a -> a.ref = "other"));
         rejected("mygui.validation.action_ref", action(ActionType.OPEN_GUI, a -> a.ref = "Bad Id"));
 

@@ -627,6 +627,53 @@ class ButtonCommandsTest {
         assertEquals(good.url, last().str("url"));
     }
 
+    @Test
+    void linkClickChecksItsOwnPermission() throws Exception {
+        Action action = new Action(ActionType.OPEN_URL, null);
+        action.url = "https://example.com/secret";
+        action.permission = "shop.vip";
+        action.whenDenied = "disabled";
+        assertNull(save(buttonGui("shop", "buy", action), true));
+        open();
+        assertEquals(Boolean.TRUE, GuiCodec.fromTree(last().obj("gui")).find("buy").orElseThrow().disabled,
+                "whenDenied greys out the link button the player may not run");
+        int mark = platform.sent.size();
+        click("shop", "buy");
+        assertEquals("mygui.error.no_permission", last().str("key"));
+        assertTrue(sentSince(mark).stream().noneMatch(e -> Protocol.GUI_OPEN_URL.equals(e.type())));
+
+        platform.perms.add("shop.vip");
+        clock.addAndGet(Limits.MIN_CLICK_GAP_MS);
+        server.openGui(MyGuiServerTest.P, "shop", false);
+        assertNull(GuiCodec.fromTree(last().obj("gui")).find("buy").orElseThrow().disabled);
+        click("shop", "buy");
+        assertEquals(Protocol.GUI_OPEN_URL, last().type());
+        assertEquals(action.url, last().str("url"));
+    }
+
+    @Test
+    void linkButtonHiddenWhenDenied() throws Exception {
+        Action action = new Action(ActionType.OPEN_URL, null);
+        action.url = "https://example.com/secret";
+        action.permission = "shop.vip";
+        action.whenDenied = "hidden";
+        assertNull(save(buttonGui("shop", "buy", action), true));
+        open();
+        assertTrue(GuiCodec.fromTree(last().obj("gui")).find("buy").isEmpty(),
+                "whenDenied hides the link button the player may not run");
+        int mark = platform.sent.size();
+        click("shop", "buy");
+        assertTrue(sentSince(mark).stream().noneMatch(e -> Protocol.GUI_OPEN_URL.equals(e.type())));
+
+        platform.perms.add("shop.vip");
+        clock.addAndGet(Limits.MIN_CLICK_GAP_MS);
+        server.openGui(MyGuiServerTest.P, "shop", false);
+        assertTrue(GuiCodec.fromTree(last().obj("gui")).find("buy").isPresent());
+        click("shop", "buy");
+        assertEquals(Protocol.GUI_OPEN_URL, last().type());
+        assertEquals(action.url, last().str("url"));
+    }
+
     private void hello() {
         JsonObject body = new JsonObject();
         body.addProperty("protocol", Protocol.VERSION);

@@ -1001,6 +1001,10 @@ public final class MyGuiServer {
                 if (openFromClick(session, env, action.ref, session.params)) session.lastRun.put(clickKey, now);
             }
             case OPEN_URL -> {
+                if (!mayClick(session.player, action.permission)) {
+                    denyClick(session, env, elementToRun, "url", String.valueOf(action.url));
+                    return;
+                }
                 if (!CommandText.isWebUrl(action.url)) {
                     brokenButton(session, env, "mygui.validation.url", "");
                     return;
@@ -2215,7 +2219,8 @@ public final class MyGuiServer {
         Action action = element.action;
         if (action == null || action.type == null) return false;
         return switch (action.type) {
-            case CLOSE, OPEN_URL -> false;
+            case CLOSE -> false;
+            case OPEN_URL -> !mayClick(player, action.permission);
             case OPEN_GUI -> action.ref != null && !mayOpen(player, action.ref);
             case RUN_PLAYER, RUN_CONSOLE, CALL -> !allowedToRun(player, action);
         };

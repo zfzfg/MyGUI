@@ -364,6 +364,8 @@ public final class GuiValidator {
             case CLOSE -> {}
             case OPEN_URL -> {
                 if (!CommandText.isWebUrl(a.url)) out.add(new ValidationIssue(id, "mygui.validation.url"));
+                if (a.permission != null && !a.permission.isBlank() && !CommandText.isPermission(CommandText.permission(a.permission)))
+                    out.add(new ValidationIssue(id, "mygui.validation.permission"));
             }
             case OPEN_GUI -> {
                 if (!Ids.isValid(a.ref)) out.add(new ValidationIssue(id, "mygui.validation.action_ref"));
