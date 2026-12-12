@@ -27,11 +27,11 @@ public final class TextureStore {
         this.dir = dir;
     }
 
-    public boolean has(String hash) {
+    public synchronized boolean has(String hash) {
         return Ids.isHash(hash) && Files.isRegularFile(dir.resolve(hash + ".png"));
     }
 
-    public Optional<byte[]> read(String hash) throws IOException {
+    public synchronized Optional<byte[]> read(String hash) throws IOException {
         if (!has(hash)) return Optional.empty();
         return Optional.of(Files.readAllBytes(dir.resolve(hash + ".png")));
     }
@@ -40,7 +40,7 @@ public final class TextureStore {
      * @return Hash der gespeicherten (neu kodierten) Datei
      * @throws RejectedException mit Übersetzungsschlüssel, wenn das Bild nicht erlaubt ist
      */
-    public String store(byte[] png) throws RejectedException, IOException {
+    public synchronized String store(byte[] png) throws RejectedException, IOException {
         BufferedImage img = validate(png);
         BufferedImage argb = new BufferedImage(img.getWidth(), img.getHeight(), BufferedImage.TYPE_INT_ARGB);
         java.awt.Graphics graphics = argb.getGraphics();
@@ -53,6 +53,7 @@ public final class TextureStore {
         ImageIO.write(argb, "png", out);
         byte[] clean = out.toByteArray();
         String hash = Chunks.sha256(clean);
+        // The synchronized methods keep parallel stores from racing on AtomicFiles' fixed temp name.
         // Same name means same bytes, so writing again repairs a damaged file and changes nothing else
         AtomicFiles.write(dir.resolve(hash + ".png"), clean);
         return hash;

@@ -14,8 +14,14 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Random;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.zip.CRC32;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -142,6 +148,47 @@ class TextureStoreTest {
         try (var files = Files.list(dir)) {
             assertEquals(1, files.count());
         }
+    }
+
+    @Test
+    void parallelStoresOfTheSameImageDoNotFail() throws Exception {
+        TextureStore store = new TextureStore(dir);
+        byte[] image = png(16, 16);
+        int threads = 8;
+        int storesPerThread = 100;
+        var failures = new ConcurrentLinkedQueue<Throwable>();
+        var hashes = new ConcurrentLinkedQueue<String>();
+        CountDownLatch start = new CountDownLatch(1);
+        var pool = Executors.newFixedThreadPool(threads);
+        try {
+            List<Future<?>> futures = new ArrayList<>();
+            for (int t = 0; t < threads; t++) {
+                futures.add(pool.submit(() -> {
+                    try {
+                        start.await();
+                        for (int i = 0; i < storesPerThread; i++) hashes.add(store.store(image));
+                    } catch (Throwable e) {
+                        failures.add(e);
+                    }
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (Future<?> future : futures) future.get();
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertTrue(failures.isEmpty(), () -> "parallel stores failed: " + failures.peek());
+        assertEquals(threads * storesPerThread, hashes.size());
+        String hash = hashes.peek();
+        assertTrue(hashes.stream().allMatch(hash::equals));
+        assertEquals(hash, Chunks.sha256(Files.readAllBytes(dir.resolve(hash + ".png"))));
+
+        // A sequential store still repairs a damaged file under the same name
+        Files.write(dir.resolve(hash + ".png"), new byte[]{1, 2, 3});
+        assertEquals(hash, store.store(image));
+        assertEquals(hash, Chunks.sha256(Files.readAllBytes(dir.resolve(hash + ".png"))));
     }
 
     @Test
