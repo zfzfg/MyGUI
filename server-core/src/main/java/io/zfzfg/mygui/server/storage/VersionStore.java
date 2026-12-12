@@ -395,15 +395,35 @@ public final class VersionStore {
         T run() throws IOException;
     }
 
-    /** A failed step puts the index in memory back, so it never names a state the disk does not have. */
+    /**
+     * A failed step puts the index in memory back, so it never names a state the disk does not have.
+     * The next-version counter is the exception: a version file written before the failure stays on
+     * disk unindexed, so its number must stay taken, as {@link #readIndex} does after a restart.
+     * Otherwise the next save in this process would reuse the number and overwrite that file.
+     */
     private <T> T keepingIndexOnFailure(String id, Step<T> step) throws IOException {
         Index before = indexes.get(id);
         String snapshot = before == null ? null : GuiCodec.GSON.toJson(before);
         try {
             return step.run();
         } catch (IOException | RuntimeException e) {
-            if (snapshot == null) indexes.remove(id);
-            else indexes.put(id, GuiCodec.GSON.fromJson(snapshot, Index.class));
+            if (snapshot == null) {
+                indexes.remove(id);
+            } else {
+                Index restored = GuiCodec.GSON.fromJson(snapshot, Index.class);
+                Index failed = indexes.get(id);
+                if (failed != null) restored.next = Math.max(restored.next, failed.next);
+                Path folder = dir.resolve(id);
+                if (Files.isDirectory(folder)) {
+                    try {
+                        for (int number : versionNumbers(folder))
+                            restored.next = Math.max(restored.next, number + 1);
+                    } catch (IOException | RuntimeException scanFailure) {
+                        log.warning("Version files of " + id + " could not be listed after a failed save: " + scanFailure.getMessage());
+                    }
+                }
+                indexes.put(id, restored);
+            }
             throw e;
         }
     }

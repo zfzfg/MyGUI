@@ -203,6 +203,33 @@ class VersionStoreTest {
         assertEquals("one", versions.released("shop").orElseThrow().title);
     }
 
+    /** A failed publish leaves its version file behind unindexed; the retry in the same process must not reuse its number. */
+    @Test
+    void retryAfterFailedPublishKeepsTheOrphanVersionFile() throws Exception {
+        release("one");
+        assertThrows(IOException.class, () -> versions.save(gui("two"), null, "u", "n", true, null, g -> {
+            throw new IOException("disk full");
+        }));
+
+        assertEquals(1, versions.latestNumber("shop"));
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertEquals(1, versions.versionCount("shop"));
+        byte[] orphan = Files.readAllBytes(folder().resolve("2.json"));
+        assertEquals("two", GuiCodec.fromJson(new String(orphan, java.nio.charset.StandardCharsets.UTF_8)).title);
+        assertNull(versions.meta("shop", 2), "the orphan stays unindexed");
+        assertTrue(versions.get("shop", 2).isEmpty());
+
+        VersionStore.Outcome retry = versions.save(gui("three"), null, "u", "n", true, null, guis::save);
+
+        assertEquals(3, retry.version(), "the retry must use the number after the orphan, like after a restart");
+        assertArrayEquals(orphan, Files.readAllBytes(folder().resolve("2.json")), "the orphan file stays byte-identical");
+        assertNull(versions.meta("shop", 2));
+        assertEquals(3, versions.latestNumber("shop"));
+        assertEquals(Integer.valueOf(3), versions.releasedNumber("shop"));
+        assertEquals("three", versions.released("shop").orElseThrow().title);
+        assertEquals(2, versions.versionCount("shop"));
+    }
+
     @Test
     void failedReleaseKeepsTheOldReleasedVersion() throws Exception {
         release("one");
