@@ -977,23 +977,30 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             draft = null;
             inspectorDirty = true;
         };
+        // Ask first: one misclick on Discard would lose the only copy of the draft. Cancel and Esc keep it.
+        Runnable discardDraft = () -> {
+            String id = doc.gui().id;
+            popup = new ConfirmDialog(Tr.c("mygui.editor.draft.discard.title"), Tr.c("mygui.editor.draft.discard.body"),
+                    Tr.c("mygui.editor.draft.discard.yes"), Tr.c("mygui.editor.draft.discard.no"), true,
+                    () -> deleteDraft(id), () -> popup = null);
+        };
         int discardX = x + w - 4 - discardW;
         int restoreX = discardX - 4 - restoreW;
         if (oneRow) {
             ui.text(found, x + 6, y + 6, Theme.WARNING);
             ui.button(restoreX, y + 3, restoreW, 14, restore, Ui.Kind.PRIMARY, true, null, restoreDraft);
-            ui.button(discardX, y + 3, discardW, 14, discard, Ui.Kind.GHOST, true, null, () -> deleteDraft(doc.gui().id));
+            ui.button(discardX, y + 3, discardW, 14, discard, Ui.Kind.GHOST, true, null, discardDraft);
         } else {
             ui.wrapped(found, x + 6, y + 5, Math.max(1, w - 12), Theme.WARNING);
             int buttonsY = y + 5 + textH + 2;
             if (buttonsSideBySide) {
                 ui.button(restoreX, buttonsY, restoreW, 14, restore, Ui.Kind.PRIMARY, true, null, restoreDraft);
-                ui.button(discardX, buttonsY, discardW, 14, discard, Ui.Kind.GHOST, true, null, () -> deleteDraft(doc.gui().id));
+                ui.button(discardX, buttonsY, discardW, 14, discard, Ui.Kind.GHOST, true, null, discardDraft);
             } else {
                 int rw = Math.min(restoreW, Math.max(0, w - 8));
                 int dw = Math.min(discardW, Math.max(0, w - 8));
                 ui.button(x + w - 4 - rw, buttonsY, rw, 14, restore, Ui.Kind.PRIMARY, true, null, restoreDraft);
-                ui.button(x + w - 4 - dw, buttonsY + 18, dw, 14, discard, Ui.Kind.GHOST, true, null, () -> deleteDraft(doc.gui().id));
+                ui.button(x + w - 4 - dw, buttonsY + 18, dw, 14, discard, Ui.Kind.GHOST, true, null, discardDraft);
             }
         }
     }

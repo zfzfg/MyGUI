@@ -45,6 +45,10 @@
   "mygui.editor.draft.found": "Es gibt einen ungespeicherten Entwurf dieser GUI aus deiner letzten Sitzung.",
   "mygui.editor.draft.restore": "Entwurf laden",
   "mygui.editor.draft.discard": "Verwerfen",
+  "mygui.editor.draft.discard.title": "Entwurf verwerfen?",
+  "mygui.editor.draft.discard.body": "Der Entwurf aus deiner letzten Sitzung wird von diesem Rechner entfernt. Die geöffnete GUI bleibt unverändert.",
+  "mygui.editor.draft.discard.yes": "Entwurf verwerfen",
+  "mygui.editor.draft.discard.no": "Entwurf behalten",
   "mygui.editor.drop.hint": "Wähle zuerst ein Bild oder einen Knopf aus – oder nichts für den Hintergrund – und ziehe das Bild dann erneut hierher.",
 
   "mygui.start.title": "GUI erstellen",

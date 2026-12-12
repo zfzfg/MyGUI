@@ -45,6 +45,10 @@
   "mygui.editor.draft.found": "There's an unsaved draft of this GUI from your last session.",
   "mygui.editor.draft.restore": "Restore",
   "mygui.editor.draft.discard": "Discard",
+  "mygui.editor.draft.discard.title": "Discard draft?",
+  "mygui.editor.draft.discard.body": "The draft from your last session is removed from this computer. The open GUI stays as it is.",
+  "mygui.editor.draft.discard.yes": "Discard draft",
+  "mygui.editor.draft.discard.no": "Keep draft",
   "mygui.editor.drop.hint": "Select an image or button first, or nothing for the background, then drop the image again.",
 
   "mygui.start.title": "Create a GUI",
