@@ -604,19 +604,39 @@ public final class MyGuiServer {
         String owner = providers.owner(guiId);
         if (owner != null && ownerActive(owner)) return CallResult.of("mygui.error.gui_provided", owner);
         int count = versions.versionCount(guiId);
-        versions.deleteGui(guiId);
-        meta.delete(guiId);
-        guis.delete(guiId);
-        providers.delete(guiId);
+        // One blocked file must not stop the rest: a retry cannot resume once the GUI itself is gone.
+        // Finish every step, refresh clients, then report the first failure.
+        IOException failure = null;
+        failure = attempt(failure, () -> versions.deleteGui(guiId));
+        failure = attempt(failure, () -> meta.delete(guiId));
+        failure = attempt(failure, () -> guis.delete(guiId));
+        failure = attempt(failure, () -> providers.delete(guiId));
         // A later GUI with this id must not inherit the alias, group or default. A broken file stays for the admin.
-        if (!looks.isBroken(guiId)) looks.save(guiId, LookStore.Look.EMPTY);
-        items.removeGui(guiId);
-        menuKeys.removeGui(guiId);
-        platform.logger().info(name(actor) + " deleted GUI " + guiId + " (" + count + " versions)");
+        failure = attempt(failure, () -> {
+            if (!looks.isBroken(guiId)) looks.save(guiId, LookStore.Look.EMPTY);
+        });
+        failure = attempt(failure, () -> items.removeGui(guiId));
+        failure = attempt(failure, () -> menuKeys.removeGui(guiId));
+        if (failure == null) platform.logger().info(name(actor) + " deleted GUI " + guiId + " (" + count + " versions)");
         refreshOpen(guiId);
         // Without this, clients keep showing and firing the deleted GUI's key until they rejoin
         broadcastMenuKeys();
+        if (failure != null) throw failure;
         return null;
+    }
+
+    private interface Cleanup {
+        void run() throws IOException;
+    }
+
+    private static IOException attempt(IOException failure, Cleanup step) {
+        try {
+            step.run();
+        } catch (IOException e) {
+            if (failure == null) return e;
+            failure.addSuppressed(e);
+        }
+        return failure;
     }
 
     /** Back to what the plugin ships, as a new released version. Who may open the GUI stays as it is. */

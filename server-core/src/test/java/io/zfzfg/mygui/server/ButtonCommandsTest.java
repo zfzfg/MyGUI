@@ -4,6 +4,7 @@ import io.zfzfg.mygui.api.OpenResult;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.MenuKey;
 import io.zfzfg.mygui.common.model.Action;
 import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.Element;
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -412,6 +414,44 @@ class ButtonCommandsTest {
         assertEquals(4, server.versions().latestNumber("shop"));
         assertTrue(server.deleteGui(MyGuiServerTest.P, "shop"));
         assertFalse(server.versions().has("shop"));
+    }
+
+    @Test
+    void deleteFinishesCleanupAndRefreshWhenLookAndItemFilesAreBlocked() throws Exception {
+        assertNull(save(buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null)), true));
+        platform.items.addAll(java.util.Set.of("dirt", "stone"));
+        assertNull(server.bindItem(null, true, "dirt", "shop"));
+        assertNull(server.bindItem(null, true, "stone", "shop"));
+        assertNull(server.setMenuKey(null, true, MenuKey.GUI, "shop", "r"));
+        open();
+
+        // A non-empty directory where the look file was, and where the dirt binding was.
+        Path look = dir.resolve("look").resolve("shop.json");
+        Files.createDirectory(look);
+        Files.writeString(look.resolve("child"), "x");
+        Path dirt = dir.resolve("items").resolve("dirt.json");
+        Files.deleteIfExists(dirt);
+        Files.createDirectory(dirt);
+        Files.writeString(dirt.resolve("child"), "x");
+
+        int mark = platform.sent.size();
+        assertThrows(IOException.class, () -> server.deleteGui(MyGuiServerTest.P, "shop"));
+
+        assertFalse(server.guis().has("shop"));
+        assertFalse(server.versions().has("shop"));
+        assertFalse(Files.exists(dir.resolve("guis").resolve("shop.json")));
+        assertFalse(Files.exists(dir.resolve("versions").resolve("shop")));
+        assertNull(server.menuKeys().get(MenuKey.GUI, "shop"));
+        assertFalse(Files.exists(dir.resolve("keys").resolve("gui").resolve("shop.json")));
+        // The blocked dirt clear keeps its binding; stone, cleared after it, is gone.
+        assertEquals(java.util.List.of("dirt"), server.boundItems());
+        assertFalse(Files.exists(dir.resolve("items").resolve("stone.json")));
+        assertTrue(Files.isDirectory(look), "the blocked look file stays for the admin");
+
+        var sent = sentSince(mark);
+        assertTrue(sent.stream().anyMatch(e -> Protocol.GUI_CLOSE.equals(e.type())), "the open GUI is closed");
+        Envelope sync = sent.stream().filter(e -> Protocol.KEYS_SYNC.equals(e.type())).findFirst().orElseThrow();
+        assertEquals(0, sync.arr("binds").size(), "the key sync no longer lists the deleted GUI");
     }
 
     @Test

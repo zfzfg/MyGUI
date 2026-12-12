@@ -102,12 +102,25 @@ public final class ItemBindingStore {
         return had || file;
     }
 
-    /** Drops every binding that opens this GUI. A broken file is skipped, so it is not overwritten. */
+    /**
+     * Drops every binding that opens this GUI. A broken file is skipped, so it is not overwritten.
+     * A failed clear does not stop the others; the first failure is thrown at the end.
+     */
     public synchronized void removeGui(String guiId) throws IOException {
         if (guiId == null) return;
         List<String> drop = new ArrayList<>();
         for (var entry : guiOf.entrySet()) if (guiId.equals(entry.getValue())) drop.add(entry.getKey());
-        for (String material : drop) clear(material);
+        drop.sort(String::compareTo);
+        IOException failure = null;
+        for (String material : drop) {
+            try {
+                clear(material);
+            } catch (IOException e) {
+                if (failure == null) failure = e;
+                else failure.addSuppressed(e);
+            }
+        }
+        if (failure != null) throw failure;
     }
 
     private static String parseGui(String json) {
