@@ -219,4 +219,15 @@ class ValueCatalogTest {
         Files.writeString(dir.resolve("NOT VALID.json"), "[]");
         assertFalse(store.names().contains("NOT VALID"));
     }
+
+    @Test
+    void unusableBlockEntriesAreSkippedIndividually(@TempDir Path dir) throws Exception {
+        BlockStore store = new BlockStore(dir);
+        String valid = "{\"id\":\"%s\",\"type\":\"label\",\"rect\":{\"x\":0,\"y\":0,\"w\":1,\"h\":1}}";
+        String badRect = "{\"id\":\"badrect\",\"type\":\"label\",\"rect\":{\"x\":\"no\",\"y\":0,\"w\":1,\"h\":1}}";
+        Files.writeString(dir.resolve("mixed.json"),
+                "[" + valid.formatted("first") + ",\"garbage\",42," + badRect + "," + valid.formatted("second") + "]");
+        List<Element> loaded = store.load("mixed");
+        assertEquals(List.of("first", "second"), loaded.stream().map(e -> e.id).toList());
+    }
 }

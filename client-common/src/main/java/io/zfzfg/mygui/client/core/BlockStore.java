@@ -59,11 +59,15 @@ public final class BlockStore {
         try {
             if (!(JsonParser.parseString(Files.readString(file(name), StandardCharsets.UTF_8)) instanceof JsonArray array)) return out;
             for (JsonElement item : array) {
-                Element e = GuiCodec.GSON.fromJson(item, Element.class);
-                if (e != null && e.id != null && e.type != null && e.rect != null) out.add(e);
+                try {
+                    Element e = GuiCodec.GSON.fromJson(item, Element.class);
+                    if (e != null && e.id != null && e.type != null && e.rect != null) out.add(e);
+                } catch (RuntimeException e) {
+                    // One unusable entry must not lose the rest of the block.
+                }
             }
         } catch (IOException | RuntimeException e) {
-            return new ArrayList<>();
+            return out;
         }
         return out;
     }
