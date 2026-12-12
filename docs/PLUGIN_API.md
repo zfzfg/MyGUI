@@ -273,7 +273,7 @@ While your plugin runs:
 - Versions built on an older file of yours can be viewed but not released, because their handlers may be gone.
 - A duplicate becomes a normal GUI without a policy.
 
-When your plugin is gone, the locks end and the GUI can be edited and deleted like any other.
+When your plugin is gone, the locks end: admins can delete the GUI, and the server no longer checks saved changes against your `editPolicy`, so a GUI whose policy releases something can be edited again. One lock stays: a GUI whose `editPolicy` releases nothing has no editor even then. Duplicate it instead — the duplicate is a normal GUI without a policy and can be edited and deleted like any other.
 
 ## Rules for handlers and sources
 
