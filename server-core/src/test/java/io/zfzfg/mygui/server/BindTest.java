@@ -97,8 +97,13 @@ class BindTest {
     }
 
     private void open(Element... elements) throws Exception {
+        open(0, elements);
+    }
+
+    private void open(int refresh, Element... elements) throws Exception {
         GuiDefinition g = new GuiDefinition();
         g.id = "shop";
+        g.refresh = refresh > 0 ? refresh : null;
         g.size = new GuiDefinition.Size(100, 100);
         g.elements.addAll(List.of(elements));
         Files.createDirectories(dir.resolve("guis"));
@@ -845,6 +850,34 @@ class BindTest {
         assertFalse(v.getAsJsonObject("slider").has("value"));
         assertFalse(v.getAsJsonObject("toggle").has("checked"));
         assertFalse(v.getAsJsonObject("field").has("input"));
+    }
+
+    @Test
+    void liveRefreshResumesOneIntervalAfterTheClockStepsBack() throws Exception {
+        values.put("t", "one");
+        Element label = el("label", ElementType.LABEL);
+        label.text = "{ext:demo.t}";
+        open(1, label);
+        int before = sent(Protocol.GUI_UPDATE).size();
+
+        // Normal cadence: a changed value goes out only once the interval is due
+        values.put("t", "two");
+        t.server.tick();
+        assertEquals(before, sent(Protocol.GUI_UPDATE).size(), "not due yet");
+        t.clock.addAndGet(1000);
+        t.server.tick();
+        assertEquals(before + 1, sent(Protocol.GUI_UPDATE).size(), "due updates go out");
+        assertEquals("two", lastUpdate().getAsJsonObject("values").getAsJsonObject("label").get("text").getAsString());
+
+        // The clock steps back an hour: the wait restarts at the stepped-back time instead of waiting for the old deadline
+        values.put("t", "three");
+        t.clock.addAndGet(-3_600_000);
+        t.server.tick();
+        assertEquals(before + 1, sent(Protocol.GUI_UPDATE).size(), "the step itself sends nothing");
+        t.clock.addAndGet(1000);
+        t.server.tick();
+        assertEquals(before + 2, sent(Protocol.GUI_UPDATE).size(), "one interval after the step the update goes out");
+        assertEquals("three", lastUpdate().getAsJsonObject("values").getAsJsonObject("label").get("text").getAsString());
     }
 
     @Test

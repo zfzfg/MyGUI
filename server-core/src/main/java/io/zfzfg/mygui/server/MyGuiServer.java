@@ -2279,6 +2279,11 @@ public final class MyGuiServer {
         long currentNow = now();
         for (Session session : sessions.values()) {
             if (!session.pending.isEmpty()) expirePending(session, currentNow);
+            // A clock that went back restarts the wait from the stepped-back time, or the refresh stays unreachable until the clock catches up to the old deadline
+            if (session.openGui != null && session.refreshInterval > 0
+                    && currentNow < session.nextRefreshTime - session.refreshInterval * 1000L) {
+                session.nextRefreshTime = currentNow + (session.refreshInterval * 1000L);
+            }
             boolean due = session.openGui != null && session.refreshInterval > 0 && currentNow >= session.nextRefreshTime;
             boolean marked = session.refreshMarked;
             session.refreshMarked = false;
