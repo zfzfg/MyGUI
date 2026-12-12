@@ -144,8 +144,9 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
         for (var entry : byGroup.entrySet()) {
             if (focus == null) y = heading(y, entry.getKey(), top, limit);
             for (JsonObject row : entry.getValue()) {
-                if (y + ROW > top && y < limit) drawRow(row, y, y >= top && y + ROW <= limit);
-                y += ROW + 2;
+                int rowHeight = rowHeight(row);
+                if (y + rowHeight > top && y < limit) drawRow(row, y, y >= top && y + rowHeight <= limit);
+                y += rowHeight + 2;
             }
         }
         if (focus == null) y = packs(y, top, limit);
@@ -178,8 +179,10 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
         String title = row.has("title") ? row.get("title").getAsString() : "";
         String skin = row.has("skin") ? row.get("skin").getAsString() : "";
         String from = row.has("skinFrom") ? row.get("skinFrom").getAsString() : "file";
-        ui.g.fill(6, y, width - 6, y + ROW, Theme.SURFACE);
-        ui.g.outline(6, y, width - 12, ROW, Theme.LINE);
+        boolean stacked = buttonsStacked();
+        int height = rowHeight(row, stacked);
+        ui.g.fill(6, y, width - 6, y + height, Theme.SURFACE);
+        ui.g.outline(6, y, width - 12, height, Theme.LINE);
         int x = Math.max(220, width - (creator ? 338 : 98));
         String mine = "personal".equals(from) ? skin : null;
         // The server can't know the mod-menu choice, and the row should say what the player really sees
@@ -188,11 +191,16 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
             skin = global;
             from = "global";
         }
-        ui.text(ui.clip(title.isEmpty() ? id : title, x - 20), 12, y + 4, Theme.TEXT);
+        int textWidth = stacked ? width - 20 : x - 20;
+        ui.text(ui.clip(title.isEmpty() ? id : title, textWidth), 12, y + 4, Theme.TEXT);
         String meta = id + (row.has("alias") ? " · " + row.get("alias").getAsString() : "");
-        ui.text(ui.clip(meta, x - 20), 12, y + 16, Theme.TEXT_MUTED);
-        ui.text(ui.clip(Tr.s("mygui.look.current", Tr.s(skinKey(skin)), Tr.s("mygui.look.from." + from)), x - 20), 12, y + 28, Theme.TEXT_MUTED);
+        ui.text(ui.clip(meta, textWidth), 12, y + 16, Theme.TEXT_MUTED);
+        ui.text(ui.clip(Tr.s("mygui.look.current", Tr.s(skinKey(skin)), Tr.s("mygui.look.from." + from)), textWidth), 12, y + 28, Theme.TEXT_MUTED);
         if (!active) return;
+        if (stacked) {
+            drawStackedButtons(row, id, y, mine);
+            return;
+        }
         ui.button(x, y + 4, 86, 14, Tr.c(creator ? "mygui.look.for_me" : "mygui.look.for_me_only"), Ui.Kind.NORMAL, true, null,
                 () -> chooseSkin("gui", id, "self", mine));
         if (mine != null) {
@@ -205,6 +213,69 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
         ui.button(x + 180, y + 4, 70, 14, Tr.c("mygui.look.alias"), Ui.Kind.GHOST, true, null,
                 () -> startBar("alias", id, row.has("alias") ? row.get("alias").getAsString() : ""));
         ui.button(x + 254, y + 4, 76, 14, Tr.c("mygui.look.group.add"), Ui.Kind.GHOST, true, null, () -> chooseGroup(id));
+    }
+
+    /**
+     * The four creator buttons span 330px from x. Beside the text they only fit once that
+     * clamped start leaves them 8px from the right edge (scaled width 558 and up, so 640
+     * keeps the wide row); narrower widths such as 480 would push the last ones off screen.
+     */
+    private boolean buttonsStacked() {
+        return creator && Math.max(220, width - 338) + 330 > width - 8;
+    }
+
+    private int rowHeight(JsonObject row) {
+        return rowHeight(row, buttonsStacked());
+    }
+
+    private int rowHeight(JsonObject row, boolean stacked) {
+        if (!stacked) return ROW;
+        int lines = stackedLines(row);
+        // Below the three text lines (y+28), then 14px button lines with 4px gaps and padding.
+        return 38 + lines * 14 + (lines - 1) * 4 + 4;
+    }
+
+    /** Button widths in stacked order; "use server" only joins in when a personal design is set. */
+    private int[] stackedWidths(JsonObject row) {
+        String from = row.has("skinFrom") ? row.get("skinFrom").getAsString() : "file";
+        return "personal".equals(from) ? new int[] {86, 86, 86, 70, 76} : new int[] {86, 86, 70, 76};
+    }
+
+    private int stackedLines(JsonObject row) {
+        int[] pos = {8, 0};
+        for (int w : stackedWidths(row)) nextButton(pos, w);
+        return pos[1] / 18 + 1;
+    }
+
+    /** Next free spot for a w-wide stacked button in pos {x, y}, wrapping to a new line at the right edge. */
+    private int[] nextButton(int[] pos, int w) {
+        if (pos[0] > 8 && pos[0] + w > width - 8) {
+            pos[0] = 8;
+            pos[1] += 18;
+        }
+        int[] at = {pos[0], pos[1]};
+        pos[0] += w + 4;
+        return at;
+    }
+
+    private void drawStackedButtons(JsonObject row, String id, int y, String mine) {
+        int[] pos = {8, y + 38};
+        int[] at = nextButton(pos, 86);
+        ui.button(at[0], at[1], 86, 14, Tr.c("mygui.look.for_me"), Ui.Kind.NORMAL, true, null,
+                () -> chooseSkin("gui", id, "self", mine));
+        if (mine != null) {
+            at = nextButton(pos, 86);
+            ui.button(at[0], at[1], 86, 14, Tr.c("mygui.look.use_server"), Ui.Kind.GHOST, true, Tr.c("mygui.look.use_server.tip"),
+                    () -> sendSkin("gui", id, "self", null));
+        }
+        at = nextButton(pos, 86);
+        ui.button(at[0], at[1], 86, 14, Tr.c("mygui.look.for_all"), Ui.Kind.PRIMARY, true, Tr.c("mygui.look.for_all.tip"),
+                () -> chooseSkin("gui", id, "all", row.has("serverSkin") ? row.get("serverSkin").getAsString() : null));
+        at = nextButton(pos, 70);
+        ui.button(at[0], at[1], 70, 14, Tr.c("mygui.look.alias"), Ui.Kind.GHOST, true, null,
+                () -> startBar("alias", id, row.has("alias") ? row.get("alias").getAsString() : ""));
+        at = nextButton(pos, 76);
+        ui.button(at[0], at[1], 76, 14, Tr.c("mygui.look.group.add"), Ui.Kind.GHOST, true, null, () -> chooseGroup(id));
     }
 
     /** Players only get the line as a heading. Acting on a whole plugin is for creators. */
