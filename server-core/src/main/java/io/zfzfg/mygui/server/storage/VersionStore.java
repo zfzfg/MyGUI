@@ -162,7 +162,7 @@ public final class VersionStore {
 
     private static Index readIndex(Path file) throws IOException {
         Index index = GuiCodec.GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), Index.class);
-        if (index == null || index.versions == null || index.versions.contains(null) || index.schema > 1) throw new IOException("index");
+        if (index == null || index.versions == null || index.versions.contains(null) || index.schema != 1) throw new IOException("index");
         // Version numbers start at 1 and a version file name holds at most 9 digits, so anything
         // outside that range (or repeated) can never come back from a rebuild. Counting it here
         // would invent phantom history rows and could overflow the next-number arithmetic below.

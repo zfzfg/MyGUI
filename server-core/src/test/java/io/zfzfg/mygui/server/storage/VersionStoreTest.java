@@ -459,6 +459,49 @@ class VersionStoreTest {
         assertEquals("two", versions.get("shop", 2).orElseThrow().title);
     }
 
+    /** An explicit schema 0 or below is not a known index format; like every sibling store it counts as broken. */
+    @Test
+    void indexWithSchemaZeroOrNegativeIsRebuiltAndPreserved() throws Exception {
+        release("one");
+        release("two");
+        String valid = Files.readString(folder().resolve("index.json"));
+        String[] brokenIndexes = {
+                valid.replaceFirst("\"schema\":1", "\"schema\":0"),
+                valid.replaceFirst("\"schema\":1", "\"schema\":-1")
+        };
+        for (int i = 0; i < brokenIndexes.length; i++) {
+            String broken = brokenIndexes[i];
+            Files.writeString(folder().resolve("index.json"), broken);
+
+            assertTrue(restart().contains("shop/index.json"), broken);
+            assertEquals(2, versions.versionCount("shop"), broken);
+            assertEquals("one", versions.get("shop", 1).orElseThrow().title, broken);
+            assertEquals("two", versions.get("shop", 2).orElseThrow().title, broken);
+            assertEquals(Integer.valueOf(2), versions.releasedNumber("shop"), broken);
+            assertNull(versions.meta("shop", 1).message, "rebuilt from the version files: " + broken);
+            assertEquals(broken, Files.readString(folder().resolve("index.broken." + i + ".json")), broken);
+            assertTrue(Files.readString(folder().resolve("index.json")).contains("\"schema\":1"), broken);
+        }
+    }
+
+    /** Legacy indexes without a schema field keep the default 1 and load as they are, like an explicit schema 1. */
+    @Test
+    void indexWithoutSchemaFieldOrWithSchemaOneLoadsWithoutRebuild() throws Exception {
+        assertEquals(VersionStore.Status.SAVED, versions.save(gui("one"), "label", "u", "n", true, null, guis::save).status());
+        String valid = Files.readString(folder().resolve("index.json"));
+
+        assertTrue(restart().isEmpty());
+        assertEquals("label", versions.meta("shop", 1).message);
+        assertFalse(Files.exists(folder().resolve("index.broken.0.json")));
+
+        Files.writeString(folder().resolve("index.json"), valid.replace("\"schema\":1,", ""));
+        assertTrue(restart().isEmpty());
+        assertEquals(1, versions.versionCount("shop"));
+        assertEquals("label", versions.meta("shop", 1).message, "loaded as-is, not rebuilt");
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertFalse(Files.exists(folder().resolve("index.broken.0.json")), "no rebuild, so nothing preserved as broken");
+    }
+
     @Test
     void aTooSmallNextNumberCannotOverwriteAVersion() throws Exception {
         release("one");
