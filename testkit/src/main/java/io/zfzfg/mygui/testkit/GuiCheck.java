@@ -29,7 +29,7 @@ import java.util.regex.Pattern;
  * check.assertValid(Files.readString(Path.of("src/main/resources/mygui/panel.json")));
  * }</pre>
  *
- * <p>These checks only the running server knows stay unchecked: {@code actions.yml} templates, whether a texture hash is stored, and PlaceholderAPI availability and the {@code papi.allow} list for {@code {papi:...}} placeholders.
+ * <p>These checks only the running server knows stay unchecked: {@code actions.yml} templates, whether a texture hash is stored, PlaceholderAPI availability and the {@code papi.allow} list for {@code {papi:...}} placeholders, and the {@code {ext:...}} and {@code {param:...}} names inside {@code confirm}, {@code confirmYes}, {@code confirmNo} and {@code feedback} texts, which {@code GuiValidator} does not placeholder-check even though they resolve at runtime.
  *
  * <p>{@code actions(...)} declares {@code action(...)} and {@code asyncAction(...)} ids alike, because the server keeps
  * both in one map, and only for this namespace; {@code values()} likewise covers only this namespace. A call or
