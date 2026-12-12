@@ -192,6 +192,36 @@ class ButtonCommandsTest {
     }
 
     @Test
+    void aClockStepBackwardsDoesNotLockOutClicks() throws Exception {
+        GuiDefinition gui = buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp plain", null));
+        Action cool = command(ActionType.RUN_PLAYER, "warp cool", null);
+        cool.cooldown = 5;
+        Element second = new Element("cool", ElementType.BUTTON, new Rect(5, 30, 40, 16));
+        second.action = cool;
+        gui.elements.add(second);
+        assertNull(save(gui, true));
+        open();
+        click("shop", "buy");
+        click("shop", "cool");
+        assertEquals(java.util.List.of("warp plain", "warp cool"), platform.asPlayer);
+
+        clock.addAndGet(-3_600_000);
+        click("shop", "buy");
+        assertEquals(java.util.List.of("warp plain", "warp cool", "warp plain"), platform.asPlayer,
+                "a step backwards counts as elapsed time for the click gap");
+
+        click("shop", "cool");
+        assertEquals("mygui.error.cooldown", last().str("key"));
+        long reported = Long.parseLong(last().arr("args").get(0).getAsString());
+        assertTrue(reported >= 1 && reported <= 5, "the wait restarts from the stepped-back time, was " + reported);
+        assertEquals(3, platform.asPlayer.size());
+
+        clock.addAndGet(5_000);
+        click("shop", "cool");
+        assertEquals(java.util.List.of("warp plain", "warp cool", "warp plain", "warp cool"), platform.asPlayer);
+    }
+
+    @Test
     void templateModeBeatsTheButtonType() throws Exception {
         GuiDefinition gui = buttonGui("shop", "buy", new Action(ActionType.RUN_PLAYER, "shop_buy"));
         server.guis().save(gui);

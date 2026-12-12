@@ -919,7 +919,8 @@ public final class MyGuiServer {
         long now = now();
         String clickKey = guiId + "\0" + elementId;
         Long previous = session.lastAttempt.get(clickKey);
-        if (previous != null && now - previous < Limits.MIN_CLICK_GAP_MS) return;
+        // A clock that went back counts as elapsed time, or every click waits for it to catch up
+        if (previous != null && now >= previous && now - previous < Limits.MIN_CLICK_GAP_MS) return;
         session.lastAttempt.put(clickKey, now);
         // A handler usually changes what the GUI shows
         if (action.type.isCall()) session.refreshMarked = true;
@@ -927,6 +928,11 @@ public final class MyGuiServer {
         if (action.cooldown != null && action.cooldown > 0) {
             Long ran = session.lastRun.get(clickKey);
             if (ran != null) {
+                // A clock that went back restarts the wait from the stepped-back time
+                if (now < ran) {
+                    session.lastRun.put(clickKey, now);
+                    ran = now;
+                }
                 long remain = ran + action.cooldown * 1000L - now;
                 if (remain > 0) {
                     error(session.player, env, "mygui.error.cooldown", (remain + 999) / 1000);
