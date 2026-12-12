@@ -83,7 +83,7 @@ Das letzte Paket `editor.commit{upload, kind, sha256, message, release, baseVers
 | Richtung | Typ | Zweck |
 |---|---|---|
 | C→S | `hello` | Protokoll, Mod-Version, MC-Version, Sprache |
-| S→C | `welcome` | Protokoll, `serverType`, `creator`, `manage`, `console`, `versions`, Limits, `papiEnabled`. Nur an Creator und Verwalter: `allowedPapi`, `dataSources`. Optional `serverId` und `serverName` für Menütasten. Fehlt `serverId` oder ist es ungültig, hat dieser Server keine Menütasten |
+| S→C | `welcome` | Protokoll, `serverType`, `serverVersion`, `compatible`. Bei `compatible: false` enthält die Antwort nur diese Felder, keine Rechte, Limits oder weiteren Angaben. Sonst: `creator`, `manage`, `console`, `versions`, Limits, `papiEnabled`. Nur an Creator und Verwalter: `allowedPapi`, `dataSources`. Optional `serverId` und `serverName` für Menütasten. Fehlt `serverId` oder ist es ungültig, hat dieser Server keine Menütasten |
 | S→C | `error` / `toast` | Übersetzungsschlüssel + Argumente |
 | S→C | `gui.open` / `gui.close` | Spielersicht anzeigen / schließen. `preview` markiert eine alte Version. `skinFrom` (`personal`, `server`, `file`) nennt die Herkunft des Designs: Der Client legt sein globales `guiSkin` nur bei `server` und `file` darüber. Ändert sich ein Design, bekommen offene GUIs ein neues `gui.open`, weil `gui.update` den Hintergrund nicht trägt |
 | S→C | `gui.update` | Live-Aktualisierung bei offener GUI: pro Element `text`, `tooltip`, `disabled`, `item` und aus `bind` `icon`, `selected`, `variant`, `count`, `min`, `max`, `value`, `checked`, `input`, außerdem `title` und die Element-Liste. Ein Regler, den der Spieler gerade zieht, wird nicht überschrieben |
