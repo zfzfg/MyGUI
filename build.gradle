@@ -108,12 +108,15 @@ tasks.register('checkLang') {
         def enMsg = props(new File(msgDir, 'messages_en.properties')), deMsg = props(new File(msgDir, 'messages_de.properties'))
         compare('messages en/de', enMsg.keySet(), deMsg.keySet())
         compareArguments('messages en/de', enMsg, deMsg, /\{\d+\}/)
-        // Messages formats these at runtime, a broken pattern would only show up in chat
-        (enMsg + deMsg).each { key, text ->
-            try {
-                new java.text.MessageFormat(text.replace("'", "''"))
-            } catch (IllegalArgumentException e) {
-                problems << "messages: $key is no valid MessageFormat: ${e.message}"
+        // Messages formats these at runtime, a broken pattern would only show up in chat.
+        // Check both languages separately: a merged map would keep only one text per key.
+        [['en', enMsg], ['de', deMsg]].each { lang, texts ->
+            texts.each { key, text ->
+                try {
+                    new java.text.MessageFormat(text.replace("'", "''"))
+                } catch (IllegalArgumentException e) {
+                    problems << "messages (${lang}): $key is no valid MessageFormat: ${e.message}"
+                }
             }
         }
 
