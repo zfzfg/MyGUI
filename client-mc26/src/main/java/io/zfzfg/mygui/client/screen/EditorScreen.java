@@ -22,6 +22,7 @@ import io.zfzfg.mygui.client.core.Templates;
 import io.zfzfg.mygui.client.core.EditorSettings;
 import io.zfzfg.mygui.client.core.TextureCarry;
 import io.zfzfg.mygui.client.core.Theme;
+import io.zfzfg.mygui.client.core.ToolbarLayout;
 import io.zfzfg.mygui.client.net.ClientSession;
 import io.zfzfg.mygui.client.render.GuiPainter;
 import io.zfzfg.mygui.client.render.Sounds;
@@ -216,10 +217,15 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     private void applyLook() {
         EditorLook.enter(this);
+        syncCanvasTop();
+    }
+
+    /** Canvas below the toolbar; the toolbar gets a second row on narrow screens. */
+    private void syncCanvasTop() {
         canvasX = Theme.LEFT_W;
-        canvasY = Theme.TOOLBAR_H;
+        canvasY = toolbarHeightPx();
         canvasW = width - Theme.LEFT_W - Theme.RIGHT_W;
-        canvasH = height - Theme.TOOLBAR_H - 12;
+        canvasH = height - toolbarHeightPx() - 12;
     }
 
     @Override
@@ -281,6 +287,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         );
         loading = false;
         popup = null;
+        syncCanvasTop();
         fitZoom();
         inspectorScroll = layerScroll = 0;
         inspectorDirty = true;
@@ -307,6 +314,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         switch (env.type()) {
             case Protocol.EDITOR_LIST_RESULT -> {
                 ClientSession.applyRights(env);
+                syncCanvasTop();
                 serverGuis.clear();
                 guiRows.clear();
                 for (JsonElement e : env.arr("guis")) {
@@ -577,6 +585,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         if (doc == null) {
             renderStart(g);
         } else {
+            syncCanvasTop();
             renderCanvas(g);
             renderLeft(g);
             renderRight(g);
@@ -716,43 +725,67 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     // ── Werkzeugleiste ──────────────────────────────────────────────────────────
 
-    private int tb(int x, Component label, Ui.Kind kind, boolean enabled, Component tip, Runnable action) {
-        int w = font.width(label) + 12;
-        ui.button(x, 4, w, 14, label, kind, enabled, tip, action);
-        return x + w + 3;
+    /** One toolbar button before measuring; {@code groupBefore} is extra space before it. */
+    private record ToolbarItem(Component label, Ui.Kind kind, boolean enabled, Component tip, Runnable action, int groupBefore) {}
+
+    private List<ToolbarItem> toolbarItems() {
+        List<ToolbarItem> items = new ArrayList<>();
+        items.add(new ToolbarItem(Tr.c("mygui.editor.new"), Ui.Kind.GHOST, true, Tr.c("mygui.editor.new.tip"), this::newDocument, 0));
+        items.add(new ToolbarItem(Tr.c(saving ? "mygui.editor.saving" : "mygui.editor.save"), Ui.Kind.PRIMARY, !saving, Tr.c("mygui.editor.save.tip"), this::save, 0));
+        items.add(new ToolbarItem(Tr.c("mygui.editor.save_release"), Ui.Kind.NORMAL, !saving, Tr.c("mygui.editor.save.tip"), () -> save(true), 0));
+        items.add(new ToolbarItem(Component.literal("↶"), Ui.Kind.NORMAL, doc.canUndo(), Tr.c("mygui.editor.undo"), this::undo, ToolbarLayout.GROUP_GAP));
+        items.add(new ToolbarItem(Component.literal("↷"), Ui.Kind.NORMAL, doc.canRedo(), Tr.c("mygui.editor.redo"), this::redo, 0));
+        items.add(new ToolbarItem(Tr.c("mygui.editor.grid", GRIDS[gridIndex]), showGrid ? Ui.Kind.NORMAL : Ui.Kind.GHOST, true, Tr.c("mygui.editor.grid.tip"),
+                () -> gridIndex = (gridIndex + 1) % GRIDS.length, ToolbarLayout.GROUP_GAP));
+        items.add(new ToolbarItem(Component.literal("−"), Ui.Kind.NORMAL, zoom > ZOOMS[0], Tr.c("mygui.editor.zoom_out"), () -> stepZoom(-1), 0));
+        items.add(new ToolbarItem(Component.literal(Math.round(zoom * 100) + "%"), Ui.Kind.GHOST, true, Tr.c("mygui.editor.zoom_fit"), this::fitZoom, 0));
+        items.add(new ToolbarItem(Component.literal("+"), Ui.Kind.NORMAL, zoom < ZOOMS[ZOOMS.length - 1], Tr.c("mygui.editor.zoom_in"), () -> stepZoom(1), 0));
+        items.add(new ToolbarItem(Tr.c("mygui.editor.preview"), Ui.Kind.NORMAL, true, Tr.c("mygui.editor.preview.tip"), this::preview, ToolbarLayout.GROUP_GAP));
+        if (ClientSession.canVersions()) items.add(new ToolbarItem(Tr.c("mygui.editor.versions"), Ui.Kind.GHOST, doc != null, null,
+                () -> minecraft.gui.setScreen(new VersionsScreen(this, doc.gui().id)), 0));
+        items.add(new ToolbarItem(Tr.c("mygui.editor.commands"), Ui.Kind.GHOST, true, null, this::showCommands, 0));
+        items.add(new ToolbarItem(Component.literal("⚙"), Ui.Kind.GHOST, true, Tr.c("mygui.settings.title"),
+                () -> minecraft.gui.setScreen(new EditorSettingsScreen(this)), 0));
+        return items;
+    }
+
+    private int[] toolbarWidths(List<ToolbarItem> items) {
+        return items.stream().mapToInt(item -> font.width(item.label()) + 12).toArray();
+    }
+
+    /** Places the buttons; the first row ends before the close button, later rows use the full width. */
+    private ToolbarLayout.Place[] toolbarPlaces(List<ToolbarItem> items, int[] widths, int closeW) {
+        int[] gaps = items.stream().mapToInt(ToolbarItem::groupBefore).toArray();
+        return ToolbarLayout.place(widths, gaps, width - closeW - 8, width - 4);
+    }
+
+    /** Height of the toolbar as drawn now: one row normally, a second when the labels do not fit. */
+    private int toolbarHeightPx() {
+        if (doc == null) return Theme.TOOLBAR_H;
+        List<ToolbarItem> items = toolbarItems();
+        int closeW = font.width(Tr.c("mygui.editor.close")) + 12;
+        ToolbarLayout.Place[] places = toolbarPlaces(items, toolbarWidths(items), closeW);
+        return ToolbarLayout.height(ToolbarLayout.rows(places));
     }
 
     private void renderToolbar(GuiGraphicsExtractor g) {
-        g.fill(0, 0, width, Theme.TOOLBAR_H, Theme.SURFACE);
-        g.fill(0, Theme.TOOLBAR_H - 1, width, Theme.TOOLBAR_H, Theme.LINE);
-        int x = 4;
-        x = tb(x, Tr.c("mygui.editor.new"), Ui.Kind.GHOST, true, Tr.c("mygui.editor.new.tip"), this::newDocument);
-        x = tb(x, Tr.c(saving ? "mygui.editor.saving" : "mygui.editor.save"), Ui.Kind.PRIMARY, !saving, Tr.c("mygui.editor.save.tip"), this::save);
-        x = tb(x, Tr.c("mygui.editor.save_release"), Ui.Kind.NORMAL, !saving, Tr.c("mygui.editor.save.tip"), () -> save(true));
-        x += 4;
-        x = tb(x, Component.literal("↶"), Ui.Kind.NORMAL, doc.canUndo(), Tr.c("mygui.editor.undo"), this::undo);
-        x = tb(x, Component.literal("↷"), Ui.Kind.NORMAL, doc.canRedo(), Tr.c("mygui.editor.redo"), this::redo);
-        x += 4;
-        x = tb(x, Tr.c("mygui.editor.grid", GRIDS[gridIndex]), showGrid ? Ui.Kind.NORMAL : Ui.Kind.GHOST, true, Tr.c("mygui.editor.grid.tip"),
-                () -> gridIndex = (gridIndex + 1) % GRIDS.length);
-        x = tb(x, Component.literal("−"), Ui.Kind.NORMAL, zoom > ZOOMS[0], Tr.c("mygui.editor.zoom_out"), () -> stepZoom(-1));
-        x = tb(x, Component.literal(Math.round(zoom * 100) + "%"), Ui.Kind.GHOST, true, Tr.c("mygui.editor.zoom_fit"), this::fitZoom);
-        x = tb(x, Component.literal("+"), Ui.Kind.NORMAL, zoom < ZOOMS[ZOOMS.length - 1], Tr.c("mygui.editor.zoom_in"), () -> stepZoom(1));
-        x += 4;
-        x = tb(x, Tr.c("mygui.editor.preview"), Ui.Kind.NORMAL, true, Tr.c("mygui.editor.preview.tip"), this::preview);
-        if (ClientSession.canVersions()) x = tb(x, Tr.c("mygui.editor.versions"), Ui.Kind.GHOST, doc != null, null,
-                () -> minecraft.gui.setScreen(new VersionsScreen(this, doc.gui().id)));
-        x = tb(x, Tr.c("mygui.editor.commands"), Ui.Kind.GHOST, true, null, this::showCommands);
-        x = tb(x, Component.literal("⚙"), Ui.Kind.GHOST, true, Tr.c("mygui.settings.title"),
-                () -> minecraft.gui.setScreen(new EditorSettingsScreen(this)));
-
+        List<ToolbarItem> items = toolbarItems();
+        int[] widths = toolbarWidths(items);
         Component close = Tr.c("mygui.editor.close");
         int cw = font.width(close) + 12;
+        ToolbarLayout.Place[] places = toolbarPlaces(items, widths, cw);
+        int toolbarH = ToolbarLayout.height(ToolbarLayout.rows(places));
+        g.fill(0, 0, width, toolbarH, Theme.SURFACE);
+        g.fill(0, toolbarH - 1, width, toolbarH, Theme.LINE);
+        for (int i = 0; i < items.size(); i++) {
+            ToolbarItem item = items.get(i);
+            ui.button(places[i].x(), places[i].y(), widths[i], ToolbarLayout.BUTTON_H, item.label(), item.kind(), item.enabled(), item.tip(), item.action());
+        }
         ui.button(width - cw - 4, 4, cw, 14, close, Ui.Kind.GHOST, true, null, this::onClose);
         String name = versionLabel() + (doc.isDirty() ? " •" : "");
         int nw = font.width(name);
         int nx = width - cw - 12 - nw;
-        if (nx > x + 60) {
+        if (nx > ToolbarLayout.firstRowEnd(widths, places) + 60) {
             ui.text(name, nx, 7, doc.isDirty() ? Theme.WARNING : Theme.TEXT_MUTED);
             if (doc.isDirty() && ui.hover(nx, 4, nw, 14)) ui.tooltip(Tr.c("mygui.editor.unsaved"));
         }
@@ -1095,7 +1128,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     }
 
     private int paletteBottom() {
-        return Theme.TOOLBAR_H + 18 + ((PALETTE.length + 1) / 2) * 20 + 8;
+        return toolbarHeightPx() + 18 + ((PALETTE.length + 1) / 2) * 20 + 8;
     }
 
     private int layerSearchY() {
@@ -1137,7 +1170,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     }
 
     private void renderLeft(GuiGraphicsExtractor g) {
-        int x = 0, y = Theme.TOOLBAR_H, w = Theme.LEFT_W;
+        int x = 0, y = toolbarHeightPx(), w = Theme.LEFT_W;
         g.fill(x, y, x + w, height, Theme.SURFACE);
         g.fill(x + w - 1, y, x + w, height, Theme.LINE);
         ui.header(6, y + 6, w, Tr.c("mygui.editor.palette"));
@@ -1220,7 +1253,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     // ── Rechte Seite: Eigenschaften ─────────────────────────────────────────────
 
     private void renderRight(GuiGraphicsExtractor g) {
-        int x = width - Theme.RIGHT_W, y = Theme.TOOLBAR_H;
+        int x = width - Theme.RIGHT_W, y = toolbarHeightPx();
         g.fill(x, y, width, height, Theme.SURFACE);
         g.fill(x, y, x + 1, height, Theme.LINE);
         int viewH = height - y;
@@ -1270,7 +1303,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         } else {
             guiInspector(in);
         }
-        inspectorContentH = in.y + inspectorScroll - Theme.TOOLBAR_H + 8;
+        inspectorContentH = in.y + inspectorScroll - in.top + 8;
     }
 
     /** Shared look of a multi-selection. Fields start from the primary element and write to all. */
@@ -2429,8 +2462,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     private final class Insp {
         final boolean build;
         final int x = width - Theme.RIGHT_W + 6, w = Theme.RIGHT_W - 12;
-        final int top = Theme.TOOLBAR_H, bottom = height;
-        int y = Theme.TOOLBAR_H + 6 - inspectorScroll;
+        final int top = toolbarHeightPx(), bottom = height;
+        int y = top + 6 - inspectorScroll;
         /** Why the next rows are read-only, null while they are free. Set the same way in both passes, it never changes the layout. */
         Component lock;
 
@@ -3006,7 +3039,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             return true;
         }
         if (inRight(x)) {
-            int viewH = height - Theme.TOOLBAR_H;
+            int viewH = height - toolbarHeightPx();
             int max = Math.max(0, inspectorContentH - viewH);
             int next = Math.max(0, Math.min(max, inspectorScroll - (int) Math.round(scrollY * 18)));
             if (next != inspectorScroll) {
