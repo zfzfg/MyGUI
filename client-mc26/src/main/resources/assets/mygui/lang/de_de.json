@@ -43,7 +43,7 @@
   "mygui.editor.confirm.discard.yes": "Änderungen verwerfen",
   "mygui.editor.confirm.discard.no": "Weiter bearbeiten",
   "mygui.editor.draft.found": "Es gibt einen ungespeicherten Entwurf dieser GUI aus deiner letzten Sitzung.",
-  "mygui.editor.draft.restore": "Wiederherstellen",
+  "mygui.editor.draft.restore": "Entwurf laden",
   "mygui.editor.draft.discard": "Verwerfen",
   "mygui.editor.drop.hint": "Wähle zuerst ein Bild oder einen Knopf aus – oder nichts für den Hintergrund – und ziehe das Bild dann erneut hierher.",
 

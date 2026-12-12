@@ -945,11 +945,25 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     }
 
     private void renderDraftBanner(GuiGraphicsExtractor g) {
-        int x = canvasX + 6, y = canvasY + 6, w = canvasW - 12, h = 20;
+        // Buttons sized from their labels, text wrapped instead of clipped: the old fixed
+        // 70/62 px buttons cut the German restore label at every size, and the one-line
+        // message shrank to a few characters on small canvases. Narrow banners stack:
+        // wrapped text on top, buttons below (vertically if even side by side is too wide).
+        int x = canvasX + 6, y = canvasY + 6;
+        int w = Math.max(0, canvasW - 12);
+        Component found = Tr.c("mygui.editor.draft.found");
+        Component restore = Tr.c("mygui.editor.draft.restore");
+        Component discard = Tr.c("mygui.editor.draft.discard");
+        int restoreW = font.width(restore) + 12;
+        int discardW = font.width(discard) + 12;
+        int buttonsW = restoreW + 4 + discardW;
+        boolean oneRow = font.width(found) + 6 + 4 + buttonsW + 4 <= w;
+        boolean buttonsSideBySide = oneRow || buttonsW + 8 <= w;
+        int textH = oneRow ? 0 : ui.wrappedHeight(found, Math.max(1, w - 12));
+        int h = oneRow ? 20 : 5 + textH + 2 + 14 + 4 + (buttonsSideBySide ? 0 : 14 + 4);
         g.fill(x, y, x + w, y + h, Theme.WARNING_BG);
         g.outline(x, y, w, h, Theme.WARNING);
-        ui.text(ui.clip(Tr.s("mygui.editor.draft.found"), w - 150), x + 6, y + 6, Theme.WARNING);
-        ui.button(x + w - 140, y + 3, 70, 14, Tr.c("mygui.editor.draft.restore"), Ui.Kind.PRIMARY, true, null, () -> {
+        Runnable restoreDraft = () -> {
             doc.checkpoint();
             GuiDefinition restored = draft;
             restored.id = doc.gui().id;
@@ -962,8 +976,26 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             doc.revalidate();
             draft = null;
             inspectorDirty = true;
-        });
-        ui.button(x + w - 66, y + 3, 62, 14, Tr.c("mygui.editor.draft.discard"), Ui.Kind.GHOST, true, null, () -> deleteDraft(doc.gui().id));
+        };
+        int discardX = x + w - 4 - discardW;
+        int restoreX = discardX - 4 - restoreW;
+        if (oneRow) {
+            ui.text(found, x + 6, y + 6, Theme.WARNING);
+            ui.button(restoreX, y + 3, restoreW, 14, restore, Ui.Kind.PRIMARY, true, null, restoreDraft);
+            ui.button(discardX, y + 3, discardW, 14, discard, Ui.Kind.GHOST, true, null, () -> deleteDraft(doc.gui().id));
+        } else {
+            ui.wrapped(found, x + 6, y + 5, Math.max(1, w - 12), Theme.WARNING);
+            int buttonsY = y + 5 + textH + 2;
+            if (buttonsSideBySide) {
+                ui.button(restoreX, buttonsY, restoreW, 14, restore, Ui.Kind.PRIMARY, true, null, restoreDraft);
+                ui.button(discardX, buttonsY, discardW, 14, discard, Ui.Kind.GHOST, true, null, () -> deleteDraft(doc.gui().id));
+            } else {
+                int rw = Math.min(restoreW, Math.max(0, w - 8));
+                int dw = Math.min(discardW, Math.max(0, w - 8));
+                ui.button(x + w - 4 - rw, buttonsY, rw, 14, restore, Ui.Kind.PRIMARY, true, null, restoreDraft);
+                ui.button(x + w - 4 - dw, buttonsY + 18, dw, 14, discard, Ui.Kind.GHOST, true, null, () -> deleteDraft(doc.gui().id));
+            }
+        }
     }
 
     /** The single selected element, when it may change size. */
