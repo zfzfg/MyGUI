@@ -10,7 +10,6 @@ import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.protocol.Chunks;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -382,17 +381,23 @@ public final class VersionStore {
         boolean had = indexes.containsKey(id);
         Path folder = dir.resolve(id);
         if (Files.isDirectory(folder)) {
+            List<Path> paths;
             try (Stream<Path> walk = Files.walk(folder)) {
-                walk.sorted(Comparator.reverseOrder()).forEach(path -> {
-                    try {
-                        Files.deleteIfExists(path);
-                    } catch (IOException e) {
-                        throw new UncheckedIOException(e);
-                    }
-                });
-            } catch (UncheckedIOException e) {
-                throw e.getCause();
+                paths = walk.sorted(Comparator.reverseOrder()).toList();
             }
+            // The index goes last, just before the folder itself. Reverse path order would delete
+            // index.json before the version files and any later entry, so a blocked entry would
+            // abort the walk with the index already gone. A restart would then rebuild the history
+            // from the remaining version files and lose messages, authors and possibly the released
+            // number, while memory here still has the full index.
+            Path indexFile = folder.resolve("index.json");
+            List<Path> ordered = new ArrayList<>();
+            for (Path path : paths) {
+                if (!path.equals(indexFile) && !path.equals(folder)) ordered.add(path);
+            }
+            if (paths.contains(indexFile)) ordered.add(indexFile);
+            if (paths.contains(folder)) ordered.add(folder);
+            for (Path path : ordered) Files.deleteIfExists(path);
         }
         // Only after the folder is gone: a failed delete must keep the history in memory, matching the files.
         indexes.remove(id);
