@@ -47,12 +47,16 @@ public final class ListPopup implements Popup {
         this.options = options;
         this.emptyText = emptyText;
         this.close = close;
+        int first = -1, selected = -1;
         for (int i = 0; i < options.size(); i++) {
-            if (selectable(options.get(i))) {
-                cursor = i;
-                break;
-            }
+            Option option = options.get(i);
+            if (!selectable(option)) continue;
+            if (first < 0) first = i;
+            if (option.selected && selected < 0) selected = i;
         }
+        // Start on the current value so Enter keeps it; reveal() scrolls it into view.
+        cursor = selected >= 0 ? selected : Math.max(0, first);
+        reveal();
         int width = minW;
         for (Option o : options) width = Math.max(width, ui.font.width(o.label) + 16 + (o.swatch != 0 ? 12 : 0));
         if (options.isEmpty() && emptyText != null) width = Math.max(width, Math.min(200, ui.font.width(emptyText) + 12));

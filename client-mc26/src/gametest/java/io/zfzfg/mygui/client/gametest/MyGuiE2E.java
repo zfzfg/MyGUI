@@ -19,6 +19,8 @@ import io.zfzfg.mygui.client.screen.EditorScreen;
 import io.zfzfg.mygui.client.screen.PlayerGuiScreen;
 import io.zfzfg.mygui.client.screen.VersionsScreen;
 import io.zfzfg.mygui.client.ui.EditorLook;
+import io.zfzfg.mygui.client.ui.ListPopup;
+import io.zfzfg.mygui.client.ui.Ui;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.model.Action;
 import io.zfzfg.mygui.common.model.ActionType;
@@ -98,6 +100,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         fadingImage(ctx);
         lookSurvivesPreview(ctx);
         shortcuts(ctx);
+        listPopupStartsOnTheSelectedOption(ctx);
         fieldEditsUndoApart(ctx);
         paintedElementsLookTheSame(ctx);
         saveReleaseOpenClick(ctx);
@@ -372,6 +375,71 @@ public class MyGuiE2E implements FabricClientGameTest {
         ctx.waitTicks(3);
         ctx.takeScreenshot("version_delete");
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(3);
+    }
+
+    /**
+     * A dropdown opens with the keyboard cursor on the current value, scrolled into view, so Enter
+     * without moving keeps it. Regression: the cursor used to start on the first selectable row,
+     * so Enter silently picked that entry instead of the selected one below it.
+     */
+    private void listPopupStartsOnTheSelectedOption(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> {
+            Ui ui = new Ui();
+            KeyEvent enter = new KeyEvent(InputConstants.KEY_RETURN, 13, 0);
+
+            // Selected below the first screenful (MAX_ROWS is 10): cursor there, in view, Enter keeps it.
+            List<String> picked = new ArrayList<>();
+            boolean[] closed = {false};
+            List<ListPopup.Option> belowFold = new ArrayList<>();
+            for (int i = 0; i < 15; i++) {
+                int idx = i;
+                belowFold.add(new ListPopup.Option(Component.literal("Option " + i), () -> picked.add("" + idx), i == 12, false));
+            }
+            ListPopup popup = new ListPopup(10, 10, 100, 400, 300, belowFold, null, () -> closed[0] = true, ui);
+            int cursor = ((Number) readField(popup, "cursor")).intValue();
+            int scroll = ((Number) readField(popup, "scroll")).intValue();
+            if (cursor != 12) throw new AssertionError("cursor not on the selected option: " + cursor);
+            if (cursor < scroll || cursor >= scroll + 10) throw new AssertionError("selected option not scrolled into view: scroll=" + scroll + ", cursor=" + cursor);
+            popup.keyPressed(enter);
+            if (!closed[0] || !picked.equals(List.of("12"))) throw new AssertionError("Enter did not keep the selected option: " + picked);
+
+            // A header before the selected row: Up/Down move from there as before.
+            List<String> picked2 = new ArrayList<>();
+            List<ListPopup.Option> withHeader = List.of(
+                    ListPopup.Option.header(Component.literal("Section")),
+                    new ListPopup.Option(Component.literal("A"), () -> picked2.add("a")),
+                    new ListPopup.Option(Component.literal("B"), () -> picked2.add("b"), true, false),
+                    new ListPopup.Option(Component.literal("C"), () -> picked2.add("c")));
+            ListPopup popup2 = new ListPopup(10, 10, 100, 400, 300, withHeader, null, () -> {}, ui);
+            if (((Number) readField(popup2, "cursor")).intValue() != 2) throw new AssertionError("cursor skipped the selected row after a header");
+            popup2.keyPressed(new KeyEvent(InputConstants.KEY_DOWN, InputConstants.KEY_DOWN, 0));
+            popup2.keyPressed(new KeyEvent(InputConstants.KEY_UP, InputConstants.KEY_UP, 0));
+            popup2.keyPressed(enter);
+            if (!picked2.equals(List.of("b"))) throw new AssertionError("Up/Down from the selected row changed the choice: " + picked2);
+
+            // No selected option: the cursor stays on the first selectable row.
+            List<String> picked3 = new ArrayList<>();
+            List<ListPopup.Option> noneSelected = List.of(
+                    ListPopup.Option.header(Component.literal("Section")),
+                    new ListPopup.Option(Component.literal("Off"), () -> picked3.add("off"), false, false, false, null),
+                    new ListPopup.Option(Component.literal("A"), () -> picked3.add("a")),
+                    new ListPopup.Option(Component.literal("B"), () -> picked3.add("b")));
+            ListPopup popup3 = new ListPopup(10, 10, 100, 400, 300, noneSelected, null, () -> {}, ui);
+            if (((Number) readField(popup3, "cursor")).intValue() != 2) throw new AssertionError("no-selection cursor left the first selectable row");
+            popup3.keyPressed(enter);
+            if (!picked3.equals(List.of("a"))) throw new AssertionError("Enter without a selection picked: " + picked3);
+
+            // A selected row that cannot be chosen (disabled) must not trap the cursor.
+            List<String> picked4 = new ArrayList<>();
+            List<ListPopup.Option> disabledSelected = List.of(
+                    new ListPopup.Option(Component.literal("Off"), () -> picked4.add("off"), true, false, false, null),
+                    new ListPopup.Option(Component.literal("A"), () -> picked4.add("a")));
+            ListPopup popup4 = new ListPopup(10, 10, 100, 400, 300, disabledSelected, null, () -> {}, ui);
+            if (((Number) readField(popup4, "cursor")).intValue() != 1) throw new AssertionError("cursor stuck on a disabled selected row");
+            popup4.keyPressed(enter);
+            if (!picked4.equals(List.of("a"))) throw new AssertionError("Enter from a disabled selection picked: " + picked4);
+        });
         ctx.waitTicks(3);
     }
 
