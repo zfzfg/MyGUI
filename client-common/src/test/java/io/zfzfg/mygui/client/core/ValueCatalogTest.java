@@ -204,6 +204,21 @@ class ValueCatalogTest {
     }
 
     @Test
+    void blockSaveLeavesNoTemporaryFile(@TempDir Path dir) throws Exception {
+        BlockStore store = new BlockStore(dir);
+        Element label = new Element("Geld Zeile!", ElementType.LABEL, new Rect(1, 2, 3, 4));
+        String name = store.save(label.id, List.of(label));
+        try (var files = Files.list(dir)) {
+            assertEquals(List.of(dir.resolve(name + ".json")), files.toList());
+        }
+        assertEquals(List.of(name), store.names());
+        assertEquals(1, store.load(name).size());
+        // A temp file left behind by a crash during a later save is not a listed block.
+        Files.writeString(dir.resolve("half.json.tmp"), "[{");
+        assertEquals(List.of(name), store.names());
+    }
+
+    @Test
     void aBrokenBlockYieldsNothingAndStaysInPlace(@TempDir Path dir) throws Exception {
         BlockStore store = new BlockStore(dir);
         for (String content : List.of("{ nope", "{}", "5")) {

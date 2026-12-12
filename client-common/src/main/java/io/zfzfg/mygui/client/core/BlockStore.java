@@ -9,8 +9,10 @@ import io.zfzfg.mygui.common.model.Element;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
@@ -48,7 +50,14 @@ public final class BlockStore {
         for (int n = 2; Files.exists(file(name)); n++) name = clean + "_" + n;
         JsonArray array = new JsonArray();
         for (Element e : elements) array.add(GuiCodec.GSON.toJsonTree(e));
-        Files.writeString(file(name), GuiCodec.GSON.toJson(array), StandardCharsets.UTF_8);
+        // Through a temporary file, so a crash mid-write never leaves a partial .json that names() lists.
+        Path tmp = dir.resolve(name + EXT + ".tmp");
+        Files.writeString(tmp, GuiCodec.GSON.toJson(array), StandardCharsets.UTF_8);
+        try {
+            Files.move(tmp, file(name), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(tmp, file(name), StandardCopyOption.REPLACE_EXISTING);
+        }
         return name;
     }
 
