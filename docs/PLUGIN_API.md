@@ -70,7 +70,7 @@ InstallResult result = extension.installGui(json, plugin.getPluginMeta().getVers
 
 A button with `"type": "call"` and `"ref": "demo:bump"` runs your handler. The id matches `[a-z0-9_]{1,32}`.
 
-`ActionInfo(label, description, permission)` is what the editor shows. If `permission` is set, the clicker needs it, and so does a creator who adds the action to a button. Without one, anyone with access to the GUI may click, and adding the action to a button needs `mygui.command.console`.
+`ActionInfo(label, description, permission)` is what the editor shows. If `permission` is set to a non-blank value, the clicker needs it, and so does a creator who adds the action to a button. A null or blank `permission` means no permission: anyone with access to the GUI may click, and adding the action to a button needs `mygui.command.console`.
 
 ```java
 private ClickResult bump(ClickContext click) {
