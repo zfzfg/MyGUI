@@ -93,7 +93,7 @@ private ClickResult bump(ClickContext click) {
 | `close()` | Closes the GUI. |
 | `open(guiId, params)` | Opens that GUI after its normal access check. Params that break the limits show a generic error and go to the log. |
 
-MyGUI doesn't translate your texts. GUI texts are also a single language.
+MyGUI doesn't translate your texts. GUI texts are also a single language. Plugin texts — the `toast`, `error` and `fieldError` texts of a `ClickResult` and `api.toast` — are shown untranslated, but formatting codes (`§` and `&` colours) and control characters are removed first and the result is cut at 256 characters, so Bukkit colour codes never reach the player. A null toast text shows nothing; a null `error` or `fieldError` text shows as empty.
 
 For work that takes longer than a tick, register with `asyncAction(id, info, handler)`. The handler starts on the main thread and returns a `CompletableFuture<ClickResult>`, which may complete on any thread. Until then the button is greyed out and a second click is refused, also after the GUI was closed and opened again. After 30 seconds the player is told it failed. A later answer is dropped, and so is one that arrives when the player has left the GUI. Your work runs on regardless, so don't rely on the answer to finish it.
 

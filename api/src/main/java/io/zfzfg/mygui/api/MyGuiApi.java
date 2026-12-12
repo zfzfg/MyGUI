@@ -46,6 +46,10 @@ public interface MyGuiApi {
     /** Same as {@link #refresh} for everyone who has this GUI open. */
     void refreshGui(String guiId);
 
-    /** Short message on the player's screen. The text is shown as given, MyGUI does not translate it. */
+    /**
+     * Short message on the player's screen. The text is shown untranslated, but formatting
+     * codes and control characters are removed first and the text is cut at 256 characters.
+     * A null text shows nothing.
+     */
     void toast(UUID player, String text);
 }

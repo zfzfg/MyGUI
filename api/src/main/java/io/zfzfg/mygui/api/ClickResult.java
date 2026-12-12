@@ -6,12 +6,13 @@ import java.util.Map;
 public sealed interface ClickResult {
     record Ok() implements ClickResult {}
 
+    /** Shows the text as a toast. Shown untranslated, with formatting codes and control characters removed and cut at 256 characters; a null text shows nothing. */
     record Toast(String text) implements ClickResult {}
 
-    /** The action did not happen and the text says why. */
+    /** The action did not happen and the text says why. Shown untranslated, with formatting codes and control characters removed and cut at 256 characters; a null text shows as empty. */
     record Error(String text) implements ClickResult {}
 
-    /** Like {@link Error}, and it also marks a field the action read, so the player sees what to fix. */
+    /** Like {@link Error}, and it also marks a field the action read, so the player sees what to fix. The text is handled like {@link Error}'s. */
     record FieldError(String elementId, String text) implements ClickResult {}
 
     record Close() implements ClickResult {}
@@ -22,14 +23,17 @@ public sealed interface ClickResult {
         return new Ok();
     }
 
+    /** Shows {@code text} as a toast. The text is shown untranslated, with formatting codes and control characters removed and cut at 256 characters; a null text shows nothing. */
     static ClickResult toast(String text) {
         return new Toast(text);
     }
 
+    /** The action did not happen and {@code text} says why. Shown untranslated, with formatting codes and control characters removed and cut at 256 characters; a null text shows as empty. */
     static ClickResult error(String text) {
         return new Error(text);
     }
 
+    /** Like {@link #error(String)}, and it also marks {@code elementId} when the action read it. The text is handled like {@link #error(String)}'s. */
     static ClickResult fieldError(String elementId, String text) {
         return new FieldError(elementId, text);
     }
