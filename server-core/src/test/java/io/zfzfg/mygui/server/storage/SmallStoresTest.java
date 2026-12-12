@@ -118,6 +118,29 @@ class SmallStoresTest {
     }
 
     @Test
+    void aFailedGroupWriteLeavesMemoryAtTheOldState() throws Exception {
+        Path file = dir.resolve("groups.json");
+        GroupStore store = new GroupStore(file, Logger.getAnonymousLogger());
+        assertTrue(store.loadAll().isEmpty());
+        store.create("economy", "Shop");
+
+        Files.createDirectory(dir.resolve("groups.json.tmp"));
+        assertThrows(IOException.class, () -> store.create("other", "Other"));
+        assertFalse(store.known("other"), "a failed create must not show up in memory");
+        assertThrows(IOException.class, () -> store.rename("economy", "Shoppe"));
+        assertEquals("Shop", store.title("economy"), "a failed rename keeps the old title");
+        assertThrows(IOException.class, () -> store.delete("economy"));
+        assertTrue(store.known("economy"), "a failed delete keeps the group");
+
+        Files.delete(dir.resolve("groups.json.tmp"));
+        store.create("other", "Other");
+        GroupStore again = new GroupStore(file, Logger.getAnonymousLogger());
+        assertTrue(again.loadAll().isEmpty());
+        assertEquals("Shop", again.title("economy"), "the failed rename and delete never reached the file");
+        assertEquals("Other", again.title("other"));
+    }
+
+    @Test
     void rateLimiterRefillsOverTimeAndStopsAtTheBurst() {
         AtomicLong clock = new AtomicLong(1000);
         RateLimiter limiter = new RateLimiter(10, 3, clock::get);

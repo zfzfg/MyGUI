@@ -86,23 +86,29 @@ public final class GroupStore {
         if (titles.containsKey(id)) throw new IllegalArgumentException("exists");
         if (titles.size() >= Limits.MAX_GROUPS) throw new IllegalArgumentException("full");
         if (!validTitle(title)) throw new IllegalArgumentException("title");
+        Map<String, String> next = new LinkedHashMap<>(titles);
+        next.put(id, title);
+        write(next);
         titles.put(id, title);
-        write();
     }
 
     public synchronized void rename(String id, String title) throws IOException {
         ensureWritable();
         if (!titles.containsKey(id)) throw new IllegalArgumentException("missing");
         if (!validTitle(title)) throw new IllegalArgumentException("title");
+        Map<String, String> next = new LinkedHashMap<>(titles);
+        next.put(id, title);
+        write(next);
         titles.put(id, title);
-        write();
     }
 
     public synchronized void delete(String id) throws IOException {
         ensureWritable();
         if (!titles.containsKey(id)) return;
+        Map<String, String> next = new LinkedHashMap<>(titles);
+        next.remove(id);
+        write(next);
         titles.remove(id);
-        write();
     }
 
     public static boolean validTitle(String title) {
@@ -113,9 +119,10 @@ public final class GroupStore {
         if (broken) throw new IOException("Not overwriting the broken group file " + file);
     }
 
-    private void write() throws IOException {
+    /** Writes the given state first, so a failed write leaves memory at what the file says. */
+    private void write(Map<String, String> state) throws IOException {
         JsonObject groups = new JsonObject();
-        titles.forEach(groups::addProperty);
+        state.forEach(groups::addProperty);
         JsonObject root = new JsonObject();
         root.addProperty("schema", SCHEMA);
         root.add("groups", groups);
