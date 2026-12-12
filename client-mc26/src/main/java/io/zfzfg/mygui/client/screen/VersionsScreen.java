@@ -28,6 +28,7 @@ public final class VersionsScreen extends Screen implements ClientSession.Listen
     private final List<JsonObject> rows = new ArrayList<>();
     private int latest;
     private int scroll;
+    private int contentHeight;
     private Popup popup;
 
     public VersionsScreen(EditorScreen editor, String guiId) {
@@ -60,6 +61,8 @@ public final class VersionsScreen extends Screen implements ClientSession.Listen
             ui.button(8, 24, 150, 14, Tr.c("mygui.versions.delete_old"), Ui.Kind.DANGER, old > 0, null, () -> confirmOld(old));
         }
         if (rows.isEmpty()) ui.text(Tr.c("mygui.versions.none"), 8, 48, Theme.TEXT_DISABLED);
+        contentHeight = rows.isEmpty() ? 0 : rows.size() * 34 + 2;
+        scroll = Math.max(0, Math.min(scroll, Math.max(0, contentHeight - Math.max(0, height - 44))));
         int y = 48 - scroll;
         g.enableScissor(0, 44, width, height);
         for (JsonObject row : rows) {
@@ -189,7 +192,8 @@ public final class VersionsScreen extends Screen implements ClientSession.Listen
     @Override
     public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
         if (popup != null) return popup.scrolled(scrollY);
-        scroll = Math.max(0, scroll - (int) Math.round(scrollY * 16));
+        int max = Math.max(0, contentHeight - Math.max(0, height - 44));
+        scroll = Math.max(0, Math.min(max, scroll - (int) Math.round(scrollY * 16)));
         return true;
     }
 

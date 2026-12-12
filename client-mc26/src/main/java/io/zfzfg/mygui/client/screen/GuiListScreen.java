@@ -44,6 +44,7 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
     private boolean consoleOnly;
     private boolean warningsOnly;
     private int scroll;
+    private int contentHeight;
     private Popup popup;
 
     /** A field or a popup is using the keyboard. A menu key waits. */
@@ -66,6 +67,7 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         search = new EditBox(font, 8, 22, 160, 14, Tr.c("mygui.list.search"));
         search.setMaxLength(48);
         search.setHint(Tr.c("mygui.list.search"));
+        search.setResponder(v -> scroll = 0);
         addRenderableWidget(search);
         if (rows.isEmpty()) ClientSession.request(Protocol.EDITOR_LIST, new JsonObject());
     }
@@ -82,15 +84,18 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         ui.text(Tr.c("mygui.list.title"), 8, 6, Theme.TEXT);
         ui.button(width - 70, 4, 62, 14, Tr.c("mygui.list.back"), Ui.Kind.GHOST, true, null, this::back);
         int y = 42;
-        ui.checkbox(180, 22, 150, Tr.c("mygui.list.console_only"), consoleOnly, () -> consoleOnly = !consoleOnly);
-        ui.checkbox(340, 22, 160, Tr.c("mygui.list.warnings_only"), warningsOnly, () -> warningsOnly = !warningsOnly);
+        ui.checkbox(180, 22, 150, Tr.c("mygui.list.console_only"), consoleOnly, () -> { consoleOnly = !consoleOnly; scroll = 0; });
+        ui.checkbox(340, 22, 160, Tr.c("mygui.list.warnings_only"), warningsOnly, () -> { warningsOnly = !warningsOnly; scroll = 0; });
         List<JsonObject> shown = filtered();
         if (shown.isEmpty()) ui.text(Tr.c("mygui.list.empty"), 8, y, Theme.TEXT_DISABLED);
         int view = height - y - (accessGui != null || duplicateFrom != null ? 70 : 8);
-        g.enableScissor(0, y, width, y + Math.max(0, view));
-        int rowY = y - scroll;
         Map<String, List<JsonObject>> byGroup = grouped(shown);
         boolean headings = byGroup.size() > 1 || (!byGroup.isEmpty() && !byGroup.containsKey(""));
+        contentHeight = 0;
+        for (var entry : byGroup.entrySet()) contentHeight += (headings ? 14 : 0) + entry.getValue().size() * 36;
+        scroll = Math.max(0, Math.min(scroll, Math.max(0, contentHeight - Math.max(0, view))));
+        g.enableScissor(0, y, width, y + Math.max(0, view));
+        int rowY = y - scroll;
         for (var entry : byGroup.entrySet()) {
             if (headings) {
                 String heading = entry.getKey().isEmpty() ? Tr.s("mygui.look.group.none") : groupTitles.getOrDefault(entry.getKey(), entry.getKey());
@@ -400,7 +405,9 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
     @Override
     public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
         if (popup != null) return popup.scrolled(scrollY);
-        scroll = Math.max(0, scroll - (int) Math.round(scrollY * 18));
+        int view = Math.max(0, height - 42 - (accessGui != null || duplicateFrom != null ? 70 : 8));
+        int max = Math.max(0, contentHeight - view);
+        scroll = Math.max(0, Math.min(max, scroll - (int) Math.round(scrollY * 18)));
         return true;
     }
 

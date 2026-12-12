@@ -37,6 +37,7 @@ public final class MenuKeysScreen extends Screen implements ClientSession.Listen
     private final List<Released> released = new ArrayList<>();
     private boolean serverPage;
     private int scroll;
+    private int contentHeight;
     private String captureRef;
     private String captureKind;
     private String captureId;
@@ -106,13 +107,17 @@ public final class MenuKeysScreen extends Screen implements ClientSession.Listen
         if (adding) ui.button(x + w - 110, 4, 110, 14, Tr.c("mygui.keys.add"), Ui.Kind.PRIMARY, captureRef == null, null, this::addMenu);
         if (ClientSession.canManage()) {
             ui.button(x, 22, w / 2 - 2, 14, Tr.c("mygui.keys.your_page"), serverPage ? Ui.Kind.GHOST : Ui.Kind.SELECTED, true, null,
-                    () -> serverPage = false);
+                    () -> { if (serverPage) { serverPage = false; scroll = 0; } });
             ui.button(x + w / 2 + 2, 22, w / 2 - 2, 14, Tr.c("mygui.keys.server_page"), serverPage ? Ui.Kind.SELECTED : Ui.Kind.GHOST, true, null,
-                    () -> serverPage = true);
+                    () -> { if (!serverPage) { serverPage = true; scroll = 0; } });
         }
         int top = ClientSession.canManage() ? 42 : 24;
         if (captureRef != null) ui.text(Tr.c("mygui.keys.press"), x, top, Theme.ACCENT);
-        int y = top + (captureRef == null ? 0 : 14) - scroll;
+        int start = top + (captureRef == null ? 0 : 14);
+        int count = serverPage ? targets().size() : MenuKeyClient.rows().size();
+        contentHeight = count * ROW;
+        scroll = Math.max(0, Math.min(scroll, Math.max(0, contentHeight - Math.max(0, height - start))));
+        int y = start - scroll;
         int content = serverPage ? serverRows(x, y, w) : playerRows(x, y, w);
         if (content == 0) ui.wrapped(Tr.c(adding ? "mygui.keys.empty_own" : "mygui.keys.empty"), x, top + 16, w, Theme.TEXT_MUTED);
         if (popup != null) {
@@ -395,7 +400,9 @@ public final class MenuKeysScreen extends Screen implements ClientSession.Listen
     @Override
     public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
         if (popup != null) return popup.scrolled(scrollY);
-        scroll = Math.max(0, scroll - (int) Math.round(scrollY * 12));
+        int start = (ClientSession.canManage() ? 42 : 24) + (captureRef == null ? 0 : 14);
+        int max = Math.max(0, contentHeight - Math.max(0, height - start));
+        scroll = Math.max(0, Math.min(max, scroll - (int) Math.round(scrollY * 12)));
         return true;
     }
 
