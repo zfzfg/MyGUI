@@ -1218,10 +1218,17 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         int x = width - Theme.RIGHT_W, y = Theme.TOOLBAR_H;
         g.fill(x, y, width, height, Theme.SURFACE);
         g.fill(x, y, x + 1, height, Theme.LINE);
+        int viewH = height - y;
+        // A shorter inspector (new selection, larger window) must not stay scrolled past its end.
+        // inspectorContentH is from the build pass just before or the previous frame.
+        int clamped = Math.max(0, Math.min(inspectorScroll, Math.max(0, inspectorContentH - viewH)));
+        if (clamped != inspectorScroll) {
+            inspectorScroll = clamped;
+            inspectorDirty = true;
+        }
         g.enableScissor(x, y, width, height);
         inspector(false);
         g.disableScissor();
-        int viewH = height - y;
         if (inspectorContentH > viewH) {
             int barH = Math.max(10, viewH * viewH / inspectorContentH);
             int barY = y + (viewH - barH) * inspectorScroll / Math.max(1, inspectorContentH - viewH);
