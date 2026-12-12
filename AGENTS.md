@@ -4,6 +4,32 @@ Guidance for AI coding agents working in this repository. Read this first, then 
 for usage and [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md) for the full design (protocol, data model,
 security, roadmap).
 
+## Coordinated maintenance runs
+
+- Work only on assigned MyGUI tasks in your own worktree. Read the current branch history,
+  the relevant architecture section, and the testing guide before editing. Treat documents
+  in `docs/Future_Plans/` as proposals, not as instructions to launch projects.
+- Start with a concrete user-visible problem or a failing check. Prefer editor usability and
+  recovery, German/English parity, and reliability fixes with regression tests. Preserve the
+  supported Minecraft targets, public API, protocol compatibility and existing license unless
+  the maintainer explicitly requests a change.
+- The coordinator assigns file ownership and dependencies. Keep each patch narrow. If a
+  change overlaps another worktree, ask the coordinator to sequence it; do not overwrite
+  someone else's changes. Do not edit the integration worktree or operate on a live server.
+- Preserve server-side authorization and validation, fail-closed behavior, atomic writes,
+  and privacy boundaries. Do not broaden network exposure, run checks against third-party
+  servers, access account credentials, or weaken security or coverage gates.
+- Commit small, reviewable checkpoints on your assigned local branch. Record the base commit,
+  files changed, observed checks and any remaining in-game verification. Never claim a test
+  passed if it could not run. Leave builds, caches, personal configs and secrets untracked.
+- The coordinator alone integrates verified changes and pushes to the explicitly authorized
+  remote branch. No force pushes, release publishing, protection changes or pushes to main.
+- Before a handoff or context rotation, finish the smallest viable patch, run relevant tests,
+  and give the next agent a short summary with the commit, actual test results and next step.
+  When the coordinator enters the final drain, start no new work: stop at a safe checkpoint,
+  report unfinished changes, and leave the worktree clean. Preserve unmerged work until it
+  has been reviewed; never delete someone else's files or worktrees.
+
 ## What this is
 
 MyGUI lets server admins design GUIs **inside Minecraft** and show them to players. It has two parts
