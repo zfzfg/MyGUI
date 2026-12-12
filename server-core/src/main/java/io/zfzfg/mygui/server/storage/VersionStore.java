@@ -67,7 +67,9 @@ public final class VersionStore {
         int schema = 1;
         int next = 1;
         Integer released;
-        List<VersionMeta> versions = new ArrayList<>();
+        // No initializer: a missing field must stay null so readIndex rejects it as broken.
+        // An empty list would look like a valid empty history and let the next save reuse (overwrite) version 1.
+        List<VersionMeta> versions;
     }
 
     private final Path dir;
@@ -167,6 +169,7 @@ public final class VersionStore {
      */
     private void rebuild(String id, Path folder, GuiStore guis) throws IOException {
         Index index = new Index();
+        index.versions = new ArrayList<>();
         List<Integer> numbers = versionNumbers(folder);
         Optional<String> live = guis.get(id).map(VersionStore::hash);
         for (int number : numbers) {
@@ -394,7 +397,11 @@ public final class VersionStore {
                              GuiDefinition baseline, Publisher publish) throws IOException {
         String id = gui.id;
         String hash = hash(gui);
-        Index index = indexes.computeIfAbsent(id, key -> new Index());
+        Index index = indexes.computeIfAbsent(id, key -> {
+            Index fresh = new Index();
+            fresh.versions = new ArrayList<>();
+            return fresh;
+        });
         VersionMeta latest = meta(index, highest(index));
         if (latest != null && hash.equals(latest.sha256)) {
             if (release && (index.released == null || index.released != latest.v)) {

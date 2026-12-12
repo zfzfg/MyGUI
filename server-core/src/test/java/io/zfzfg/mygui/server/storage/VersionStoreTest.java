@@ -302,6 +302,19 @@ class VersionStoreTest {
         assertEquals(1, versions.versionCount("shop"));
     }
 
+    /** A missing versions field must count as broken like an explicit null, not as an empty history. */
+    @Test
+    void indexWithoutVersionsFieldIsRebuiltNotTrusted() throws Exception {
+        release("one");
+        release("two");
+        Files.writeString(folder().resolve("index.json"), "{\"schema\":1,\"next\":1,\"released\":1}");
+
+        assertTrue(restart().contains("shop/index.json"));
+        assertEquals(2, versions.versionCount("shop"));
+        assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+        assertEquals("two", versions.get("shop", 2).orElseThrow().title);
+    }
+
     @Test
     void aTooSmallNextNumberCannotOverwriteAVersion() throws Exception {
         release("one");
