@@ -238,6 +238,50 @@ class SmallStoresTest {
     }
 
     @Test
+    void lookSaveRejectsValuesLoadAllWouldReject() throws Exception {
+        Path lookDir = dir.resolve("look");
+        LookStore store = new LookStore(lookDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        Path file = lookDir.resolve("shop.json");
+
+        assertThrows(IllegalArgumentException.class, () -> store.save("shop", new LookStore.Look("Bad Alias!", null, null)));
+        assertThrows(IllegalArgumentException.class, () -> store.save("shop", new LookStore.Look("", null, null)));
+        assertThrows(IllegalArgumentException.class, () -> store.save("shop", new LookStore.Look(null, "Bad Group", null)));
+        assertThrows(IllegalArgumentException.class, () -> store.save("shop", new LookStore.Look(null, null, "unknown")));
+        assertThrows(IllegalArgumentException.class, () -> store.save("shop", new LookStore.Look(null, null, "")));
+        assertFalse(Files.exists(file), "a rejected save writes nothing");
+        assertTrue(store.get("shop").empty());
+
+        // A rejected save must not turn a healthy file into a broken one.
+        store.save("shop", new LookStore.Look("store", null, null));
+        String saved = Files.readString(file);
+        assertThrows(IllegalArgumentException.class, () -> store.save("shop", new LookStore.Look("Bad Alias!", null, null)));
+        assertEquals(saved, Files.readString(file));
+        assertEquals("store", store.get("shop").alias());
+        assertFalse(store.isBroken("shop"));
+        store.save("shop", new LookStore.Look("store", "economy", "vanilla"));
+        assertEquals("economy", store.get("shop").group());
+    }
+
+    @Test
+    void lookRoundTripsThroughLoadAll() throws Exception {
+        Path lookDir = dir.resolve("look");
+        LookStore store = new LookStore(lookDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("shop", new LookStore.Look("store", "economy", "vanilla"));
+        store.save("bank", new LookStore.Look(null, "economy", null));
+        store.save("menu", new LookStore.Look(null, null, "flat"));
+
+        LookStore again = new LookStore(lookDir, Logger.getAnonymousLogger());
+        assertEquals(List.of(), again.loadAll());
+        assertEquals(new LookStore.Look("store", "economy", "vanilla"), again.get("shop"));
+        assertEquals(new LookStore.Look(null, "economy", null), again.get("bank"));
+        assertEquals(new LookStore.Look(null, null, "flat"), again.get("menu"));
+        assertEquals("shop", again.aliasOwner("store"));
+        assertEquals(List.of("bank", "shop"), again.members("economy"));
+    }
+
+    @Test
     void aFailedItemClearKeepsTheBinding() throws Exception {
         Path itemDir = dir.resolve("items");
         ItemBindingStore store = new ItemBindingStore(itemDir, Logger.getAnonymousLogger());

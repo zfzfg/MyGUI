@@ -115,6 +115,11 @@ public final class LookStore {
 
     public synchronized void save(String id, Look look) throws IOException {
         if (!Ids.isValid(id)) throw new IllegalArgumentException("id");
+        if (look != null) {
+            if (look.alias() != null && !Ids.isValid(look.alias())) throw new IllegalArgumentException("alias");
+            if (look.group() != null && !Ids.isValid(look.group())) throw new IllegalArgumentException("group");
+            if (look.skin() != null && !Skins.isValid(look.skin())) throw new IllegalArgumentException("skin");
+        }
         if (broken.contains(id)) throw new IOException("Not overwriting the broken look file " + id);
         if (look == null || look.empty()) {
             Files.deleteIfExists(dir.resolve(id + ".json"));
