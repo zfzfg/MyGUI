@@ -25,7 +25,7 @@ import java.util.Set;
  * check.assertValid(Files.readString(Path.of("src/main/resources/mygui/panel.json")));
  * }</pre>
  *
- * <p>Two things only the running server knows stay unchecked: {@code actions.yml} templates and whether a texture hash is stored.
+ * <p>These checks only the running server knows stay unchecked: {@code actions.yml} templates, whether a texture hash is stored, and PlaceholderAPI availability and the {@code papi.allow} list for {@code {papi:...}} placeholders.
  */
 public final class GuiCheck {
     // The names the server registers itself, see BuiltinDataSources in server-core. Keep the two in sync.
