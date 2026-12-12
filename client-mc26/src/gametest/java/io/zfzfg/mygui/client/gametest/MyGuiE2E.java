@@ -13,6 +13,7 @@ import io.zfzfg.mygui.client.net.ClientSession;
 import io.zfzfg.mygui.client.net.MainPayload;
 import io.zfzfg.mygui.client.screen.EditorScreen;
 import io.zfzfg.mygui.client.screen.PlayerGuiScreen;
+import io.zfzfg.mygui.client.screen.VersionsScreen;
 import io.zfzfg.mygui.client.ui.EditorLook;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.model.Action;
@@ -90,6 +91,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         shortcuts(ctx);
         paintedElementsLookTheSame(ctx);
         saveReleaseOpenClick(ctx);
+        versionDeleteNamesTheVersion(ctx);
         pluginGui(ctx);
         rightsAreCheckedOnTheServer(ctx);
         ctx.runOnClient(mc -> mc.disconnect(new TitleScreen(), false));
@@ -327,6 +329,49 @@ public class MyGuiE2E implements FabricClientGameTest {
         ctx.waitTicks(20);
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(5);
+    }
+
+    /**
+     * The single-version delete dialog must name the version in its body. Regression: the body used to
+     * repeat the title text (which has no placeholder), so the player never saw which version goes away.
+     */
+    private void versionDeleteNamesTheVersion(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> {
+            VersionsScreen versions = new VersionsScreen(new EditorScreen(GUI), GUI);
+            mc.gui.setScreen(versions);
+            try {
+                Method confirm = VersionsScreen.class.getDeclaredMethod("confirmDelete", int.class);
+                confirm.setAccessible(true);
+                confirm.invoke(versions, 7);
+                Field popupField = VersionsScreen.class.getDeclaredField("popup");
+                popupField.setAccessible(true);
+                Object popup = popupField.get(versions);
+                if (popup == null || !popup.getClass().getSimpleName().equals("ConfirmDialog"))
+                    throw new AssertionError("version delete opened no ConfirmDialog: " + popup);
+                String title = ((Component) readField(popup, "title")).getString();
+                String body = ((Component) readField(popup, "body")).getString();
+                if (body.equals(title))
+                    throw new AssertionError("version delete body repeats the title: " + body);
+                if (!body.contains("7"))
+                    throw new AssertionError("version delete body does not name the version: " + body);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.waitTicks(3);
+        ctx.takeScreenshot("version_delete");
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(3);
+    }
+
+    private static Object readField(Object target, String name) {
+        try {
+            Field field = target.getClass().getDeclaredField(name);
+            field.setAccessible(true);
+            return field.get(target);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
     }
 
     /** What the open player screen holds right now, live updates included. */

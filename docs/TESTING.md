@@ -97,6 +97,8 @@ Das prüft kein Test, das muss jemand ansehen:
 
 - Editor bedienen: Ziehen, Einrasten, Größe ändern, Rückgängig mit der Maus, Inspector, Vorschau, Farbwähler.
 - Entwurf-Banner im Editor bei kleinem Fenster: „Verwerfen“ fragt erst mit „Entwurf verwerfen“ / „Entwurf behalten“ nach. Abbrechen und Esc lassen Banner und Entwurf stehen, danach geht „Entwurf laden“ noch; erst der erste Knopf löscht den Entwurf.
+- Bestätigungsdialoge mit der Tastatur bedienen: Eingabe bestätigt wie der erste Knopf (Verwerfen, Löschen, Freigeben), Esc bricht weiter ab. `MyGuiE2E.shortcuts` prüft die Eingabe am Verwerfen-Dialog.
+- Versionsgeschichte im Editor: Eine einzelne Version löschen fragt mit einem Dialog nach, dessen Text die Versionsnummer nennt („Version 7 wird gelöscht …“) statt nur den Titel zu wiederholen. `MyGuiE2E.versionDeleteNamesTheVersion` prüft das.
 - Lange deutsche Texte passen in Knöpfe und Inspector.
 - Animationen, Toasts und Designs sehen richtig aus. Der Bildvergleich deckt nur eine Szene mit einfachen Elementen ab.
 - Bild-Konverter im Spiel: Datei wählen, Vorschau, Hochladen.
