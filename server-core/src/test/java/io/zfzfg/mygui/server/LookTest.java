@@ -387,6 +387,27 @@ class LookTest {
     }
 
     @Test
+    void aDeletedGuiLeavesNoBrokenLookForANewOneWithItsId() throws Exception {
+        TestServer t = ready();
+        save(t, shop("nether"));
+        set(t, "shop", "oak", "all");
+        assertNull(t.server.assignAlias(TestServer.PLAYER, false, "shop", "buy"));
+        Path broken = t.dir.resolve("look").resolve("shop.json");
+        Files.writeString(broken, "[");
+        t.server.reload(Map.of());
+        assertEquals("[", Files.readString(broken), "a broken look is left alone while the GUI exists");
+
+        assertTrue(t.server.deleteGui(TestServer.PLAYER, "shop"));
+        assertFalse(Files.exists(broken), "the broken look goes with its GUI");
+
+        save(t, shop("nether"));
+        assertNull(t.server.resolveGuiId("buy"), "a new GUI with the id inherits no alias");
+        assertNull(skinOf(t, "shop"), "a new GUI with the id inherits no server default");
+        assertNull(t.server.assignAlias(TestServer.PLAYER, false, "shop", "buy"),
+                "the look file is really gone, not just forgotten in memory");
+    }
+
+    @Test
     void aLockedPluginGuiOpensTheDesignListAndCanStillBeDuplicated() throws Exception {
         TestServer t = ready();
         GuiDefinition gui = shop("nether");

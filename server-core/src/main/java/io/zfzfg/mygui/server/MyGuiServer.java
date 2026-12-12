@@ -632,10 +632,8 @@ public final class MyGuiServer {
         failure = attempt(failure, () -> meta.delete(guiId));
         failure = attempt(failure, () -> guis.delete(guiId));
         failure = attempt(failure, () -> providers.delete(guiId));
-        // A later GUI with this id must not inherit the alias, group or default. A broken file stays for the admin.
-        failure = attempt(failure, () -> {
-            if (!looks.isBroken(guiId)) looks.save(guiId, LookStore.Look.EMPTY);
-        });
+        // A later GUI with this id must not inherit the alias, group or default, not even from a broken file.
+        failure = attempt(failure, () -> looks.delete(guiId));
         failure = attempt(failure, () -> items.removeGui(guiId));
         failure = attempt(failure, () -> menuKeys.removeGui(guiId));
         if (failure == null) platform.logger().info(name(actor) + " deleted GUI " + guiId + " (" + count + " versions)");

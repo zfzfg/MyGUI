@@ -137,6 +137,15 @@ public final class LookStore {
         reindex();
     }
 
+    /** Deletes the file, including a broken one, because the GUI itself is gone. Its name is the GUI id. */
+    public synchronized void delete(String id) throws IOException {
+        if (!Ids.isValid(id)) return;
+        Files.deleteIfExists(dir.resolve(id + ".json"));
+        cache.remove(id);
+        broken.remove(id);
+        reindex();
+    }
+
     /** Drops the group from every GUI that has it. A broken file is skipped, so it is not overwritten. */
     public synchronized void clearGroup(String group) throws IOException {
         for (String id : members(group)) {

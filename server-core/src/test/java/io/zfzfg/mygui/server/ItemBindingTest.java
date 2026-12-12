@@ -114,6 +114,45 @@ class ItemBindingTest {
         assertEquals("{not-json", Files.readString(broken));
     }
 
+    @Test
+    void aDeletedGuiLeavesNoAttributableBrokenBindingForANewOneWithItsId() throws Exception {
+        TestServer t = new TestServer(temp);
+        save(t, "shop", "Shop");
+        t.server.reload(Map.of());
+        t.platform.items.addAll(Set.of("diamond", "emerald", "gold"));
+        t.platform.permsOf.put(TestServer.PLAYER, Set.of(Permissions.MANAGE, Permissions.USE_ALL));
+        t.hello();
+        assertNull(t.server.bindItem(TestServer.PLAYER, false, "diamond", "shop"));
+        assertNull(t.server.bindItem(TestServer.PLAYER, false, "gold", "shop"));
+
+        Path truncated = t.dir.resolve("items").resolve("gold.json");
+        Files.writeString(truncated, "{\"schema\":1,\"gui\":\"shop\"");
+        Path attributable = t.dir.resolve("items").resolve("diamond.json");
+        Files.writeString(attributable, "{\"schema\":99,\"gui\":\"shop\"}");
+        Path unattributable = t.dir.resolve("items").resolve("emerald.json");
+        Files.writeString(unattributable, "{not-json");
+        List<String> problems = t.server.reload(Map.of());
+        assertTrue(problems.stream().anyMatch(problem -> problem.contains("diamond.json")));
+        assertEquals("mygui.error.storage", t.server.bindItem(TestServer.PLAYER, false, "diamond", "shop").key());
+        assertEquals("{\"schema\":99,\"gui\":\"shop\"}", Files.readString(attributable),
+                "a broken binding is left alone while the GUI exists");
+
+        assertTrue(t.server.deleteGui(TestServer.PLAYER, "shop"));
+        assertFalse(Files.exists(attributable), "a broken binding whose gui field names the GUI goes with it");
+        assertFalse(Files.exists(truncated), "a truncated binding whose gui value survived goes with it too");
+        assertEquals("{not-json", Files.readString(unattributable),
+                "a broken binding without a readable gui field cannot be attributed and stays");
+
+        save(t, "shop", "Shop again");
+        t.server.reload(Map.of());
+        assertNull(t.server.useItem(TestServer.PLAYER, "diamond"), "a new GUI with the id inherits no binding");
+        assertFalse(t.server.boundItems().contains("diamond"));
+        assertNull(t.server.bindItem(TestServer.PLAYER, false, "diamond", "shop"),
+                "the binding file is really gone, not just forgotten in memory");
+        assertEquals(OpenResult.OK, t.server.useItem(TestServer.PLAYER, "diamond"));
+        assertEquals("shop", opened(t, TestServer.PLAYER));
+    }
+
     private static String opened(TestServer t, UUID player) throws Exception {
         var env = t.lastTo(player);
         assertEquals(Protocol.GUI_OPEN, env.type());

@@ -27,11 +27,14 @@ import java.util.stream.Stream;
 public final class ItemBindingStore {
     public static final int SCHEMA = 1;
     private static final Pattern MATERIAL = Pattern.compile("[a-z0-9_]{1,64}");
+    private static final Pattern GUI_FIELD = Pattern.compile("\"gui\"\\s*:\\s*\"([^\"]*)\"");
 
     private final Path dir;
     private final Logger log;
     private final Map<String, String> guiOf = new HashMap<>();
     private final Set<String> broken = new HashSet<>();
+    /** The gui field of a broken file, when it still reads as a valid id. */
+    private final Map<String, String> brokenGuiOf = new HashMap<>();
 
     public ItemBindingStore(Path dir, Logger log) {
         this.dir = dir;
@@ -49,6 +52,7 @@ public final class ItemBindingStore {
             List<Path> files = stream.filter(p -> p.getFileName().toString().endsWith(".json")).sorted().toList();
             guiOf.clear();
             broken.clear();
+            brokenGuiOf.clear();
             for (Path file : files) {
                 String name = file.getFileName().toString();
                 String material = name.substring(0, name.length() - ".json".length());
@@ -56,10 +60,14 @@ public final class ItemBindingStore {
                     problems.add(name);
                     continue;
                 }
+                String json = null;
                 try {
-                    guiOf.put(material, parseGui(Files.readString(file, StandardCharsets.UTF_8)));
+                    json = Files.readString(file, StandardCharsets.UTF_8);
+                    guiOf.put(material, parseGui(json));
                 } catch (RuntimeException | IOException e) {
                     broken.add(material);
+                    String gui = json == null ? null : readableGui(json);
+                    if (gui != null) brokenGuiOf.put(material, gui);
                     problems.add(name);
                     log.warning("Item binding " + name + " is broken and stays as it is: " + e.getMessage());
                 }
@@ -104,24 +112,44 @@ public final class ItemBindingStore {
     }
 
     /**
-     * Drops every binding that opens this GUI. A broken file is skipped, so it is not overwritten.
-     * A failed clear does not stop the others; the first failure is thrown at the end.
+     * Drops every binding that opens this GUI. A broken file whose gui field still names this GUI
+     * goes too, so a new GUI with the id cannot inherit it; one without a readable gui field stays.
+     * A failed delete does not stop the others; the first failure is thrown at the end.
      */
     public synchronized void removeGui(String guiId) throws IOException {
         if (guiId == null) return;
         List<String> drop = new ArrayList<>();
         for (var entry : guiOf.entrySet()) if (guiId.equals(entry.getValue())) drop.add(entry.getKey());
+        for (var entry : brokenGuiOf.entrySet()) if (guiId.equals(entry.getValue())) drop.add(entry.getKey());
         drop.sort(String::compareTo);
         IOException failure = null;
         for (String material : drop) {
             try {
-                clear(material);
+                Files.deleteIfExists(dir.resolve(material + ".json"));
+                guiOf.remove(material);
+                broken.remove(material);
+                brokenGuiOf.remove(material);
             } catch (IOException e) {
                 if (failure == null) failure = e;
                 else failure.addSuppressed(e);
             }
         }
         if (failure != null) throw failure;
+    }
+
+    /** The gui field as far as it still reads, or null. Only attribution, never a binding. */
+    private static String readableGui(String json) {
+        try {
+            JsonObject root = JsonParser.parseString(json).getAsJsonObject();
+            if (!root.has("gui") || root.get("gui").isJsonNull() || !root.get("gui").isJsonPrimitive()) return null;
+            String gui = root.get("gui").getAsString();
+            return Ids.isValid(gui) ? gui : null;
+        } catch (RuntimeException e) {
+            // A truncated file can still carry its gui value intact.
+            var matcher = GUI_FIELD.matcher(json);
+            String field = matcher.find() ? matcher.group(1) : null;
+            return field != null && Ids.isValid(field) ? field : null;
+        }
     }
 
     private static String parseGui(String json) {
