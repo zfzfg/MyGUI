@@ -57,6 +57,9 @@ class GuiBundleCheckTest {
     void normalizingTidiesWhatASaveWouldTidy() {
         GuiDefinition gui = new GuiDefinition();
         Element button = new Element("b", ElementType.BUTTON, new Rect());
+        button.disabled = true;
+        button.selected = true;
+        button.count = "999";
         button.rowIndex = 1;
         button.rowTemplate = "t";
         Action action = new Action(ActionType.RUN_PLAYER, " ");
@@ -69,6 +72,9 @@ class GuiBundleCheckTest {
         button.action = action;
         gui.elements = new ArrayList<>(Arrays.asList(button, null, new Element("plain", ElementType.LABEL, new Rect())));
         GuiBundleCheck.normalize(gui);
+        assertNull(button.disabled);
+        assertNull(button.selected);
+        assertNull(button.count);
         assertNull(button.rowIndex);
         assertNull(button.rowTemplate);
         assertNull(action.inputs);
@@ -308,6 +314,31 @@ class GuiBundleCheckTest {
         assertNull(shown.disabled);
         assertEquals("warning", shown.style.variant);
         assertNull(shown.selected);
+    }
+
+    @Test
+    void authoredStateDoesNotReachThePreview() {
+        Element plain = new Element("plain", ElementType.BUTTON, new Rect(0, 0, 10, 10));
+        plain.disabled = true;
+        plain.selected = true;
+        plain.count = "999";
+        Element boundEnabled = bound("bound", ElementType.BUTTON, b -> b.enabled = "ext:demo.can");
+        boundEnabled.disabled = true;
+        boundEnabled.selected = true;
+        boundEnabled.count = "999";
+        Element item = new Element("item", ElementType.ITEM, new Rect(0, 0, 10, 10));
+        item.disabled = true;
+        item.selected = true;
+        item.count = "999";
+        GuiDefinition view = preview(Map.of(), plain, boundEnabled, item);
+        for (String id : List.of("plain", "bound", "item")) {
+            Element shown = view.find(id).orElseThrow();
+            assertNull(shown.disabled, id);
+            assertNull(shown.selected, id);
+            assertNull(shown.count, id);
+        }
+        assertEquals(true, preview(Map.of("off", "false"), bound("off", ElementType.BUTTON, b -> b.enabled = "off"))
+                .find("off").orElseThrow().disabled, "bind.enabled still greys out");
     }
 
     @Test

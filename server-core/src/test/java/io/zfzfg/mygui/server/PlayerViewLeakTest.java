@@ -344,6 +344,43 @@ class PlayerViewLeakTest {
     }
 
     @Test
+    void authoredStateDoesNotReachThePlayerView() {
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = "v";
+        Element plain = new Element("plain", ElementType.BUTTON, new Rect(0, 0, 5, 5));
+        plain.disabled = true;
+        plain.selected = true;
+        plain.count = "999";
+        Element item = new Element("item", ElementType.ITEM, new Rect(0, 0, 5, 5));
+        item.disabled = true;
+        item.selected = true;
+        item.count = "999";
+        Element deniedMode = new Element("mode", ElementType.BUTTON, new Rect(0, 0, 5, 5));
+        deniedMode.disabled = true;
+        deniedMode.action = new Action(ActionType.RUN_PLAYER, "x");
+        deniedMode.action.whenDenied = "disabled";
+        Element boundEnabled = new Element("bound", ElementType.BUTTON, new Rect(0, 0, 5, 5));
+        boundEnabled.bind = new Element.Bindings();
+        boundEnabled.bind.enabled = "ext:demo.can";
+        gui.elements.addAll(List.of(plain, item, deniedMode, boundEnabled));
+
+        // Nobody is denied and only "bound" has a bind: no authored state leaks, the stored GUI is untouched
+        GuiDefinition view = PlayerView.of(gui, TestServer.PLAYER, e -> false, new FakePlatform(), null, null);
+        for (String id : List.of("plain", "item", "mode")) {
+            Element shown = view.find(id).orElseThrow();
+            assertNull(shown.disabled, id);
+            assertNull(shown.selected, id);
+            assertNull(shown.count, id);
+        }
+        assertEquals(Boolean.TRUE, view.find("bound").orElseThrow().disabled, "bind.enabled fails closed without an answer");
+        assertEquals(Boolean.TRUE, gui.find("plain").orElseThrow().disabled, "the stored GUI stays as written");
+
+        GuiDefinition blocked = PlayerView.of(gui, e -> "mode".equals(e.id));
+        assertEquals(Boolean.TRUE, blocked.find("mode").orElseThrow().disabled, "whenDenied still greys out when denied");
+        assertNull(blocked.find("plain").orElseThrow().disabled);
+    }
+
+    @Test
     void listDataIsCollectedAndFailuresShowAnEmptyList() {
         GuiDefinition gui = new GuiDefinition();
         gui.id = "v";

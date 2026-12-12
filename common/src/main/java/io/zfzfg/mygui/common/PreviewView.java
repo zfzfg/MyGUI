@@ -61,6 +61,7 @@ public final class PreviewView {
 
     /** A sample text says nothing about a state, so only real values can grey an element out. */
     private static void preview(Element element, Function<String, String> value, Map<String, String> real) {
+        element.disabled = null;
         element.selected = null;
         element.count = null;
         Element.Bindings bind = element.bind;

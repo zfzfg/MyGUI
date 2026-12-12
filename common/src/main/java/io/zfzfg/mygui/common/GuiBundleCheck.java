@@ -76,7 +76,10 @@ public final class GuiBundleCheck {
         if (gui.elements == null) return;
         for (Element element : gui.elements) {
             if (element == null) continue;
-            // Row fields exist only in generated player views, never in a stored GUI
+            // Generated fields exist only in player views, never in a stored GUI
+            element.disabled = null;
+            element.selected = null;
+            element.count = null;
             element.rowIndex = null;
             element.rowTemplate = null;
             if (element.action == null) continue;

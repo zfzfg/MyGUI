@@ -88,7 +88,8 @@ public final class PlayerView {
             // A hand-edited file can get here with holes. The copy above already filled in rect and type.
             if (element == null || element.id == null || Boolean.TRUE.equals(element.hidden)) continue;
             element.group = null;
-            // Only the server sets it, a hand-edited file can hold anything
+            // Only the server sets them, a hand-edited file can hold anything
+            element.disabled = null;
             element.selected = null;
             element.count = null;
             Element.Bindings bind = element.bind;
