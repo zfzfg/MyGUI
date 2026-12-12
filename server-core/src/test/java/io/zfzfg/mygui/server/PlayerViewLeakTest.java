@@ -1,5 +1,7 @@
 package io.zfzfg.mygui.server;
 
+import io.zfzfg.mygui.api.ActionInfo;
+import io.zfzfg.mygui.api.ClickResult;
 import io.zfzfg.mygui.api.DataSource;
 import io.zfzfg.mygui.api.OpenResult;
 import com.google.gson.JsonObject;
@@ -12,6 +14,7 @@ import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.model.Rect;
+import io.zfzfg.mygui.common.protocol.Envelope;
 import io.zfzfg.mygui.common.protocol.EnvelopeCodec;
 import io.zfzfg.mygui.common.protocol.Protocol;
 import org.junit.jupiter.api.Test;
@@ -375,5 +378,218 @@ class PlayerViewLeakTest {
             public List<Map<String, String>> fetch(java.util.UUID player, int limit) { return null; }
         });
         assertEquals(1, PlayerView.of(gui, TestServer.PLAYER, null, new FakePlatform(), sources, null).elements.size(), "null rows");
+    }
+
+    private static final class LongRows implements DataSource {
+        volatile String value = "row";
+
+        public String name() { return "longrows"; }
+        public List<Map<String, String>> fetch(java.util.UUID player, int limit) {
+            return List.of(Map.of("name", "Tester", "value", value));
+        }
+    }
+
+    private static List<Envelope> sent(TestServer t, String type) throws Exception {
+        List<Envelope> out = new ArrayList<>();
+        for (byte[] raw : t.platform.sent) {
+            Envelope env = EnvelopeCodec.decode(raw, Limits.MAX_CLIENTBOUND_PACKET);
+            if (env.type().equals(type)) out.add(env);
+        }
+        return out;
+    }
+
+    private static GuiDefinition lastOpenView(TestServer t) throws Exception {
+        return GuiCodec.fromTree(sent(t, Protocol.GUI_OPEN).getLast().body().getAsJsonObject("gui"));
+    }
+
+    private static void click(TestServer t, String gui, String element) {
+        JsonObject body = new JsonObject();
+        body.addProperty("gui", gui);
+        body.addProperty("element", element);
+        t.receive(Protocol.GUI_CLICK, body);
+    }
+
+    @Test
+    void longPapiAndRowValuesAreClippedInGuiOpen() throws Exception {
+        TestServer t = new TestServer(dir.resolve("long-open"));
+        t.hello();
+        t.platform.papiActive = true;
+        t.platform.papiValues.put("long", "x".repeat(5000));
+        t.platform.papiValues.put("short", "short");
+        LongRows rows = new LongRows();
+        rows.value = "y".repeat(5000);
+        t.server.dataSources().register(rows);
+
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = "longvalues";
+        gui.title = "{papi:long}";
+        Element label = new Element("label", ElementType.LABEL, new Rect(0, 0, 10, 10));
+        label.text = "{papi:long}";
+        label.tooltip = "{papi:long}";
+        label.placeholder = "{papi:short}";
+        gui.elements.add(label);
+        Element button = new Element("btn", ElementType.BUTTON, new Rect(0, 20, 10, 10));
+        button.text = "{papi:short}";
+        button.action = new Action(ActionType.RUN_PLAYER, null);
+        button.action.command = "warp";
+        button.action.confirm = "{papi:long}";
+        button.action.confirmYes = "{papi:short}";
+        gui.elements.add(button);
+        Element list = new Element("list", ElementType.SCROLL, new Rect(0, 40, 100, 50));
+        list.list = new Element.ListConfig("longrows", 5, 12);
+        gui.elements.add(list);
+        Element rowBtn = new Element("rowbtn", ElementType.BUTTON, new Rect(0, 40, 10, 10));
+        rowBtn.parent = "list";
+        rowBtn.text = "{row.value}";
+        rowBtn.tooltip = "{row.value}";
+        rowBtn.placeholder = "{row.name}";
+        rowBtn.action = new Action(ActionType.RUN_PLAYER, null);
+        rowBtn.action.command = "warp";
+        rowBtn.action.confirm = "Sure {row.value}?";
+        gui.elements.add(rowBtn);
+        t.server.guis().save(gui);
+        t.server.reload(Map.of());
+        t.platform.commandAccess.put("warp", CommandAccess.OK);
+        assertEquals(OpenResult.OK, t.server.openGui(TestServer.PLAYER, "longvalues", false));
+
+        GuiDefinition view = lastOpenView(t);
+        assertEquals("x".repeat(Limits.MAX_TEXT_LENGTH), view.title);
+        Element seenLabel = view.find("label").orElseThrow();
+        assertEquals("x".repeat(Limits.MAX_TEXT_LENGTH), seenLabel.text);
+        assertEquals("x".repeat(Limits.MAX_TEXT_LENGTH), seenLabel.tooltip);
+        assertEquals("short", seenLabel.placeholder);
+        Element seenButton = view.find("btn").orElseThrow();
+        assertEquals("short", seenButton.text);
+        assertEquals("x".repeat(Limits.MAX_TEXT_LENGTH), seenButton.action.confirm);
+        assertEquals("short", seenButton.action.confirmYes);
+        Element seenRow = view.find("rowbtn~0").orElseThrow();
+        assertEquals("y".repeat(Limits.MAX_TEXT_LENGTH), seenRow.text);
+        assertEquals("y".repeat(Limits.MAX_TEXT_LENGTH), seenRow.tooltip);
+        assertEquals("Tester", seenRow.placeholder);
+        assertEquals("Sure " + "y".repeat(Limits.MAX_TEXT_LENGTH) + "?", seenRow.action.confirm);
+        for (byte[] packet : t.platform.sent) {
+            String text = new String(packet, StandardCharsets.UTF_8);
+            assertFalse(text.contains("x".repeat(Limits.MAX_TEXT_LENGTH + 1)), "unclipped papi value in a packet");
+            assertFalse(text.contains("y".repeat(Limits.MAX_TEXT_LENGTH + 1)), "unclipped row value in a packet");
+        }
+    }
+
+    @Test
+    void aPapiOrRowValueCutOnTheLimitKeepsWholeCharacters() throws Exception {
+        String emoji = "\uD83D\uDE00";
+        TestServer t = new TestServer(dir.resolve("long-emoji"));
+        t.hello();
+        t.platform.papiActive = true;
+        t.platform.papiValues.put("long", "x".repeat(Limits.MAX_TEXT_LENGTH - 1) + emoji + "tail");
+        LongRows rows = new LongRows();
+        rows.value = "y".repeat(Limits.MAX_TEXT_LENGTH - 1) + emoji + "tail";
+        t.server.dataSources().register(rows);
+
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = "longemoji";
+        Element label = new Element("label", ElementType.LABEL, new Rect(0, 0, 10, 10));
+        label.text = "{papi:long}";
+        gui.elements.add(label);
+        Element list = new Element("list", ElementType.SCROLL, new Rect(0, 40, 100, 50));
+        list.list = new Element.ListConfig("longrows", 5, 12);
+        gui.elements.add(list);
+        Element rowLabel = new Element("rowlabel", ElementType.LABEL, new Rect(0, 40, 10, 10));
+        rowLabel.parent = "list";
+        rowLabel.text = "{row.value}";
+        gui.elements.add(rowLabel);
+        t.server.guis().save(gui);
+        t.server.reload(Map.of());
+        assertEquals(OpenResult.OK, t.server.openGui(TestServer.PLAYER, "longemoji", false));
+
+        GuiDefinition view = lastOpenView(t);
+        assertEquals("x".repeat(Limits.MAX_TEXT_LENGTH - 1), view.find("label").orElseThrow().text,
+                "the emoji straddles the limit, so the cut ends before it instead of on a lone surrogate");
+        assertEquals("y".repeat(Limits.MAX_TEXT_LENGTH - 1), view.find("rowlabel~0").orElseThrow().text,
+                "the emoji straddles the limit, so the cut ends before it instead of on a lone surrogate");
+    }
+
+    @Test
+    void longValuesAreClippedInGuiUpdate() throws Exception {
+        TestServer t = new TestServer(dir.resolve("long-update"));
+        t.hello();
+        t.platform.papiActive = true;
+        t.platform.papiValues.put("dyn", "a".repeat(10));
+        LongRows rows = new LongRows();
+        rows.value = "b".repeat(10);
+        t.server.dataSources().register(rows);
+
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = "longupdate";
+        gui.refresh = 1;
+        gui.title = "{papi:dyn}";
+        Element label = new Element("label", ElementType.LABEL, new Rect(0, 0, 10, 10));
+        label.text = "{papi:dyn}";
+        label.tooltip = "{papi:dyn}";
+        gui.elements.add(label);
+        Element list = new Element("list", ElementType.SCROLL, new Rect(0, 40, 100, 50));
+        list.list = new Element.ListConfig("longrows", 5, 12);
+        gui.elements.add(list);
+        Element rowLabel = new Element("rowlabel", ElementType.LABEL, new Rect(0, 40, 10, 10));
+        rowLabel.parent = "list";
+        rowLabel.text = "{row.value}";
+        gui.elements.add(rowLabel);
+        t.server.guis().save(gui);
+        t.server.reload(Map.of());
+        assertEquals(OpenResult.OK, t.server.openGui(TestServer.PLAYER, "longupdate", false));
+
+        t.platform.papiValues.put("dyn", "x".repeat(5000));
+        rows.value = "y".repeat(5000);
+        t.clock.addAndGet(5_000);
+        t.server.tick();
+
+        Envelope update = sent(t, Protocol.GUI_UPDATE).getLast();
+        assertEquals("x".repeat(Limits.MAX_TEXT_LENGTH), update.body().get("title").getAsString());
+        JsonObject values = update.body().getAsJsonObject("values");
+        assertEquals("x".repeat(Limits.MAX_TEXT_LENGTH), values.getAsJsonObject("label").get("text").getAsString());
+        assertEquals("x".repeat(Limits.MAX_TEXT_LENGTH), values.getAsJsonObject("label").get("tooltip").getAsString());
+        assertEquals("y".repeat(Limits.MAX_TEXT_LENGTH), values.getAsJsonObject("rowlabel~0").get("text").getAsString());
+    }
+
+    @Test
+    void longValuesAreClippedInCallFeedback() throws Exception {
+        TestServer t = new TestServer(dir.resolve("long-feedback"));
+        t.hello();
+        t.platform.papiActive = true;
+        t.platform.papiValues.put("long", "x".repeat(5000));
+        LongRows rows = new LongRows();
+        rows.value = "y".repeat(5000);
+        t.server.dataSources().register(rows);
+        var ext = t.server.api().register("Demo", "demo");
+        ext.action("stop", ActionInfo.of("Stop"), click -> ClickResult.ok());
+
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = "longfeedback";
+        Element button = new Element("btn", ElementType.BUTTON, new Rect(0, 0, 10, 10));
+        button.action = new Action(ActionType.CALL, "demo:stop");
+        button.action.feedback = "Papi {papi:long}";
+        gui.elements.add(button);
+        Element list = new Element("list", ElementType.SCROLL, new Rect(0, 40, 100, 50));
+        list.list = new Element.ListConfig("longrows", 5, 12);
+        gui.elements.add(list);
+        Element rowBtn = new Element("rowbtn", ElementType.BUTTON, new Rect(0, 40, 10, 10));
+        rowBtn.parent = "list";
+        rowBtn.text = "{row.value}";
+        rowBtn.action = new Action(ActionType.CALL, "demo:stop");
+        rowBtn.action.feedback = "Row {row.value} papi {papi:long}";
+        gui.elements.add(rowBtn);
+        t.server.guis().save(gui);
+        t.server.reload(Map.of());
+        assertEquals(OpenResult.OK, t.server.openGui(TestServer.PLAYER, "longfeedback", false));
+
+        click(t, "longfeedback", "btn");
+        List<Envelope> toasts = sent(t, Protocol.TOAST);
+        assertEquals("mygui.action.feedback", toasts.getLast().body().get("key").getAsString());
+        assertEquals("Papi " + "x".repeat(Limits.MAX_TEXT_LENGTH),
+                toasts.getLast().body().getAsJsonArray("args").get(0).getAsString());
+
+        click(t, "longfeedback", "rowbtn~0");
+        toasts = sent(t, Protocol.TOAST);
+        assertEquals("Row " + "y".repeat(Limits.MAX_TEXT_LENGTH) + " papi " + "x".repeat(Limits.MAX_TEXT_LENGTH),
+                toasts.getLast().body().getAsJsonArray("args").get(0).getAsString());
     }
 }

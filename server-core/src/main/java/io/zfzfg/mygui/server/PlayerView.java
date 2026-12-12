@@ -241,7 +241,7 @@ public final class PlayerView {
                 if (row == null) continue;
                 Map<String, String> clean = new HashMap<>();
                 row.forEach((key, value) -> {
-                    if (key != null && value != null) clean.put(key, value);
+                    if (key != null && value != null) clean.put(key, Placeholders.clip(value, Limits.MAX_TEXT_LENGTH));
                 });
                 copy.add(Map.copyOf(clean));
             }
@@ -291,7 +291,7 @@ public final class PlayerView {
             String identifier = key.substring(5);
             if (bridge.isPapiAvailable() && bridge.isPapiAllowed(identifier)) {
                 String val = bridge.resolvePapi(player, identifier);
-                return val == null ? "" : val;
+                return val == null ? "" : Placeholders.clip(val, Limits.MAX_TEXT_LENGTH);
             }
             return "";
         }
