@@ -41,16 +41,19 @@ public final class PreviewView {
         return element.rowIndex < rows.size() && rows.get(element.rowIndex).isEmpty();
     }
 
+    /** The sample row behind a row copy, or empty when there is none. */
+    private static Map<String, String> sampleRow(Element element, GuiDefinition gui) {
+        if (element.rowIndex == null) return Map.of();
+        Element parent = gui.find(element.parent).orElse(null);
+        if (parent == null || parent.list == null || element.rowIndex < 0) return Map.of();
+        List<Map<String, String>> rows = sampleRows(parent);
+        return element.rowIndex < rows.size() ? rows.get(element.rowIndex) : Map.of();
+    }
+
     /** Row copies read the sample row. Other placeholders use the preview values, and {input.…} stays. */
     private static Function<String, String> previewValues(Element element, GuiDefinition gui, Function<String, String> value) {
         if (element.rowIndex == null) return value;
-        Element parent = gui.find(element.parent).orElse(null);
-        Map<String, String> row = Map.of();
-        if (parent != null && parent.list != null && element.rowIndex >= 0) {
-            List<Map<String, String>> rows = sampleRows(parent);
-            if (element.rowIndex < rows.size()) row = rows.get(element.rowIndex);
-        }
-        Map<String, String> data = row;
+        Map<String, String> data = sampleRow(element, gui);
         return key -> Placeholders.isRow(key) ? data.getOrDefault(key.substring(4), "") : value.apply(key);
     }
 
@@ -59,33 +62,53 @@ public final class PreviewView {
         return Placeholders.replace(text, values);
     }
 
-    /** A sample text says nothing about a state, so only real values can grey an element out. */
-    private static void preview(Element element, Function<String, String> value, Map<String, String> real) {
+    /**
+     * A sample text says nothing about a state, so only real values can grey an element out.
+     * A sample row is real sample data for the fields it holds, so row binds read it like the player view.
+     */
+    private static void preview(Element element, GuiDefinition gui, Function<String, String> value, Map<String, String> real) {
         element.disabled = null;
         element.selected = null;
         element.count = null;
         Element.Bindings bind = element.bind;
         if (bind == null) return;
-        if (bind.count != null) element.count = Element.Bindings.shownCount(value.apply(bind.count));
+        Function<String, String> bound = previewValues(element, gui, value);
+        if (bind.count != null) element.count = Element.Bindings.shownCount(bound.apply(bind.count));
         if (bind.value != null && real.containsKey(bind.value)) previewValue(element, real.get(bind.value));
-        if (bind.selected != null && bind.selects(value.apply(bind.selected))) element.selected = true;
-        if (bind.enabled != null && real.containsKey(bind.enabled) && !"true".equalsIgnoreCase(real.get(bind.enabled))) element.disabled = true;
+        if (bind.selected != null && bind.selects(bound.apply(bind.selected))) element.selected = true;
+        if (bind.enabled != null && enabledKnown(bind.enabled, element, gui, real)
+                && !"true".equalsIgnoreCase(bound.apply(bind.enabled))) element.disabled = true;
         if (bind.variant != null && real.containsKey(bind.variant)) element.style().variant = Style.VARIANTS.contains(real.get(bind.variant)) ? real.get(bind.variant) : null;
     }
 
-    /** The range stays as authored, a preview only has to look right. */
+    /** A real value, or a field the sample row actually holds. A missing sample field says nothing. */
+    private static boolean enabledKnown(String key, Element element, GuiDefinition gui, Map<String, String> real) {
+        return real.containsKey(key) || (Placeholders.isRow(key) && sampleRow(element, gui).containsKey(key.substring(4)));
+    }
+
+    /** The range stays as authored, a preview only has to look right. Invalid results keep the authored value, as the server would. */
     private static void previewValue(Element element, String value) {
         switch (element.type) {
             case SLIDER, PROGRESS -> {
-                try {
-                    element.value = Double.parseDouble(value.strip());
-                } catch (NumberFormatException e) {
-                    // Keeps the authored value, as the server would
-                }
+                Double number = number(value);
+                if (number != null) element.value = number;
             }
-            case TOGGLE -> element.checked = Boolean.parseBoolean(value);
+            case TOGGLE -> {
+                if ("true".equalsIgnoreCase(value) || "false".equalsIgnoreCase(value)) element.checked = Boolean.parseBoolean(value);
+            }
             case TEXT_INPUT -> element.text = value;
             default -> { }
+        }
+    }
+
+    /** Like the player view: NaN and values past the bound stay unset, so the authored value stands. */
+    private static Double number(String text) {
+        if (text == null) return null;
+        try {
+            double parsed = Double.parseDouble(text.strip());
+            return Double.isNaN(parsed) || Math.abs(parsed) > InputRules.MAX_BOUND ? null : parsed;
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 
@@ -110,7 +133,7 @@ public final class PreviewView {
             element.group = null;
             // The live value is unknown here, and a bound item often has no authored id
             if (element.bind != null && element.bind.item != null && !Ids.isResource(element.item)) element.item = "minecraft:stone";
-            preview(element, value, real);
+            preview(element, copy, value, real);
             element.bind = null;
             element.hidden = null;
             if (element.rowIndex == null) {

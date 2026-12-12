@@ -300,6 +300,42 @@ class GuiBundleCheckTest {
     }
 
     @Test
+    void badBoundNumbersKeepTheAuthoredValue() {
+        for (String bad : List.of("NaN", "Infinity", "-Infinity", "2147483648", "-2147483648", "1e20")) {
+            Element slider = bound("slider", ElementType.SLIDER, b -> b.value = "v");
+            slider.value = 5.0;
+            assertEquals(5.0, preview(Map.of("v", bad), slider).find("slider").orElseThrow().value, bad);
+            Element bar = bound("bar", ElementType.PROGRESS, b -> b.value = "v");
+            bar.value = 42.0;
+            assertEquals(42.0, preview(Map.of("v", bad), bar).find("bar").orElseThrow().value, bad);
+        }
+        Element atBound = bound("slider", ElementType.SLIDER, b -> b.value = "v");
+        atBound.value = 5.0;
+        assertEquals((double) InputRules.MAX_BOUND,
+                preview(Map.of("v", String.valueOf(InputRules.MAX_BOUND)), atBound).find("slider").orElseThrow().value);
+        Element noAuthored = bound("slider", ElementType.SLIDER, b -> b.value = "v");
+        assertNull(preview(Map.of("v", "NaN"), noAuthored).find("slider").orElseThrow().value);
+    }
+
+    @Test
+    void aToggleBoundToAnythingButTrueOrFalseKeepsItsAuthoredValue() {
+        for (String bad : List.of("yes", "1", "", "on", "TRUEE")) {
+            Element on = bound("toggle", ElementType.TOGGLE, b -> b.value = "v");
+            on.checked = true;
+            assertEquals(true, preview(Map.of("v", bad), on).find("toggle").orElseThrow().checked, bad);
+            Element off = bound("toggle", ElementType.TOGGLE, b -> b.value = "v");
+            off.checked = false;
+            assertEquals(false, preview(Map.of("v", bad), off).find("toggle").orElseThrow().checked, bad);
+        }
+        Element flippedOn = bound("toggle", ElementType.TOGGLE, b -> b.value = "v");
+        flippedOn.checked = false;
+        assertEquals(true, preview(Map.of("v", "TRUE"), flippedOn).find("toggle").orElseThrow().checked);
+        Element flippedOff = bound("toggle", ElementType.TOGGLE, b -> b.value = "v");
+        flippedOff.checked = true;
+        assertEquals(false, preview(Map.of("v", "False"), flippedOff).find("toggle").orElseThrow().checked);
+    }
+
+    @Test
     void sampleTextsDontGreyAnythingOut() {
         Element kept = bound("a", ElementType.BUTTON, b -> {
             b.enabled = "ext:demo.can";

@@ -197,6 +197,24 @@ class DynamicListTest {
     }
 
     @Test
+    void thePreviewResolvesRowBindsAgainstTheSampleRow() {
+        Element item = child("c", ElementType.ITEM, "{row.item}");
+        item.bind = new Element.Bindings();
+        item.bind.count = "row.rank";
+        item.bind.selected = "row.rank";
+        item.bind.selectedValue = "2";
+        item.bind.enabled = "row.rank";
+        GuiDefinition view = PreviewView.sample(gui(list(null, null), item));
+        assertEquals("2", view.find("c~1").orElseThrow().count);
+        assertEquals(true, view.find("c~1").orElseThrow().selected);
+        assertEquals(true, view.find("c~1").orElseThrow().disabled);
+        assertNull(view.find("c~0").orElseThrow().count);
+        assertNull(view.find("c~0").orElseThrow().selected);
+        assertEquals("3", view.find("c~2").orElseThrow().count);
+        assertNull(view.find("c~2").orElseThrow().selected);
+    }
+
+    @Test
     void columnRules() {
         assertEquals(List.of(), keys(gui(list(null, null))));
         assertEquals(List.of(), keys(gui(list(1, null))));
