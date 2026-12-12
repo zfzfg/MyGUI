@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.common.validation;
 
+import com.google.gson.JsonPrimitive;
 import io.zfzfg.mygui.common.Colors;
 import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.Ids;
@@ -214,6 +215,17 @@ public final class GuiValidator {
             out.add(new ValidationIssue(id, "mygui.validation.input_value"));
         if (e.maxLength != null && (e.maxLength < 1 || e.maxLength > Limits.MAX_TEXT_LENGTH))
             out.add(new ValidationIssue(id, "mygui.validation.input_length", Limits.MAX_TEXT_LENGTH));
+        // An untouched field sends its start text on click, so it has to pass the same check there
+        if (field && e.text != null && !e.text.isEmpty() && InputRules.isKnownType(e.inputType)) {
+            InputRules.Result start = InputRules.check(e, new JsonPrimitive(e.text));
+            if (!start.isOk()) {
+                switch (start.error()) {
+                    case "mygui.error.input_length" -> out.add(new ValidationIssue(id, "mygui.validation.input_length", start.args()[0]));
+                    case "mygui.error.input_step" -> out.add(new ValidationIssue(id, "mygui.validation.input_step"));
+                    default -> out.add(new ValidationIssue(id, "mygui.validation.input_value"));
+                }
+            }
+        }
         if (Boolean.TRUE.equals(e.persist) && !InputRules.canPersist(e)) out.add(new ValidationIssue(id, "mygui.validation.input_persist"));
     }
 

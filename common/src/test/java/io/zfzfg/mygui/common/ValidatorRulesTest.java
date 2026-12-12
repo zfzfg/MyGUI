@@ -469,6 +469,59 @@ class ValidatorRulesTest {
     }
 
     @Test
+    void textFieldStartValuesFollowTheirFormat() {
+        Consumer<GuiDefinition> number = g -> {
+            first(g).type = ElementType.TEXT_INPUT;
+            first(g).inputType = "integer";
+            first(g).min = 0.0;
+            first(g).max = 100.0;
+        };
+        // An untouched field fails at click time, so the start text must already fit the format
+        rejected("mygui.validation.input_value", number.andThen(g -> first(g).text = "abc"));
+        rejected("mygui.validation.input_value", number.andThen(g -> first(g).text = "700"));
+        rejected("mygui.validation.input_value", number.andThen(g -> first(g).text = "-5"));
+        accepted(number.andThen(g -> first(g).text = ""));
+        accepted(number.andThen(g -> first(g).text = "007"));
+        accepted(number.andThen(g -> first(g).text = "100"));
+        rejected("mygui.validation.input_step", number.andThen(g -> {
+            first(g).step = 5;
+            first(g).text = "7";
+        }));
+        accepted(number.andThen(g -> {
+            first(g).step = 5;
+            first(g).text = "10";
+        }));
+
+        Consumer<GuiDefinition> name = g -> {
+            first(g).type = ElementType.TEXT_INPUT;
+            first(g).inputType = "player";
+        };
+        rejected("mygui.validation.input_value", name.andThen(g -> first(g).text = "bad name!"));
+        rejected("mygui.validation.input_value", name.andThen(g -> first(g).text = "x".repeat(17)));
+        accepted(name.andThen(g -> first(g).text = "Alex_1"));
+        accepted(name.andThen(g -> first(g).text = ""));
+
+        Consumer<GuiDefinition> free = g -> {
+            first(g).type = ElementType.TEXT_INPUT;
+            first(g).maxLength = 3;
+        };
+        rejected("mygui.validation.input_length", free.andThen(g -> first(g).text = "toolong"));
+        accepted(free.andThen(g -> first(g).text = "abc"));
+        accepted(free.andThen(g -> first(g).text = ""));
+        // Without a declared limit only the general text limit applies, which the field already passes
+        accepted(g -> {
+            first(g).type = ElementType.TEXT_INPUT;
+            first(g).text = "toolong";
+        });
+        // An unknown format is reported once, not again for its start text
+        rejected("mygui.validation.input_type", g -> {
+            first(g).type = ElementType.TEXT_INPUT;
+            first(g).inputType = "regex";
+            first(g).text = "abc";
+        });
+    }
+
+    @Test
     void commandsMayOnlyReadFixedFormats() {
         accepted(SLIDER.andThen(reading("give {input.e}")));
         accepted(SLIDER.andThen(g -> first(g).type = ElementType.TOGGLE).andThen(reading("give {input.e}")));
