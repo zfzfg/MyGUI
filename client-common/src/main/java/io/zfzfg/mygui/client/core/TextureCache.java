@@ -4,8 +4,10 @@ import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.protocol.Chunks;
 
 import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
@@ -49,12 +51,19 @@ public final class TextureCache {
         }
     }
 
-    /** Speichert nur, wenn der Inhalt zum Hash passt. */
+    /** Stores only what matches its hash, through a temporary file so a crash mid-write leaves the previous file intact. */
     public boolean write(String hash, byte[] data) {
         if (!Ids.isHash(hash) || !Chunks.sha256(data).equals(hash)) return false;
         try {
             Files.createDirectories(dir);
-            Files.write(dir.resolve(hash + ".png"), data);
+            Path target = dir.resolve(hash + ".png");
+            Path tmp = dir.resolve(hash + ".png.tmp");
+            Files.write(tmp, data);
+            try {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
             return true;
         } catch (IOException e) {
             return false;

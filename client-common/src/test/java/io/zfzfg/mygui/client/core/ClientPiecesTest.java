@@ -201,6 +201,19 @@ class ClientPiecesTest {
     }
 
     @Test
+    void aBlockedTempFileKeepsTheCachedTextureIntact() throws Exception {
+        TextureCache cache = new TextureCache(dir);
+        assertTrue(cache.write(HASH, DATA));
+        Path tmp = dir.resolve(HASH + ".png.tmp");
+        Files.createDirectory(tmp);
+        assertFalse(cache.write(HASH, DATA));
+        assertArrayEquals(DATA, cache.read(HASH).orElseThrow());
+        Files.delete(tmp);
+        assertTrue(cache.write(HASH, DATA));
+        assertArrayEquals(DATA, cache.read(HASH).orElseThrow());
+    }
+
+    @Test
     void cacheDropsADamagedFileSoItIsRequestedAgain() throws Exception {
         TextureCache cache = new TextureCache(dir);
         cache.write(HASH, DATA);
