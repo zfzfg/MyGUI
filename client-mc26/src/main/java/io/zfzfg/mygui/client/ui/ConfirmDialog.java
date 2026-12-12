@@ -1,6 +1,7 @@
 package io.zfzfg.mygui.client.ui;
 
 import io.zfzfg.mygui.client.core.Theme;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -42,6 +43,17 @@ public final class ConfirmDialog implements Popup {
             close.run();
             onConfirm.run();
         });
+    }
+
+    // The screens swallow every key while a popup is open, so without this the buttons stay mouse-only.
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (event.isConfirmation()) {
+            close.run();
+            onConfirm.run();
+            return true;
+        }
+        return false;
     }
 
     @Override

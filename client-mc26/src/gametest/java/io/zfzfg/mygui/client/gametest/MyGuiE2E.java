@@ -566,10 +566,15 @@ public class MyGuiE2E implements FabricClientGameTest {
         boolean copied = this.<EditorState>field(ctx, "doc").hasStyleClipboard();
         if (!copied) throw new AssertionError("Ctrl+Alt+C did not copy the style");
         valueSuggestFollowsTyping(ctx);
-        ctx.runOnClient(mc -> {
-            EditorState.class.cast(read(mc.gui.screen(), "doc")).markSaved();
-            mc.gui.setScreen(null);
-        });
+        // Enter confirms the discard dialog: with a popup open the screens swallow every key,
+        // so keyboard-only users could not press the dialog's mouse-only buttons at all.
+        this.<EditorState>field(ctx, "doc").markUnsaved();
+        ctx.runOnClient(mc -> mc.gui.screen().onClose());
+        ctx.waitTicks(3);
+        assertPopup(ctx, "ConfirmDialog");
+        key(ctx, InputConstants.KEY_RETURN, 13, 0);
+        if (ctx.computeOnClient(mc -> mc.gui.screen() instanceof EditorScreen))
+            throw new AssertionError("Enter did not confirm the discard dialog");
     }
 
     /** Typing a brace in a text field offers values, the field keeps the keys, and Enter takes the first one. */
