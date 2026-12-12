@@ -201,6 +201,33 @@ class ProvidedGuiMergeTest {
     }
 
     @Test
+    void customElementInsideAnOverflowingZoneStays() {
+        // A hand-edited zone can extend past Integer.MAX_VALUE, where int right() wraps negative.
+        GuiDefinition base = base();
+        Rect zone = base.find("area").orElseThrow().rect;
+        zone.x = Integer.MAX_VALUE - 100;
+        zone.y = Integer.MAX_VALUE - 100;
+        zone.w = 200;
+        zone.h = 200;
+
+        GuiDefinition sent = GuiCodec.copy(base);
+        sent.elements.add(new Element("custom_x", ElementType.LABEL,
+                new Rect(Integer.MAX_VALUE - 100, Integer.MAX_VALUE - 100, 40, 40)));
+        assertEquals(List.of(), ProvidedGuiMerge.violations(base, base.editPolicy, sent).stream()
+                .map(ValidationIssue::elementId).toList(), "inside the zone, in mathematical coordinates");
+
+        GuiDefinition outside = GuiCodec.copy(base);
+        outside.elements.add(new Element("custom_x", ElementType.LABEL,
+                new Rect(Integer.MAX_VALUE - 100, Integer.MAX_VALUE - 100, 201, 40)));
+        assertEquals(List.of("custom_x"), ProvidedGuiMerge.violations(base, base.editPolicy, outside).stream()
+                .map(ValidationIssue::elementId).toList(), "past the zone's far edge is still outside");
+
+        ProvidedGuiMerge.Result result = ProvidedGuiMerge.merge(GuiCodec.copy(base), sent, GuiCodec.copy(base));
+        assertTrue(result.gui().find("custom_x").isPresent(), "merge keeps a custom element inside an overflowing zone");
+        assertTrue(result.notes().stream().noneMatch(n -> n.key().equals("mygui.update.zone_gone") && n.args().contains("custom_x")));
+    }
+
+    @Test
     void addedElementsNeedPrefixZoneAndAFreeParent() {
         GuiDefinition noPrefix = base();
         noPrefix.elements.add(new Element("extra", ElementType.LABEL, new Rect(0, 60, 5, 5)));

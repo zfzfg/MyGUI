@@ -232,8 +232,10 @@ public final class ProvidedGuiMerge {
         if (element.rect == null || policy == null || policy.zones == null) return false;
         for (String zoneId : policy.zones) {
             Rect zone = base.find(zoneId).map(found -> found.rect).orElse(null);
+            // Long math like EditLocks.inside: a hand-edited zone can extend past Integer.MAX_VALUE, where right() wraps.
             if (zone != null && element.rect.x >= zone.x && element.rect.y >= zone.y
-                    && element.rect.right() <= zone.right() && element.rect.bottom() <= zone.bottom()) return true;
+                    && (long) element.rect.x + element.rect.w <= (long) zone.x + zone.w
+                    && (long) element.rect.y + element.rect.h <= (long) zone.y + zone.h) return true;
         }
         return false;
     }
