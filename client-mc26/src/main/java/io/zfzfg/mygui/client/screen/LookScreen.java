@@ -84,6 +84,7 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
             search = new EditBox(font, 8, 22, 160, 14, Tr.c("mygui.look.search"));
             search.setMaxLength(48);
             search.setHint(Tr.c("mygui.look.search"));
+            search.setResponder(v -> scroll = 0);
             addRenderableWidget(search);
         }
         if (rows.isEmpty()) ClientSession.request(Protocol.LOOK_LIST, new JsonObject());
@@ -118,6 +119,9 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
         int top = focus == null ? 42 : 24;
         int bottom = bar == null ? 8 : 52;
         int view = Math.max(0, height - top - bottom);
+        // A shorter list (filter text, larger window) must not stay scrolled past its end.
+        // contentHeight is from the previous frame; typing already reset scroll in the search responder.
+        scroll = Math.max(0, Math.min(scroll, Math.max(0, contentHeight - view)));
         g.enableScissor(0, top, width, top + view);
         int y = top - scroll;
         contentHeight = drawBody(y, top, top + view);
