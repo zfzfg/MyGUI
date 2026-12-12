@@ -10,8 +10,10 @@ import io.zfzfg.mygui.common.model.GuiDefinition;
 
 /** Liest und schreibt GUI-Definitionen. Unbekannte Felder werden verworfen. */
 public final class GuiCodec {
-    public static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
-    private static final Gson PRETTY = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create();
+    // serializeSpecialFloatingPointValues: a crafted commit or a hand-edited file can carry 1e999 or NaN.
+    // The validator rejects those with input_bounds, but copy and the save hash run before it and must not throw.
+    public static final Gson GSON = new GsonBuilder().disableHtmlEscaping().serializeSpecialFloatingPointValues().create();
+    private static final Gson PRETTY = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().serializeSpecialFloatingPointValues().create();
 
     private GuiCodec() {}
 

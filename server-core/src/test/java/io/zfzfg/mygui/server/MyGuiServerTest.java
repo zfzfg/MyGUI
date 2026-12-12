@@ -24,6 +24,7 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -368,6 +369,45 @@ class MyGuiServerTest {
         assertEquals(Protocol.EDITOR_REJECTED, rejected.type());
         assertEquals("mygui.error.validation_failed", rejected.str("key"));
         assertTrue(rejected.body().getAsJsonArray("issues").toString().contains("mygui.validation.papi_not_allowed"));
+    }
+
+    private static String sliderJson(String id, String fields) {
+        return "{\"schema\":" + GuiDefinition.SCHEMA + ",\"id\":\"" + id + "\",\"title\":\"T\",\"size\":{\"w\":176,\"h\":120},"
+                + "\"elements\":[{\"id\":\"s1\",\"type\":\"slider\",\"rect\":{\"x\":0,\"y\":0,\"w\":100,\"h\":12}," + fields + "}]}";
+    }
+
+    @Test
+    void craftedCommitWithNonFiniteSliderValueIsValidationFailed() throws Exception {
+        platform.perms.add(Permissions.CREATOR);
+        hello();
+        // 1e999 parses to Infinity and bare NaN to NaN. The save hash used to throw before validation,
+        // so the reply was a SEVERE log and mygui.error.internal instead of input_bounds.
+        for (String fields : new String[]{"\"value\":1e999", "\"max\":NaN"}) {
+            upload(Protocol.KIND_GUI, sliderJson("crafty", fields).getBytes(StandardCharsets.UTF_8), release());
+            Envelope rejected = last();
+            assertEquals(Protocol.EDITOR_REJECTED, rejected.type(), fields);
+            assertEquals("mygui.error.validation_failed", rejected.str("key"), fields);
+            assertTrue(rejected.body().getAsJsonArray("issues").toString().contains("mygui.validation.input_bounds"), fields);
+        }
+        assertEquals(List.of(), platform.severe);
+    }
+
+    @Test
+    void handEditedReleasedGuiWithNonFiniteValueStillOpens() throws Exception {
+        // Files can be edited by hand and load despite validation problems. Opening one must not throw
+        // out of openGui (the Paper /mygui open command has no catch), and the packet must stay decodable.
+        Files.createDirectories(dir.resolve("guis"));
+        Files.writeString(dir.resolve("guis/handedit.json"),
+                sliderJson("handedit", "\"value\":1e999"), StandardCharsets.UTF_8);
+        server = new MyGuiServer(platform, dir, "test");
+        server.reload(Map.of());
+        server.onJoin(P);
+        hello();
+        assertEquals(OpenResult.OK, server.openGui(P, "handedit", false));
+        Envelope open = last();
+        assertEquals(Protocol.GUI_OPEN, open.type());
+        assertTrue(open.body().has("gui"));
+        assertEquals(List.of(), platform.severe);
     }
 
     @Test

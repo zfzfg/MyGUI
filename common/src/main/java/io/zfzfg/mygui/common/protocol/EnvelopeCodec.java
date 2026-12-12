@@ -20,7 +20,8 @@ import java.util.zip.GZIPOutputStream;
  */
 public final class EnvelopeCodec {
     /** Keeps an explicit JSON null: {@code look.set} and {@code look.alias} use it to clear a value. */
-    private static final com.google.gson.Gson WIRE = new com.google.gson.GsonBuilder().disableHtmlEscaping().serializeNulls().create();
+    // serializeSpecialFloatingPointValues: a hand-edited released GUI can carry 1e999 or NaN into gui.open; encoding must not throw.
+    private static final com.google.gson.Gson WIRE = new com.google.gson.GsonBuilder().disableHtmlEscaping().serializeNulls().serializeSpecialFloatingPointValues().create();
     public static final int FLAG_GZIP = 1;
     public static final int GZIP_THRESHOLD = 8 * 1024;
     private static final int MAX_DEPTH = 32;

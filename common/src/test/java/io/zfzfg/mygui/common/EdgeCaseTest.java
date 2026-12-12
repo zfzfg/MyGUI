@@ -3,10 +3,14 @@ package io.zfzfg.mygui.common;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.ElementType;
+import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.model.Rect;
 import io.zfzfg.mygui.common.protocol.ChunkAssembler;
 import io.zfzfg.mygui.common.protocol.Chunks;
 import io.zfzfg.mygui.common.protocol.Envelope;
+import io.zfzfg.mygui.common.protocol.EnvelopeCodec;
+import io.zfzfg.mygui.common.protocol.Protocol;
+import io.zfzfg.mygui.common.validation.GuiValidator;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -297,5 +301,54 @@ class EdgeCaseTest {
         assertEquals("{row.name}", template.tooltip, "the template itself stays as written");
         assertEquals(32, ListExpander.rowId("a".repeat(32), 5).length());
         assertEquals("a".repeat(30) + "~5", ListExpander.rowId("a".repeat(32), 5));
+    }
+
+    private static String sliderGui(String fields) {
+        return "{\"schema\":" + GuiDefinition.SCHEMA + ",\"id\":\"probe\",\"size\":{\"w\":176,\"h\":120},"
+                + "\"elements\":[{\"id\":\"s1\",\"type\":\"slider\",\"rect\":{\"x\":0,\"y\":0,\"w\":100,\"h\":12}," + fields + "}]}";
+    }
+
+    private static boolean inputBounds(GuiDefinition gui) {
+        return GuiValidator.validate(gui, a -> false, g -> false).stream()
+                .anyMatch(issue -> "mygui.validation.input_bounds".equals(issue.key()));
+    }
+
+    @Test
+    void nonFiniteSliderValuesSurviveTheCodec() throws Exception {
+        // 1e999 parses to Infinity and bare NaN to NaN. Serialization must not throw:
+        // the save hash and GuiCodec.copy run before validation, which rejects them with input_bounds.
+        for (String literal : new String[]{"1e999", "-1e999", "NaN"}) {
+            GuiDefinition gui = GuiCodec.fromJson(sliderGui("\"value\":" + literal));
+            Double value = gui.elements.get(0).value;
+            if ("NaN".equals(literal)) assertTrue(value.isNaN(), literal);
+            else assertTrue((literal.startsWith("-") ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY) == value, literal);
+            assertDoesNotThrow(() -> GuiCodec.toJson(gui), literal);
+            assertDoesNotThrow(() -> GuiCodec.toTree(gui), literal);
+            assertDoesNotThrow(() -> GuiCodec.toPrettyJson(gui), literal);
+            assertTrue(value.equals(GuiCodec.copy(gui).elements.get(0).value), literal);
+            assertTrue(value.equals(GuiCodec.fromJson(GuiCodec.toJson(gui)).elements.get(0).value), literal);
+            assertTrue(value.equals(GuiCodec.fromTree(GuiCodec.toTree(gui)).elements.get(0).value), literal);
+            assertTrue(inputBounds(gui), literal);
+        }
+        GuiDefinition min = GuiCodec.fromJson(sliderGui("\"min\":1e999,\"value\":50"));
+        assertTrue(Double.POSITIVE_INFINITY == min.elements.get(0).min);
+        assertDoesNotThrow(() -> GuiCodec.copy(min));
+        assertTrue(inputBounds(min));
+        GuiDefinition max = GuiCodec.fromJson(sliderGui("\"max\":NaN,\"value\":50"));
+        assertTrue(max.elements.get(0).max.isNaN());
+        assertDoesNotThrow(() -> GuiCodec.toJson(max));
+        assertTrue(inputBounds(max));
+    }
+
+    @Test
+    void nonFiniteValuesSurviveTheEnvelope() throws Exception {
+        // A hand-edited released GUI reaches gui.open without validation; encoding the packet must not throw.
+        GuiDefinition gui = GuiCodec.fromJson(sliderGui("\"value\":1e999"));
+        JsonObject body = new JsonObject();
+        body.add("gui", GuiCodec.toTree(gui));
+        Envelope decoded = EnvelopeCodec.decode(
+                EnvelopeCodec.encode(Envelope.of(Protocol.GUI_OPEN, body)), Limits.MAX_CLIENTBOUND_PACKET);
+        assertEquals(Protocol.GUI_OPEN, decoded.type());
+        assertTrue(Double.POSITIVE_INFINITY == GuiCodec.fromTree(decoded.body().getAsJsonObject("gui")).elements.get(0).value);
     }
 }
