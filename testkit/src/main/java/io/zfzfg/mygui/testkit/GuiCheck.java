@@ -1,5 +1,9 @@
 package io.zfzfg.mygui.testkit;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.GuiBundleCheck;
 import io.zfzfg.mygui.common.validation.GuiValidator;
 import io.zfzfg.mygui.common.validation.ValidationContext;
@@ -70,11 +74,48 @@ public final class GuiCheck {
     public List<String> check(String json) {
         GuiBundleCheck.Prepared prepared = GuiBundleCheck.prepare(json, namespace, fragments);
         if (!prepared.problems().isEmpty()) return prepared.problems();
+        List<String> access = accessProblem(prepared.json());
+        if (!access.isEmpty()) return access;
         String self = prepared.gui().id;
         ValidationContext context = new ValidationContext(null, id -> guis.contains(id) || id.equals(self), null, null,
                 lists::contains, actions::contains, known -> values && known.equals(namespace));
         List<ValidationIssue> issues = GuiValidator.validate(prepared.gui(), context);
         return new ArrayList<>(GuiBundleCheck.describe(GuiBundleCheck.withoutOwnLinks(issues, namespace)));
+    }
+
+    /**
+     * The access block {@code installGui} reads from the prepared file, with the same semantics as the server's
+     * {@code GuiAccess.parse}: {@code all} and {@code admin} ignore the permission field, {@code permission}
+     * needs a usable node, anything else (a missing mode, a non-object or a null access) is rejected.
+     */
+    private static List<String> accessProblem(String json) {
+        JsonElement accessJson;
+        try {
+            JsonElement root = JsonParser.parseString(json);
+            if (root == null || !root.isJsonObject()) return List.of("Invalid access: " + root);
+            accessJson = root.getAsJsonObject().get("access");
+        } catch (RuntimeException e) {
+            return List.of("Invalid access: " + e.getMessage());
+        }
+        if (accessJson == null) return List.of();
+        if (!accessOk(accessJson)) return List.of("Invalid access: " + accessJson);
+        return List.of();
+    }
+
+    private static boolean accessOk(JsonElement json) {
+        if (!json.isJsonObject()) return false;
+        JsonObject object = json.getAsJsonObject();
+        return switch (textOf(object, "mode")) {
+            case null -> false;
+            case "all", "admin" -> true;
+            case "permission" -> CommandText.isPermission(CommandText.permission(textOf(object, "permission")));
+            default -> false;
+        };
+    }
+
+    private static String textOf(JsonObject object, String key) {
+        JsonElement value = object.get(key);
+        return value != null && value.isJsonPrimitive() ? value.getAsString() : null;
     }
 
     /** @throws AssertionError naming every problem */

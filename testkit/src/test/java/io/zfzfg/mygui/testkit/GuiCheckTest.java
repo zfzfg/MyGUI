@@ -11,6 +11,10 @@ class GuiCheckTest {
         return "{\"schema\":9,\"id\":\"demo-a\",\"title\":\"t\",\"size\":{\"w\":100,\"h\":100},\"elements\":[" + elements + "]}";
     }
 
+    private static String guiWithAccess(String access) {
+        return "{\"schema\":9,\"id\":\"demo-a\",\"title\":\"t\",\"size\":{\"w\":100,\"h\":100},\"access\":" + access + ",\"elements\":[]}";
+    }
+
     private static String button(String action) {
         return "{\"id\":\"b\",\"type\":\"button\",\"rect\":{\"x\":0,\"y\":0,\"w\":10,\"h\":10},\"action\":" + action + "}";
     }
@@ -51,6 +55,37 @@ class GuiCheckTest {
         assertEquals(List.of("No file"), check.check(null));
         assertFalse(check.check("{ nope").isEmpty());
         assertTrue(check.check(gui("").replace("demo-a", "other-a")).getFirst().contains("must start with demo-"));
+    }
+
+    @Test
+    void invalidAccessIsNamedLikeOnTheServer() {
+        GuiCheck check = GuiCheck.forNamespace("demo");
+        // Non-object and null access
+        assertTrue(check.check(guiWithAccess("\"all\"")).toString().contains("Invalid access"));
+        assertTrue(check.check(guiWithAccess("null")).toString().contains("Invalid access"));
+        assertTrue(check.check(guiWithAccess("[]")).toString().contains("Invalid access"));
+        // Unknown or missing mode
+        assertTrue(check.check(guiWithAccess("{\"mode\":\"bogus\"}")).toString().contains("Invalid access"));
+        assertTrue(check.check(guiWithAccess("{}")).toString().contains("Invalid access"));
+        assertTrue(check.check(guiWithAccess("{\"permission\":\"demo.use\"}")).toString().contains("Invalid access"));
+        // Permission mode without a usable node
+        assertTrue(check.check(guiWithAccess("{\"mode\":\"permission\"}")).toString().contains("Invalid access"));
+        assertTrue(check.check(guiWithAccess("{\"mode\":\"permission\",\"permission\":\"\"}")).toString().contains("Invalid access"));
+        assertTrue(check.check(guiWithAccess("{\"mode\":\"permission\",\"permission\":\"demo.*\"}")).toString().contains("Invalid access"));
+        assertTrue(check.check(guiWithAccess("{\"mode\":\"permission\",\"permission\":\"not a node!\"}")).toString().contains("Invalid access"));
+    }
+
+    @Test
+    void validAccessPassesAndAllAndAdminIgnoreThePermissionField() {
+        GuiCheck check = GuiCheck.forNamespace("demo");
+        assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"all\"}")));
+        assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"admin\"}")));
+        assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"permission\",\"permission\":\"demo.use\"}")));
+        // GuiAccess.parse ignores the permission field for all and admin
+        assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"all\",\"permission\":\"not a node!\"}")));
+        assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"admin\",\"permission\":\"\"}")));
+        // No access at all stays valid, the default applies on the server
+        assertEquals(List.of(), check.check(gui("")));
     }
 
     @Test

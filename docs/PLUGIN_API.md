@@ -145,7 +145,7 @@ It's the normal GUI JSON, with `editPolicy` and the optional `access` at the top
 - **`id`** must start with `<namespace>-`.
 - **`$schema`:** `docs/mygui-gui.schema.json` gives you completion and checks in your editor. It is generated from the model, for the current schema.
 - **`include`** puts shared pieces in place, see [Fragments](#fragments).
-- **`access`** applies only when the GUI has no access rule yet. Modes are `all`, `admin` and `permission` (with `"permission": "your.node"`). After that, admins own this setting and your file never changes it. Without `access`, the default applies: `mygui.use.<gui>` or `mygui.use.*`.
+- **`access`** applies only when the GUI has no access rule yet. Modes are `all`, `admin` and `permission` (with `"permission": "your.node"`). `all` and `admin` ignore a `permission` field. A non-object or null `access`, an unknown or missing mode, and `permission` without a usable node make `installGui` return `REJECTED` (`Invalid access`) and make `testkit` name the same problem. After that, admins own this setting and your file never changes it. Without `access`, the default applies: `mygui.use.<gui>` or `mygui.use.*`.
 
 ### `editPolicy`
 
@@ -325,6 +325,6 @@ When your plugin is gone, the locks end and the GUI can be edited and deleted li
           .assertValid(json);
   ```
 
-  It names every call, value, list and link your plugin didn't declare. Only `actions.yml` templates and stored textures stay unchecked.
+  It names every call, value, list and link your plugin didn't declare, and an invalid `access` block like `installGui` rejects. Only `actions.yml` templates and stored textures stay unchecked.
 - **On a server:** put the file at `plugins/MyGUI/dev/<id>.json` and run `/mygui dev <id>` (needs `mygui.manage`). It installs through the normal path with the fragments your plugin registered, and open GUIs update at once. `skip-install` doesn't apply. Your jar's file comes back on the next start.
 - **As a picture:** from a MyGUI checkout, `.\test-env\run.ps1 render -File panel.json [-Values values.json]` starts the game with a test world, draws the file with the real painter and writes a PNG to `test-env\render`. It needs no server, and the picture carries the preview banner. `values.json` is a flat map such as `{ "ext:demo.clicks": "3" }`, and a fragment is read from `<name>.json` next to the file. List rows show sample data.
