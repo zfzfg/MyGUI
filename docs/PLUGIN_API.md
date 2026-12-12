@@ -58,6 +58,8 @@ extension.list(new Items());
 InstallResult result = extension.installGui(json, plugin.getPluginMeta().getVersion());
 ```
 
+`extension.texture(png)` stores an image, returns its hash for `style.icon` or `bind.icon`, and throws `IllegalArgumentException` for a rejected PNG.
+
 `installGui` validates the file against what is registered at that moment. A GUI that uses `demo:bump` or `{ext:demo.clicks}` is rejected if the action or values aren't registered yet. Only links to other GUIs in your namespace may point at pages you install afterwards.
 
 - **Owner:** pass your plugin's exact name. MyGUI removes the registrations when the plugin with that name is disabled, and `providers.skip-install` matches it too.
@@ -121,7 +123,7 @@ OpenResult result = api.open(player, "demo-panel", Map.of("crate", "alpha"));
 
 Parameters live only on the server, and no client packet can set or change them. Texts read them with `{param.crate}`, and an unknown key is empty. `open_gui` buttons pass the current parameters on, so tabs work without extra code. `open` throws `IllegalArgumentException` when parameters break the limits. It returns `NO_MOD`, `NOT_FOUND`, `NO_PERMISSION`, `NOT_RELEASED` or `OK`, and sends no chat message for `NO_MOD`, so that message is yours to write.
 
-`refresh(player)` and `refreshGui(guiId)` rebuild open GUIs on the next tick and send only what changed. `close` and `toast` do what they say. `texture(png)` stores an image, returns its hash for `style.icon` or `bind.icon`, and throws `IllegalArgumentException` for a rejected PNG.
+`refresh(player)` and `refreshGui(guiId)` rebuild open GUIs on the next tick and send only what changed. `close` and `toast` do what they say.
 
 ## The GUI file
 
@@ -189,7 +191,7 @@ Everything else can't be released: `action`, `bind`, `list`, `stack`, `stackIn`,
 | `min`, `max` | slider, integer `text_input`, `progress` | The range shown to the player. |
 | `visible` | any element | Shown only when the value is exactly `true` in any case. |
 | `item` | `item` | Item id such as `minecraft:diamond`. |
-| `icon` | `button`, `image` | A texture hash from `texture()`. |
+| `icon` | `button`, `image` | A texture hash from `extension.texture(png)`. |
 | `count` | `item` | Shown on the slot like in an inventory. Only whole numbers above 1 with up to 4 digits. |
 | `selected`, `selectedValue` | `button`, `panel`, `image`, `item` | Marks the element as chosen when the value equals `selectedValue`, or is `true` without one. A button looks held down, with the design's accent as its edge. `style.selectedColor` adds a fill. |
 | `enabled` | clickable elements | Greyed out unless the value is exactly `true`. The server refuses the click too. |
