@@ -1419,7 +1419,7 @@ public final class MyGuiServer {
                 return;
             }
             ActionWhitelist.Entry template = entry.get();
-            if (template.permission() != null && !template.permission().isBlank() && !platform.hasPermission(session.player, template.permission())) {
+            if (!mayClick(session.player, template.permission()) || !mayClick(session.player, action.permission)) {
                 denyClick(session, env, element, template.asConsole() ? "console" : "player", template.command());
                 return;
             }
@@ -2201,8 +2201,7 @@ public final class MyGuiServer {
         }
         Optional<ActionWhitelist.Entry> entry = actions.get(action.ref);
         if (entry.isEmpty()) return false;
-        String permission = entry.get().permission();
-        return permission == null || permission.isBlank() || platform.hasPermission(player, permission);
+        return mayClick(player, entry.get().permission()) && mayClick(player, action.permission);
     }
 
     private boolean blocked(UUID player, Element element) {

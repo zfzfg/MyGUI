@@ -242,7 +242,7 @@ shop_buy:
   description: "100 Coins abziehen"   # nur Anzeige, nie der Befehlstext
 ```
 
-Vorlagen sind optional. Ein Creator mit `mygui.creator` kann den Befehl auch direkt am Button eintragen. Bei einer Vorlage entscheidet `as` in dieser Datei, nicht der Button. Konsolen-Freitext braucht zusätzlich `mygui.command.console` und immer eine Permission (`mygui.public` heißt: jeder mit GUI-Zugriff).
+Vorlagen sind optional. Ein Creator mit `mygui.creator` kann den Befehl auch direkt am Button eintragen. Bei einer Vorlage entscheidet `as` in dieser Datei, nicht der Button. Konsolen-Freitext braucht zusätzlich `mygui.command.console` und immer eine Permission (`mygui.public` heißt: jeder mit GUI-Zugriff). Die Permission am Knopf selbst gilt bei Vorlagen genauso: Der Server prüft sie beim Klick zusätzlich zur Permission der Vorlage, und dieselbe Regel entscheidet über `blocked` und `whenDenied` in der Spieleransicht.
 
 ### Eingaben
 

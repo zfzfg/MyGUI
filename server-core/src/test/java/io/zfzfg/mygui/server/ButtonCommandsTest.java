@@ -234,6 +234,31 @@ class ButtonCommandsTest {
     }
 
     @Test
+    void templateClickChecksTheButtonsOwnPermission() throws Exception {
+        Action action = new Action(ActionType.RUN_PLAYER, "shop_buy");
+        action.permission = "shop.vip";
+        action.whenDenied = "disabled";
+        server.guis().save(buttonGui("shop", "buy", action));
+
+        assertTrue(server.describe("shop", MyGuiServerTest.P).buttons().get(0).blocked());
+        server.openGui(MyGuiServerTest.P, "shop", false);
+        assertEquals(Boolean.TRUE, GuiCodec.fromTree(last().obj("gui")).find("buy").orElseThrow().disabled,
+                "whenDenied greys out the button the player may not run");
+        click("shop", "buy");
+        assertEquals("mygui.error.no_permission", last().str("key"));
+        assertTrue(platform.console.isEmpty());
+        assertTrue(platform.asPlayer.isEmpty());
+
+        platform.perms.add("shop.vip");
+        assertFalse(server.describe("shop", MyGuiServerTest.P).buttons().get(0).blocked());
+        clock.addAndGet(Limits.MIN_CLICK_GAP_MS);
+        server.openGui(MyGuiServerTest.P, "shop", false);
+        assertNull(GuiCodec.fromTree(last().obj("gui")).find("buy").orElseThrow().disabled);
+        click("shop", "buy");
+        assertEquals(java.util.List.of("eco take Tester 100"), platform.console);
+    }
+
+    @Test
     void accessModesAndRevokedRights() throws Exception {
         assertNull(save(buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null)), true));
         platform.perms.remove(Permissions.USE_ALL);
