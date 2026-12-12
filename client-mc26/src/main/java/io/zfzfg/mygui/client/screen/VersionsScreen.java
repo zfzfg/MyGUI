@@ -137,7 +137,7 @@ public final class VersionsScreen extends Screen implements ClientSession.Listen
     }
 
     private void confirmDelete(int version) {
-        popup = new ConfirmDialog(Tr.c("mygui.versions.delete.title", version), Tr.c("mygui.versions.delete.title", version),
+        popup = new ConfirmDialog(Tr.c("mygui.versions.delete.title"), Tr.c("mygui.versions.delete.body", version),
                 Tr.c("mygui.versions.delete.yes"), Tr.c("mygui.versions.delete.no"), true, () -> delete(List.of(version), false), () -> popup = null);
     }
 

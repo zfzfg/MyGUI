@@ -375,6 +375,7 @@
   "mygui.versions.none": "Noch keine Versionen.",
   "mygui.versions.changes": "%s geändert, %s Befehle neu",
   "mygui.versions.delete.title": "Version löschen",
+  "mygui.versions.delete.body": "Version %s wird gelöscht und lässt sich nicht wiederherstellen.",
   "mygui.versions.delete.yes": "Version löschen",
   "mygui.versions.delete.no": "Behalten",
   "mygui.versions.delete_old.title": "Alte Versionen löschen",
