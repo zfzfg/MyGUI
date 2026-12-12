@@ -5,10 +5,13 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.GuiBundleCheck;
+import io.zfzfg.mygui.common.Ids;
+import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.validation.GuiValidator;
 import io.zfzfg.mygui.common.validation.ValidationContext;
 import io.zfzfg.mygui.common.validation.ValidationIssue;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -36,6 +39,8 @@ import java.util.regex.Pattern;
 public final class GuiCheck {
     // The namespace pattern of ExtensionRegistry.register in server-core. Keep the two in sync.
     private static final Pattern NAMESPACE = Pattern.compile("[a-z0-9_]{1,16}");
+    // The action id pattern of ExtensionRegistry.addAction in server-core. Keep the two in sync.
+    private static final Pattern ACTION_ID = Pattern.compile("[a-z0-9_]{1,32}");
     // The names the server registers itself, see BuiltinDataSources in server-core. Keep the two in sync.
     private static final Set<String> BUILTIN_SOURCES = Set.of(
             "online_players", "top_kills", "top_deaths", "top_play_time", "top_jumps");
@@ -56,8 +61,14 @@ public final class GuiCheck {
         return new GuiCheck(namespace);
     }
 
-    /** Actions registered with {@code action(id, ...)} or {@code asyncAction(id, ...)}, without the namespace. Only this namespace's ids can be declared this way; a call to another namespace is named. */
+    /** Actions registered with {@code action(id, ...)} or {@code asyncAction(id, ...)}, without the namespace. Only this namespace's ids can be declared this way; a call to another namespace is named.
+     * @throws IllegalArgumentException when an id does not match [a-z0-9_]{1,32}, like {@code action()} on the server */
     public GuiCheck actions(String... ids) {
+        if (ids == null) throw new IllegalArgumentException("Action ids must not be null");
+        for (String id : ids) {
+            if (id == null || !ACTION_ID.matcher(id).matches())
+                throw new IllegalArgumentException("Action id must match [a-z0-9_]{1,32}: " + id);
+        }
         for (String id : ids) actions.add(namespace + ":" + id);
         return this;
     }
@@ -68,20 +79,34 @@ public final class GuiCheck {
         return this;
     }
 
-    /** Plugin list sources the GUI uses, by full name (also of other plugins). The built-in sources ({@code online_players}, {@code top_kills}, {@code top_deaths}, {@code top_play_time}, {@code top_jumps}) need no declaration. */
+    /** Plugin list sources the GUI uses, by full name (also of other plugins). The built-in sources ({@code online_players}, {@code top_kills}, {@code top_deaths}, {@code top_play_time}, {@code top_jumps}) need no declaration.
+     * @throws IllegalArgumentException when a name is null */
     public GuiCheck lists(String... names) {
+        if (names == null) throw new IllegalArgumentException("List names must not be null");
+        for (String name : names) {
+            if (name == null) throw new IllegalArgumentException("List name must not be null: " + name);
+        }
         lists.addAll(List.of(names));
         return this;
     }
 
-    /** GUIs of other plugins or the server that a button opens, by full name. Links inside the namespace always pass, pages install one after the other. */
+    /** GUIs of other plugins or the server that a button opens, by full name. Links inside the namespace always pass, pages install one after the other.
+     * @throws IllegalArgumentException when an id is null */
     public GuiCheck guis(String... ids) {
+        if (ids == null) throw new IllegalArgumentException("GUI ids must not be null");
+        for (String id : ids) {
+            if (id == null) throw new IllegalArgumentException("GUI id must not be null: " + id);
+        }
         guis.addAll(List.of(ids));
         return this;
     }
 
-    /** Same as {@code GuiExtension.fragment}. */
+    /** Same as {@code GuiExtension.fragment}.
+     * @throws IllegalArgumentException when the name is not a valid id, or the json is null or larger than {@code Limits.MAX_GUI_JSON_BYTES}, like {@code fragment()} on the server */
     public GuiCheck fragment(String name, String json) {
+        if (!Ids.isValid(name)) throw new IllegalArgumentException("Invalid fragment name: " + name);
+        if (json == null || json.getBytes(StandardCharsets.UTF_8).length > Limits.MAX_GUI_JSON_BYTES)
+            throw new IllegalArgumentException("Fragment " + name + " is missing or too large");
         fragments.put(name, json);
         return this;
     }

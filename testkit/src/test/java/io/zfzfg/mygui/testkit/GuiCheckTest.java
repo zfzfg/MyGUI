@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.testkit;
 
+import io.zfzfg.mygui.common.Limits;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -139,7 +140,7 @@ class GuiCheckTest {
         // actions() prefixes the own namespace and values() covers only it, so other namespaces are named
         String otherCall = button("{\"type\":\"call\",\"ref\":\"other:act\"}");
         String otherValue = "{\"id\":\"l2\",\"type\":\"label\",\"text\":\"{ext:other.hp}\",\"rect\":{\"x\":0,\"y\":20,\"w\":10,\"h\":10}}";
-        GuiCheck check = GuiCheck.forNamespace("demo").actions("other:act", "act").values();
+        GuiCheck check = GuiCheck.forNamespace("demo").actions("act").values();
         String callProblems = check.check(gui(otherCall)).toString();
         assertTrue(callProblems.contains("mygui.validation.call_missing"), callProblems);
         assertTrue(callProblems.contains("other:act"), callProblems);
@@ -157,5 +158,68 @@ class GuiCheckTest {
         GuiCheck check = GuiCheck.forNamespace("demo").actions("go");
         assertTrue(check.check(page).getFirst().contains("Unknown fragment"));
         assertEquals(List.of(), check.fragment("nav", "{\"elements\":[" + CALL + "]}").check(page));
+    }
+
+    @Test
+    void fragmentDeclarationsAreCheckedLikeOnTheServer() {
+        // ServerApi.fragment refuses invalid names and null or oversize json at once, so GuiCheck must too
+        String page = "{\"schema\":9,\"id\":\"demo-a\",\"title\":\"t\",\"size\":{\"w\":100,\"h\":100},\"include\":[{\"fragment\":\"nav\"}]}";
+        GuiCheck check = GuiCheck.forNamespace("demo").actions("go");
+        IllegalArgumentException missing = assertThrows(IllegalArgumentException.class,
+                () -> check.fragment("nav", null));
+        assertTrue(missing.getMessage().contains("Fragment nav is missing or too large"), missing.getMessage());
+        // The refused fragment is not stored, so the page still names it as unknown
+        assertTrue(check.check(page).getFirst().contains("Unknown fragment"));
+        IllegalArgumentException oversize = assertThrows(IllegalArgumentException.class,
+                () -> check.fragment("nav", "x".repeat(Limits.MAX_GUI_JSON_BYTES + 1)));
+        assertTrue(oversize.getMessage().contains("Fragment nav is missing or too large"), oversize.getMessage());
+        // Exactly the limit stays valid, like on the server
+        assertNotNull(check.fragment("max", "x".repeat(Limits.MAX_GUI_JSON_BYTES)));
+
+        String[] invalid = {null, "", "BAD NAME!", "Nav", "nav name", "nav!", "a".repeat(33)};
+        for (String name : invalid) {
+            IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                    () -> GuiCheck.forNamespace("demo").fragment(name, "{}"), String.valueOf(name));
+            assertTrue(error.getMessage().contains("Invalid fragment name: " + name), error.getMessage());
+        }
+        assertNotNull(GuiCheck.forNamespace("demo").fragment("nav-1_x", "{}"));
+        assertNotNull(GuiCheck.forNamespace("demo").fragment("a".repeat(32), "{}"));
+    }
+
+    @Test
+    void malformedActionIdsAreRejectedLikeOnTheServer() {
+        // ExtensionRegistry only accepts [a-z0-9_]{1,32}, so a null or malformed id must not silently declare demo:null
+        String[] invalid = {null, "", "Go", "go!", "go-now", "go now", "demo:go", "other:act", "a".repeat(33)};
+        for (String id : invalid) {
+            IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                    () -> GuiCheck.forNamespace("demo").actions(id), String.valueOf(id));
+            assertTrue(error.getMessage().contains("[a-z0-9_]{1,32}"), error.getMessage());
+            assertTrue(error.getMessage().contains(String.valueOf(id)), error.getMessage());
+        }
+        assertThrows(IllegalArgumentException.class, () -> GuiCheck.forNamespace("demo").actions((String[]) null));
+        assertNotNull(GuiCheck.forNamespace("demo").actions("a", "a1_b2", "a".repeat(32)));
+        // A refused batch declares nothing, not even the valid ids before the bad one
+        GuiCheck check = GuiCheck.forNamespace("demo");
+        assertThrows(IllegalArgumentException.class, () -> check.actions("go", null));
+        assertTrue(check.check(gui(CALL)).toString().contains("mygui.validation.call_missing"));
+    }
+
+    @Test
+    void nullElementsInListsAndGuisAreRejected() {
+        // These used to slip through (actions) or throw a bare NPE from List.of (lists, guis)
+        IllegalArgumentException list = assertThrows(IllegalArgumentException.class,
+                () -> GuiCheck.forNamespace("demo").lists((String) null));
+        assertTrue(list.getMessage().contains("null"), list.getMessage());
+        assertThrows(IllegalArgumentException.class,
+                () -> GuiCheck.forNamespace("demo").lists("demo-rows", null));
+        assertThrows(IllegalArgumentException.class,
+                () -> GuiCheck.forNamespace("demo").lists((String[]) null));
+        IllegalArgumentException gui = assertThrows(IllegalArgumentException.class,
+                () -> GuiCheck.forNamespace("demo").guis((String) null));
+        assertTrue(gui.getMessage().contains("null"), gui.getMessage());
+        assertThrows(IllegalArgumentException.class,
+                () -> GuiCheck.forNamespace("demo").guis("other-panel", null));
+        assertThrows(IllegalArgumentException.class,
+                () -> GuiCheck.forNamespace("demo").guis((String[]) null));
     }
 }
