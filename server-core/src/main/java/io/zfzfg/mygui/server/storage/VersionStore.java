@@ -151,6 +151,10 @@ public final class VersionStore {
         Index index = GuiCodec.GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), Index.class);
         if (index == null || index.versions == null || index.versions.contains(null) || index.schema > 1) throw new IOException("index");
         index.next = Math.max(Math.max(index.next, 1), highest(index) + 1);
+        // A crash can land a version file before its index update. That number stays taken, as in rebuild,
+        // so the next save cannot overwrite the only copy the crashed write left behind.
+        for (int number : versionNumbers(file.getParent()))
+            index.next = Math.max(index.next, number + 1);
         return index;
     }
 

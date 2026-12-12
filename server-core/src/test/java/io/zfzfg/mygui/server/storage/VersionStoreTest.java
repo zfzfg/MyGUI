@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.server.storage;
 
+import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 import org.junit.jupiter.api.BeforeEach;
@@ -208,8 +209,30 @@ class VersionStoreTest {
 
         assertEquals(1, versions.latestNumber("shop"));
         assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
-        assertEquals(2, versions.save(gui("two"), null, "u", "n", false, null, guis::save).version());
-        assertEquals("two", versions.get("shop", 2).orElseThrow().title);
+        assertEquals(3, versions.save(gui("two"), null, "u", "n", false, null, guis::save).version());
+        assertEquals("orphan", Files.readString(folder().resolve("2.json")));
+        assertEquals("two", versions.get("shop", 3).orElseThrow().title);
+    }
+
+    /** A version file that landed before a crash, past the index's next number, keeps its bytes and its number. */
+    @Test
+    void orphanVersionFilesBeyondTheIndexAreNeverOverwritten() throws Exception {
+        release("one");
+        String orphan = GuiCodec.toPrettyJson(gui("orphan-draft"));
+        Files.writeString(folder().resolve("2.json"), orphan);
+        Files.writeString(folder().resolve("3.json"), "not json at all");
+
+        restart();
+
+        assertEquals(1, versions.latestNumber("shop"));
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertEquals("one", versions.released("shop").orElseThrow().title);
+        assertEquals(orphan, Files.readString(folder().resolve("2.json")));
+        assertEquals(4, versions.save(gui("next"), null, "u", "n", false, null, guis::save).version());
+        assertEquals(orphan, Files.readString(folder().resolve("2.json")), "the next save must not reuse an orphan's slot");
+        assertEquals("not json at all", Files.readString(folder().resolve("3.json")));
+        assertEquals("next", versions.get("shop", 4).orElseThrow().title);
+        assertEquals("one", versions.released("shop").orElseThrow().title);
     }
 
     @Test
