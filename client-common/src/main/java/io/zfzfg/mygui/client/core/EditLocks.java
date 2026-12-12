@@ -57,7 +57,10 @@ public final class EditLocks {
     }
 
     public static boolean inside(Rect zone, Rect r) {
-        return r.x >= zone.x && r.y >= zone.y && r.right() <= zone.right() && r.bottom() <= zone.bottom();
+        // Long math: a hand-edited zone can extend past Integer.MAX_VALUE, where right() wraps.
+        return r.x >= zone.x && r.y >= zone.y
+                && (long) r.x + r.w <= (long) zone.x + zone.w
+                && (long) r.y + r.h <= (long) zone.y + zone.h;
     }
 
     /** The zone whose center is closest to the rectangle's, null without zones. */
@@ -65,9 +68,10 @@ public final class EditLocks {
         Rect best = null;
         long bestDistance = Long.MAX_VALUE;
         for (Rect zone : zones(gui)) {
-            long dx = zone.x + zone.w / 2 - (r.x + r.w / 2), dy = zone.y + zone.h / 2 - (r.y + r.h / 2);
+            long centerX = (long) r.x + r.w / 2, centerY = (long) r.y + r.h / 2;
+            long dx = (long) zone.x + zone.w / 2 - centerX, dy = (long) zone.y + zone.h / 2 - centerY;
             long distance = dx * dx + dy * dy;
-            if (zone.x <= r.x + r.w / 2 && r.x + r.w / 2 < zone.right() && zone.y <= r.y + r.h / 2 && r.y + r.h / 2 < zone.bottom()) distance = -1;
+            if (zone.x <= centerX && centerX < (long) zone.x + zone.w && zone.y <= centerY && centerY < (long) zone.y + zone.h) distance = -1;
             if (distance < bestDistance) {
                 bestDistance = distance;
                 best = zone;
@@ -82,8 +86,14 @@ public final class EditLocks {
         if (zone == null) return;
         r.w = Math.max(1, Math.min(zone.w, r.w));
         r.h = Math.max(1, Math.min(zone.h, r.h));
-        r.x = Math.clamp(r.x, zone.x, zone.right() - r.w);
-        r.y = Math.clamp(r.y, zone.y, zone.bottom() - r.h);
+        // Long math: a hand-edited zone can extend past Integer.MAX_VALUE, where right()
+        // wraps negative and an int clamp would see inverted bounds and throw. The clamped
+        // value lies between the int values zone.x/zone.y and r.x/r.y, so the cast is safe.
+        // A zone with a non-positive size has no room; pin to its origin instead.
+        long maxX = Math.max((long) zone.x, (long) zone.x + zone.w - r.w);
+        long maxY = Math.max((long) zone.y, (long) zone.y + zone.h - r.h);
+        r.x = (int) Math.clamp((long) r.x, (long) zone.x, maxX);
+        r.y = (int) Math.clamp((long) r.y, (long) zone.y, maxY);
     }
 
     /** Whether something new centered here lands in a zone. It is then nudged to fit. */

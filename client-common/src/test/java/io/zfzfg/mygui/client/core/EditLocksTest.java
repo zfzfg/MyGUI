@@ -232,6 +232,35 @@ class EditLocksTest {
     }
 
     @Test
+    void clampingIntoAZoneThatOverflowsIntMaxDoesNotThrow() {
+        // A hand-edited file loads despite validation problems, so a zone whose far edge
+        // passes Integer.MAX_VALUE must not crash the editor when a custom element is clamped.
+        GuiDefinition gui = base();
+        Rect zone = gui.find("zone").orElseThrow().rect;
+        zone.x = Integer.MAX_VALUE - 100;
+        zone.y = Integer.MAX_VALUE - 100;
+        zone.w = 200;
+        zone.h = 200;
+        EditorState doc = new EditorState(gui);
+        Element own = element("custom_a", ElementType.BUTTON, 0, 0, 40, 12);
+        gui.elements.add(own);
+        assertDoesNotThrow(() -> doc.clamp(own));
+        assertEquals(Integer.MAX_VALUE - 100, own.rect.x);
+        assertEquals(Integer.MAX_VALUE - 100, own.rect.y);
+        assertEquals(40, own.rect.w);
+        assertEquals(12, own.rect.h);
+        assertTrue(EditLocks.inside(zone, own.rect), "inside the zone, in mathematical coordinates");
+
+        Element big = element("custom_b", ElementType.BUTTON, 0, 0, 500, 500);
+        gui.elements.add(big);
+        assertDoesNotThrow(() -> doc.clamp(big));
+        assertEquals(200, big.rect.w, "still shrinks to fit the zone");
+        assertEquals(200, big.rect.h);
+        assertEquals(Integer.MAX_VALUE - 100, big.rect.x);
+        assertEquals(Integer.MAX_VALUE - 100, big.rect.y);
+    }
+
+    @Test
     void stylePasteOnlyReachesReleasedElements() {
         EditorState doc = doc();
         doc.gui().find("free").orElseThrow().style().color = "#112233";
