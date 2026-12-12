@@ -162,6 +162,11 @@ class CallActionTest {
         assertEquals(List.of(), argKeys(Map.of("a", "fixed {param.bot}")));
         assertEquals(List.of("mygui.validation.call_args"), argKeys(Map.of("Bad Key", "x")));
         assertEquals(List.of("mygui.validation.call_args"), argKeys(Map.of("a", "x".repeat(Limits.MAX_TEXT_LENGTH + 1))));
+        // Control characters would let one value pose as the separator before the next pair in the rights tuple
+        assertEquals(List.of("mygui.validation.call_args"), argKeys(Map.of("a", "1\0b=2")));
+        assertEquals(List.of("mygui.validation.call_args"), argKeys(Map.of("a", "line\nbreak")));
+        assertEquals(List.of("mygui.validation.call_args"), argKeys(Map.of("a", "tab\there")));
+        assertEquals(List.of("mygui.validation.call_args"), argKeys(Map.of("a", "del\u007fhere")));
         Map<String, String> nothing = new HashMap<>();
         nothing.put("a", null);
         assertEquals(List.of("mygui.validation.call_args"), argKeys(nothing));
@@ -224,6 +229,18 @@ class CallActionTest {
         Element changedArgs = button(ActionType.CALL, "demo:stop");
         changedArgs.action.args = Map.of("a", "2", "b", "{input.field}");
         assertNotEquals(base, GuiDiff.tuple(g, changedArgs));
+
+        // A value holding the pair separator must not read as two pairs, e.g. after a hand-edited file
+        Element split = button(ActionType.CALL, "demo:stop");
+        split.action.args = Map.of("a", "1", "b", "2");
+        Element joined = button(ActionType.CALL, "demo:stop");
+        joined.action.args = Map.of("a", "1\0b=2");
+        assertNotEquals(GuiDiff.tuple(g, split), GuiDiff.tuple(g, joined), "a NUL inside a value is no pair separator");
+        Element forged = button(ActionType.CALL, "demo:stop");
+        forged.action.args = Map.of("a", "1\0b=2", "c", "3");
+        Element plain = button(ActionType.CALL, "demo:stop");
+        plain.action.args = Map.of("a", "1", "b", "2\0c=3");
+        assertNotEquals(GuiDiff.tuple(g, forged), GuiDiff.tuple(g, plain));
         e.action.permission = "a.b";
         assertNotEquals(base, GuiDiff.tuple(g, e));
         e.action.permission = null;

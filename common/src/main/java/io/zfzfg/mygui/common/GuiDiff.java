@@ -4,7 +4,10 @@ import io.zfzfg.mygui.common.model.Action;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /** What changed between two GUI versions, compared by element id. */
@@ -63,8 +66,20 @@ public final class GuiDiff {
     private static String callTuple(GuiDefinition gui, Action a) {
         if (blank(a.ref) == null) return null;
         StringBuilder out = new StringBuilder(a.type.name()).append('\0').append(blank(a.ref)).append('\0').append(n(blank(a.permission)));
-        if (a.args != null) new java.util.TreeMap<>(a.args).forEach((key, value) -> out.append('\0').append(key).append('=').append(value));
+        if (a.args != null) {
+            // Lengths first: a value holding NUL or '=' must not read as the next key=value pair
+            List<Map.Entry<String, String>> args = new ArrayList<>(a.args.entrySet());
+            args.sort(Comparator.comparing((Map.Entry<String, String> arg) -> arg.getKey(), Comparator.nullsFirst(Comparator.naturalOrder())));
+            for (var arg : args) appendArg(out, arg.getKey(), arg.getValue());
+        }
         return out.append(inputRules(gui, a)).toString();
+    }
+
+    private static void appendArg(StringBuilder out, String key, String value) {
+        out.append('\0').append(key == null ? -1 : key.length()).append(':');
+        if (key != null) out.append(key);
+        out.append('=').append(value == null ? -1 : value.length()).append(':');
+        if (value != null) out.append(value);
     }
 
     /** Empty without inputs, so tuples of older GUIs stay what they were. */

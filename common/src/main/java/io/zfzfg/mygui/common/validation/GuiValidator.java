@@ -385,7 +385,7 @@ public final class GuiValidator {
         boolean bad = a.args.size() > Limits.MAX_CALL_ARGS;
         for (var arg : a.args.entrySet()) {
             String value = arg.getValue();
-            bad |= !Ids.isValid(arg.getKey()) || value == null || value.length() > Limits.MAX_TEXT_LENGTH;
+            bad |= !Ids.isValid(arg.getKey()) || value == null || value.length() > Limits.MAX_TEXT_LENGTH || CommandText.hasControl(value);
             for (String key : Placeholders.extract(value)) {
                 if (Placeholders.isRow(key)) {
                     if (!inList(e, gui)) out.add(new ValidationIssue(id, "mygui.validation.placeholder_row_outside", key));
