@@ -26,6 +26,11 @@ import java.util.Set;
  * }</pre>
  *
  * <p>These checks only the running server knows stay unchecked: {@code actions.yml} templates, whether a texture hash is stored, and PlaceholderAPI availability and the {@code papi.allow} list for {@code {papi:...}} placeholders.
+ *
+ * <p>{@code actions(...)} declares {@code action(...)} and {@code asyncAction(...)} ids alike, because the server keeps
+ * both in one map, and only for this namespace; {@code values()} likewise covers only this namespace. A call or
+ * {@code {ext:...}} value from another namespace therefore cannot be declared here and is named, even though the
+ * server accepts it when that plugin is registered. {@code lists(...)} and {@code guis(...)}, by contrast, take full names.
  */
 public final class GuiCheck {
     // The names the server registers itself, see BuiltinDataSources in server-core. Keep the two in sync.
@@ -45,25 +50,25 @@ public final class GuiCheck {
         return new GuiCheck(namespace);
     }
 
-    /** Actions registered with {@code action(id, ...)}, without the namespace. */
+    /** Actions registered with {@code action(id, ...)} or {@code asyncAction(id, ...)}, without the namespace. Only this namespace's ids can be declared this way; a call to another namespace is named. */
     public GuiCheck actions(String... ids) {
         for (String id : ids) actions.add(namespace + ":" + id);
         return this;
     }
 
-    /** The plugin registers a value source, so {@code {ext:<namespace>.x}} resolves. */
+    /** The plugin registers a value source, so {@code {ext:<namespace>.x}} resolves. Covers only this namespace; a value from another namespace is named. */
     public GuiCheck values() {
         values = true;
         return this;
     }
 
-    /** Plugin list sources the GUI uses. The built-in sources ({@code online_players}, {@code top_kills}, {@code top_deaths}, {@code top_play_time}, {@code top_jumps}) need no declaration. */
+    /** Plugin list sources the GUI uses, by full name (also of other plugins). The built-in sources ({@code online_players}, {@code top_kills}, {@code top_deaths}, {@code top_play_time}, {@code top_jumps}) need no declaration. */
     public GuiCheck lists(String... names) {
         lists.addAll(List.of(names));
         return this;
     }
 
-    /** GUIs of other plugins or the server that a button opens. Links inside the namespace always pass, pages install one after the other. */
+    /** GUIs of other plugins or the server that a button opens, by full name. Links inside the namespace always pass, pages install one after the other. */
     public GuiCheck guis(String... ids) {
         guis.addAll(List.of(ids));
         return this;

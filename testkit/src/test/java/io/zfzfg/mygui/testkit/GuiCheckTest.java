@@ -108,6 +108,34 @@ class GuiCheckTest {
     }
 
     @Test
+    void asyncActionsAreDeclaredLikeSyncOnes() {
+        // The server stores sync and async actions in one map, so GuiCheck declares both via actions()
+        String calls = button("{\"type\":\"call\",\"ref\":\"demo:bump\"}") + ","
+                + button("{\"type\":\"call\",\"ref\":\"demo:slow\"}").replace("\"b\"", "\"b2\"");
+        assertEquals(List.of(), GuiCheck.forNamespace("demo").actions("bump", "slow").check(gui(calls)));
+        String missing = GuiCheck.forNamespace("demo").actions("bump").check(gui(calls)).toString();
+        assertTrue(missing.contains("mygui.validation.call_missing"), missing);
+        assertTrue(missing.contains("demo:slow"), missing);
+    }
+
+    @Test
+    void otherNamespacesActionsAndValuesCannotBeDeclared() {
+        // actions() prefixes the own namespace and values() covers only it, so other namespaces are named
+        String otherCall = button("{\"type\":\"call\",\"ref\":\"other:act\"}");
+        String otherValue = "{\"id\":\"l2\",\"type\":\"label\",\"text\":\"{ext:other.hp}\",\"rect\":{\"x\":0,\"y\":20,\"w\":10,\"h\":10}}";
+        GuiCheck check = GuiCheck.forNamespace("demo").actions("other:act", "act").values();
+        String callProblems = check.check(gui(otherCall)).toString();
+        assertTrue(callProblems.contains("mygui.validation.call_missing"), callProblems);
+        assertTrue(callProblems.contains("other:act"), callProblems);
+        String valueProblems = check.check(gui(otherValue)).toString();
+        assertTrue(valueProblems.contains("mygui.validation.ext_unknown"), valueProblems);
+        assertTrue(valueProblems.contains("other.hp"), valueProblems);
+        // Unlike actions()/values(), lists() and guis() take full names
+        assertEquals(List.of(), GuiCheck.forNamespace("demo").lists("other-rows").check(gui(scroll("other-rows"))));
+        assertEquals(List.of(), GuiCheck.forNamespace("demo").guis("other-panel").check(gui(button("{\"type\":\"open_gui\",\"ref\":\"other-panel\"}"))));
+    }
+
+    @Test
     void fragmentsResolveLikeOnTheServer() {
         String page = "{\"schema\":9,\"id\":\"demo-a\",\"title\":\"t\",\"size\":{\"w\":100,\"h\":100},\"include\":[{\"fragment\":\"nav\"}]}";
         GuiCheck check = GuiCheck.forNamespace("demo").actions("go");
