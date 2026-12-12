@@ -40,10 +40,11 @@ public final class ServerIdentity {
             try {
                 AtomicFiles.write(file, "{\"schema\":" + SCHEMA + ",\"id\":\"" + created + "\"}");
                 id = created;
+                return List.of();
             } catch (IOException e) {
                 log.warning("Could not create server.json, menu keys stay off: " + e.getMessage());
+                return List.of("server.json");
             }
-            return List.of();
         }
         try {
             String text = Files.readString(file, StandardCharsets.UTF_8);

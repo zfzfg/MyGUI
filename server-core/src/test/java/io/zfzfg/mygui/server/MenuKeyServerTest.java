@@ -10,6 +10,7 @@ import io.zfzfg.mygui.common.protocol.Envelope;
 import io.zfzfg.mygui.common.protocol.EnvelopeCodec;
 import io.zfzfg.mygui.common.protocol.Protocol;
 import io.zfzfg.mygui.server.storage.GuiAccess;
+import io.zfzfg.mygui.server.storage.ServerIdentity;
 import io.zfzfg.mygui.server.storage.VersionStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -19,9 +20,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
+import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -431,6 +435,23 @@ class MenuKeyServerTest {
         assertTrue(t.server.menuKeys().isBroken(MenuKey.GUI, "a33"));
         assertEquals(Limits.MAX_MENU_KEYS, t.server.menuKeys().bindings().size());
         assertEquals("{\"schema\":1,\"key\":\"key.keyboard.7\",\"modifiers\":[]}", Files.readString(gui.resolve("a33.json")));
+    }
+
+    @Test
+    void aBlockedServerIdentityCreationIsReportedAsAProblem() throws Exception {
+        Path file = temp.resolve("server.json");
+        Path tmp = temp.resolve("server.json.tmp");
+        Files.createDirectories(tmp);
+        ServerIdentity identity = new ServerIdentity(file, Logger.getLogger("test"));
+        assertEquals(List.of("server.json"), identity.load());
+        assertNull(identity.id());
+        assertFalse(Files.exists(file));
+
+        Files.delete(tmp);
+        assertEquals(List.of(), identity.load());
+        assertNotNull(identity.id());
+        assertEquals(identity.id(), UUID.fromString(identity.id()).toString());
+        assertTrue(Files.exists(file));
     }
 
     private static void activate(TestServer t, String kind, String id) {
