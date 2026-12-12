@@ -11,8 +11,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
 
@@ -21,6 +23,7 @@ public final class GuiMetaStore {
     private final Path dir;
     private final Logger log;
     private final Map<String, GuiAccess> cache = new HashMap<>();
+    private final Set<String> broken = new HashSet<>();
 
     public GuiMetaStore(Path dir, Logger log) {
         this.dir = dir;
@@ -30,6 +33,7 @@ public final class GuiMetaStore {
     /** Reads every meta file. A broken file becomes {@link GuiAccess#ADMIN} and is reported, not overwritten. */
     public synchronized List<String> loadAll() throws IOException {
         cache.clear();
+        broken.clear();
         Files.createDirectories(dir);
         List<String> problems = new ArrayList<>();
         try (Stream<Path> files = Files.list(dir)) {
@@ -43,6 +47,7 @@ public final class GuiMetaStore {
                 try {
                     cache.put(id, parse(Files.readString(file, StandardCharsets.UTF_8)));
                 } catch (RuntimeException | IOException e) {
+                    broken.add(id);
                     cache.put(id, GuiAccess.ADMIN);
                     problems.add(name);
                     log.warning("Access file " + name + " is broken; the GUI stays closed until it is fixed: " + e.getMessage());
@@ -63,8 +68,13 @@ public final class GuiMetaStore {
         return cache.containsKey(id);
     }
 
+    public synchronized boolean isBroken(String id) {
+        return id != null && broken.contains(id);
+    }
+
     public synchronized void save(String id, GuiAccess access) throws IOException {
         if (!Ids.isValid(id) || access == null) throw new IllegalArgumentException("invalid access");
+        if (broken.contains(id)) throw new IOException("Not overwriting the broken access file " + id);
         JsonObject open = new JsonObject();
         open.addProperty("mode", access.mode().wire());
         if (access.permission() != null) open.addProperty("permission", access.permission());
@@ -75,10 +85,12 @@ public final class GuiMetaStore {
         cache.put(id, access);
     }
 
+    /** Deletes the file, including a broken one, because the GUI itself is gone. */
     public synchronized void delete(String id) throws IOException {
         if (!Ids.isValid(id)) return;
         Files.deleteIfExists(dir.resolve(id + ".meta.json"));
         cache.remove(id);
+        broken.remove(id);
     }
 
     private static GuiAccess parse(String json) {

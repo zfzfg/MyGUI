@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -33,6 +34,51 @@ class SmallStoresTest {
         assertEquals(5, problems.size(), problems.toString());
         for (String id : List.of("bad", "nomode", "badmode", "array")) assertEquals(GuiAccess.ADMIN, store.access(id), id);
         assertEquals("{ nope", Files.readString(dir.resolve("bad.meta.json")));
+    }
+
+    @Test
+    void brokenAccessFileIsNotOverwrittenUntilRepairedAndReloaded() throws Exception {
+        Path file = dir.resolve("bad.meta.json");
+        byte[] broken = "{ nope".getBytes(StandardCharsets.UTF_8);
+        Files.write(file, broken);
+        GuiMetaStore store = new GuiMetaStore(dir, Logger.getAnonymousLogger());
+        assertEquals(List.of("bad.meta.json"), store.loadAll());
+        assertTrue(store.isBroken("bad"));
+        assertEquals(GuiAccess.ADMIN, store.access("bad"));
+        assertTrue(store.has("bad"));
+
+        assertThrows(IOException.class, () -> store.save("bad", GuiAccess.ALL));
+        assertArrayEquals(broken, Files.readAllBytes(file), "the broken file stays byte-identical");
+        assertEquals(GuiAccess.ADMIN, store.access("bad"));
+
+        // A legitimate ADMIN file is not broken and can be overwritten.
+        store.save("shop", GuiAccess.ADMIN);
+        assertFalse(store.isBroken("shop"));
+        store.save("shop", GuiAccess.ALL);
+        assertEquals(GuiAccess.ALL, store.access("shop"));
+
+        // Repaired and reloaded: saving works again.
+        Files.writeString(file, "{\"schema\":1,\"open\":{\"mode\":\"admin\"}}");
+        assertEquals(List.of(), store.loadAll());
+        assertFalse(store.isBroken("bad"));
+        store.save("bad", GuiAccess.ALL);
+        assertEquals(GuiAccess.ALL, store.access("bad"));
+    }
+
+    @Test
+    void brokenAccessFileCanStillBeDeletedWithItsGui() throws Exception {
+        Path file = dir.resolve("bad.meta.json");
+        Files.writeString(file, "{ nope");
+        GuiMetaStore store = new GuiMetaStore(dir, Logger.getAnonymousLogger());
+        assertEquals(List.of("bad.meta.json"), store.loadAll());
+        assertTrue(store.isBroken("bad"));
+
+        store.delete("bad");
+        assertFalse(Files.exists(file));
+        assertFalse(store.isBroken("bad"));
+        assertEquals(GuiAccess.ALL, store.access("bad"));
+        store.save("bad", GuiAccess.ALL);
+        assertEquals(GuiAccess.ALL, store.access("bad"));
     }
 
     @Test

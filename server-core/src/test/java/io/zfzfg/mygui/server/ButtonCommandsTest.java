@@ -312,6 +312,27 @@ class ButtonCommandsTest {
     }
 
     @Test
+    void setAccessRefusesABrokenAccessFile() throws Exception {
+        assertNull(save(buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null)), true));
+        Path file = dir.resolve("guis").resolve("shop.meta.json");
+        Files.writeString(file, "{ nope");
+        server.reload(Map.of());
+        assertTrue(server.meta().isBroken("shop"));
+
+        var result = server.setAccess(MyGuiServerTest.P, "shop", "all", null);
+        assertNotNull(result);
+        assertEquals("mygui.error.storage", result.key());
+        assertEquals("{ nope", Files.readString(file), "the broken file is not overwritten");
+        assertEquals(GuiAccess.Mode.ADMIN, server.meta().access("shop").mode());
+
+        // Repaired and reloaded: setting the access works again.
+        Files.writeString(file, "{\"schema\":1,\"open\":{\"mode\":\"admin\"}}");
+        server.reload(Map.of());
+        assertNull(server.setAccess(MyGuiServerTest.P, "shop", "all", null));
+        assertEquals(GuiAccess.Mode.ALL, server.meta().access("shop").mode());
+    }
+
+    @Test
     void versionsStayDraftsUntilRelease() throws Exception {
         GuiDefinition gui = buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null));
         gui.title = "One";

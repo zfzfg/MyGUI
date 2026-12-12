@@ -532,6 +532,7 @@ public final class MyGuiServer {
 
     public CallResult setAccess(UUID actor, String guiId, String mode, String permission) throws IOException {
         if (!exists(guiId)) return CallResult.of("mygui.error.gui_not_found", guiId);
+        if (meta.isBroken(guiId)) return CallResult.of("mygui.error.storage", guiId);
         GuiAccess access = GuiAccess.parse(mode, permission);
         if (access == null) return CallResult.of("mygui.validation.permission");
         meta.save(guiId, access);
