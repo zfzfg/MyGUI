@@ -1,12 +1,17 @@
 package io.zfzfg.mygui.client.ui;
 
+import io.zfzfg.mygui.client.core.DialogFit;
 import io.zfzfg.mygui.client.core.Theme;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
+
+import java.util.List;
 
 /**
- * Bestätigung mit klar benannten Knöpfen („Element löschen“ / „Behalten“ statt OK/Abbrechen).
- * Modal: Esc oder der zweite Knopf brechen ab.
+ * Confirmation with clearly named buttons ("Delete element" / "Keep" instead of OK/Cancel).
+ * Modal: Esc or the second button cancels. A long body is capped to the screen height, so the
+ * buttons always stay on screen and clickable; the body shows an ellipsis where it is cut.
  */
 public final class ConfirmDialog implements Popup {
     private final Component title, body, confirm, cancel;
@@ -31,12 +36,18 @@ public final class ConfirmDialog implements Popup {
         ui.region(0, 0, sw, sh, e -> {});
         int w = Math.min(240, sw - 20);
         int bodyH = ui.wrappedHeight(body, w - 16);
-        int h = 14 + 12 + bodyH + 30;
+        int h = DialogFit.height(bodyH, sh);
         int x = (sw - w) / 2, y = (sh - h) / 2;
         g.fill(x, y, x + w, y + h, Theme.SURFACE);
         g.outline(x, y, w, h, Theme.LINE_STRONG);
         ui.text(title, x + 8, y + 8, Theme.TEXT);
-        ui.wrapped(body, x + 8, y + 22, w - 16, Theme.TEXT_MUTED);
+        List<FormattedCharSequence> lines = ui.font.split(body, w - 16);
+        int maxLines = DialogFit.visibleBodyHeight(bodyH, sh) / 10;
+        boolean clipped = lines.size() > maxLines;
+        for (int i = 0; i < Math.min(lines.size(), maxLines); i++) {
+            if (clipped && i == maxLines - 1) ui.text("…", x + 8, y + 22 + i * 10, Theme.TEXT_MUTED);
+            else g.text(ui.font, lines.get(i), x + 8, y + 22 + i * 10, Theme.TEXT_MUTED, false);
+        }
         int bw = (w - 24) / 2, by = y + h - 22;
         ui.button(x + 8, by, bw, 16, cancel, Ui.Kind.NORMAL, true, null, close);
         ui.button(x + 16 + bw, by, bw, 16, confirm, danger ? Ui.Kind.DANGER : Ui.Kind.PRIMARY, true, null, () -> {

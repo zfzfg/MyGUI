@@ -329,6 +329,7 @@
   "mygui.editor.save.console_body": "These commands are new and run with full server rights: %s",
   "mygui.editor.save.console_yes": "Save",
   "mygui.editor.save.console_no": "Keep editing",
+  "mygui.editor.save.console_more": "and %s more",
   "mygui.editor.conflict.title": "Someone else saved",
   "mygui.editor.conflict.body": "%s saved version %s. Both copies stay in the history.",
   "mygui.editor.conflict.yes": "Save as a new version anyway",

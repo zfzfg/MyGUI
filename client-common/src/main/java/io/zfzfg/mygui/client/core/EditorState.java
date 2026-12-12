@@ -559,6 +559,38 @@ public final class EditorState {
         revalidate();
     }
 
+    /** Joined length the console confirmation may show before it starts omitting commands. */
+    private static final int MAX_CONSOLE_PREVIEW_CHARS = 320;
+
+    /** The commands a confirmation shows, and how many complete commands it leaves out. */
+    public record ConsolePreview(List<String> shown, int omitted) {}
+
+    /**
+     * Shortens a confirmation list without hiding the cut: commands are shown whole until the
+     * budget is spent, then the rest counts as omitted. A single command longer than the budget
+     * is shown clipped with an ellipsis, so at least its start stays visible.
+     */
+    public static ConsolePreview previewConsoleCommands(List<String> fresh) {
+        List<String> shown = new ArrayList<>();
+        int length = 0;
+        for (int i = 0; i < fresh.size(); i++) {
+            String command = fresh.get(i);
+            int extra = command.length() + (shown.isEmpty() ? 0 : 2);
+            if (length + extra <= MAX_CONSOLE_PREVIEW_CHARS) {
+                shown.add(command);
+                length += extra;
+                continue;
+            }
+            boolean clipped = shown.isEmpty();
+            if (clipped) {
+                int points = Math.min(MAX_CONSOLE_PREVIEW_CHARS - 1, command.codePointCount(0, command.length()));
+                shown.add(command.substring(0, command.offsetByCodePoints(0, points)) + "…");
+            }
+            return new ConsolePreview(List.copyOf(shown), fresh.size() - i - (clipped ? 1 : 0));
+        }
+        return new ConsolePreview(List.copyOf(shown), 0);
+    }
+
     /** Console commands that are not in {@code baseline}. An imported GUI uses an empty baseline, so all of them need a confirmation. */
     public static List<String> newConsoleCommands(GuiDefinition gui, Set<String> baseline) {
         List<String> fresh = new ArrayList<>();

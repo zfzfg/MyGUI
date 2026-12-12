@@ -351,6 +351,37 @@ class ClientCoreTest {
     }
 
     @Test
+    void consolePreviewShowsShortListsUnchanged() {
+        var shortList = List.of("op x", "say hi");
+        assertEquals(new EditorState.ConsolePreview(shortList, 0), EditorState.previewConsoleCommands(shortList));
+        assertEquals(new EditorState.ConsolePreview(List.of(), 0), EditorState.previewConsoleCommands(List.of()));
+        String exact = "a".repeat(320);
+        assertEquals(new EditorState.ConsolePreview(List.of(exact), 0), EditorState.previewConsoleCommands(List.of(exact)));
+    }
+
+    @Test
+    void consolePreviewOmitsCommandsPastTheBudgetAndCountsThem() {
+        List<String> many = new java.util.ArrayList<>();
+        for (int i = 0; i < 10; i++) many.add("c" + i + " " + "a".repeat(97));
+        var preview = EditorState.previewConsoleCommands(many);
+        assertEquals(many.subList(0, 3), preview.shown());
+        assertEquals(7, preview.omitted());
+        assertTrue(String.join(", ", preview.shown()).length() <= 320);
+        // A later command that no longer fits is omitted whole, the shown ones stay intact.
+        var partial = EditorState.previewConsoleCommands(List.of("a".repeat(300), "b".repeat(100)));
+        assertEquals(new EditorState.ConsolePreview(List.of("a".repeat(300)), 1), partial);
+    }
+
+    @Test
+    void consolePreviewClipsASingleVeryLongCommandAndCountsTheRest() {
+        var preview = EditorState.previewConsoleCommands(List.of("a".repeat(1024), "op x"));
+        assertEquals(1, preview.shown().size());
+        assertEquals(320, preview.shown().get(0).length());
+        assertTrue(preview.shown().get(0).endsWith("…"));
+        assertEquals(1, preview.omitted());
+    }
+
+    @Test
     void aspectKeepsOppositeCorner() {
         Rect r = Snapping.keepAspect(new Rect(10, 10, 20, 10), 4, 10, 10, 50, 20);
         assertEquals(10, r.x);

@@ -453,7 +453,12 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         }
         List<String> fresh = EditorState.newConsoleCommands(doc.gui(), baselineConsole);
         if (!fresh.isEmpty() && !consoleConfirmed) {
-            popup = new ConfirmDialog(Tr.c("mygui.editor.save.console_title"), Tr.c("mygui.editor.save.console_body", String.join(", ", fresh)),
+            // An imported GUI can carry many new console commands; show a bounded preview and name how many it leaves out.
+            EditorState.ConsolePreview preview = EditorState.previewConsoleCommands(fresh);
+            net.minecraft.network.chat.MutableComponent consoleBody = Component.empty()
+                    .append(Tr.c("mygui.editor.save.console_body", String.join(", ", preview.shown())));
+            if (preview.omitted() > 0) consoleBody.append(" ").append(Tr.c("mygui.editor.save.console_more", preview.omitted()));
+            popup = new ConfirmDialog(Tr.c("mygui.editor.save.console_title"), consoleBody,
                     Tr.c("mygui.editor.save.console_yes"), Tr.c("mygui.editor.save.console_no"), true, () -> {
                 consoleConfirmed = true;
                 popup = null;

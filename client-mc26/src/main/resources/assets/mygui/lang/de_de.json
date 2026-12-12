@@ -329,6 +329,7 @@
   "mygui.editor.save.console_body": "Diese Befehle sind neu und laufen mit vollen Serverrechten: %s",
   "mygui.editor.save.console_yes": "Speichern",
   "mygui.editor.save.console_no": "Weiter bearbeiten",
+  "mygui.editor.save.console_more": "und %s weitere",
   "mygui.editor.conflict.title": "Jemand anders hat gespeichert",
   "mygui.editor.conflict.body": "%s hat Version %s gespeichert. Beide Stände bleiben im Verlauf.",
   "mygui.editor.conflict.yes": "Trotzdem als neue Version speichern",

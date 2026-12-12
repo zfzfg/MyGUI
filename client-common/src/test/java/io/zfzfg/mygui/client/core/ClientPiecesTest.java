@@ -32,6 +32,29 @@ class ClientPiecesTest {
     }
 
     @Test
+    void aShortDialogKeepsItsNaturalHeight() {
+        assertEquals(56 + 30, DialogFit.height(30, 360));
+        assertEquals(30, DialogFit.visibleBodyHeight(30, 360));
+    }
+
+    @Test
+    void aLongBodyIsCappedSoTheDialogAndItsButtonsStayOnScreen() {
+        int h = DialogFit.height(5000, 360);
+        assertEquals(360 - 8, h);
+        assertEquals(h - 56, DialogFit.visibleBodyHeight(5000, 360));
+        // Buttons are drawn 22px above the dialog bottom with height 16, so they end 6px inside it.
+        assertTrue(h - 6 <= 360);
+    }
+
+    @Test
+    void aTinyScreenLeavesNoRoomForTheBodyButStillCapsTheDialog() {
+        assertEquals(40 - 8, DialogFit.height(100, 40));
+        assertEquals(0, DialogFit.visibleBodyHeight(100, 40));
+        assertEquals(56, DialogFit.height(-5, 360));
+        assertEquals(0, DialogFit.visibleBodyHeight(-5, 360));
+    }
+
+    @Test
     void aStateWinsOverTheAuthoredFillButNotOverThePlayersChoice() {
         Element button = new Element("b", ElementType.BUTTON, new Rect());
         button.style.color = "#FF000001";
