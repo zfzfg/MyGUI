@@ -86,7 +86,7 @@ Das letzte Paket `editor.commit{upload, kind, sha256, message, release, baseVers
 | S→C | `welcome` | Protokoll, `serverType`, `creator`, `manage`, `console`, `versions`, Limits, `papiEnabled`. Nur an Creator und Verwalter: `allowedPapi`, `dataSources`. Optional `serverId` und `serverName` für Menütasten. Fehlt `serverId` oder ist es ungültig, hat dieser Server keine Menütasten |
 | S→C | `error` / `toast` | Übersetzungsschlüssel + Argumente |
 | S→C | `gui.open` / `gui.close` | Spielersicht anzeigen / schließen. `preview` markiert eine alte Version. `skinFrom` (`personal`, `server`, `file`) nennt die Herkunft des Designs: Der Client legt sein globales `guiSkin` nur bei `server` und `file` darüber. Ändert sich ein Design, bekommen offene GUIs ein neues `gui.open`, weil `gui.update` den Hintergrund nicht trägt |
-| S→C | `gui.update` | Live-Aktualisierung bei offener GUI: pro Element `text`, `tooltip`, `disabled`, `item` und aus `bind` `icon`, `min`, `max`, `value`, `checked`, `input`, außerdem `title` und die Element-Liste. Ein Regler, den der Spieler gerade zieht, wird nicht überschrieben |
+| S→C | `gui.update` | Live-Aktualisierung bei offener GUI: pro Element `text`, `tooltip`, `disabled`, `item` und aus `bind` `icon`, `selected`, `variant`, `count`, `min`, `max`, `value`, `checked`, `input`, außerdem `title` und die Element-Liste. Ein Regler, den der Spieler gerade zieht, wird nicht überschrieben |
 | S→C | `gui.open_url` | Bittet den Client nach einem Klick auf einen `open_url`-Knopf, einen Link anzubieten. Der Client fragt immer nach |
 | C→S | `gui.click` | Element angeklickt. `values` trägt die Felder aus `action.inputs`, `persist` die Felder, die der Server behalten soll |
 | C→S | `gui.closed` | GUI geschlossen, optional mit `persist` |
