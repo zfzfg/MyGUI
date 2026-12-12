@@ -22,20 +22,22 @@ public final class StackLayout {
             if (container == null || container.stack == null || container.id == null || container.rect == null) continue;
             boolean row = ROW.equals(container.stack.dir);
             int gap = spacing(container.stack.gap), padding = spacing(container.stack.padding);
-            int cursor = (row ? container.rect.x : container.rect.y) + padding;
+            long cursor = (long) (row ? container.rect.x : container.rect.y) + padding;
             for (Element member : elements) {
                 if (!isMember(member, container)) continue;
                 Rect r = member.rect;
-                if ((row ? r.x : r.y) != cursor) member.rect = row ? new Rect(cursor, r.y, r.w, r.h) : new Rect(r.x, cursor, r.w, r.h);
-                cursor += (row ? r.w : r.h) + gap;
+                int placed = (int) Math.clamp(cursor, Integer.MIN_VALUE, Integer.MAX_VALUE);
+                if ((row ? r.x : r.y) != placed) member.rect = row ? new Rect(placed, r.y, r.w, r.h) : new Rect(r.x, placed, r.w, r.h);
+                cursor += (long) (row ? r.w : r.h) + gap;
             }
         }
     }
 
-    /** Length along the stack's direction with every member shown, the most it can ever need. */
-    public static int extent(Element container, List<Element> elements) {
+    /** Length along the stack's direction with every member shown, the most it can ever need. Long, because member sizes can overflow int. */
+    public static long extent(Element container, List<Element> elements) {
         boolean row = ROW.equals(container.stack.dir);
-        int gap = spacing(container.stack.gap), total = 2 * spacing(container.stack.padding), count = 0;
+        long gap = spacing(container.stack.gap), total = 2L * spacing(container.stack.padding);
+        int count = 0;
         for (Element member : elements) {
             if (!isMember(member, container)) continue;
             total += row ? member.rect.w : member.rect.h;

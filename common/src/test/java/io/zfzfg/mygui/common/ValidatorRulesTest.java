@@ -237,6 +237,35 @@ class ValidatorRulesTest {
     }
 
     @Test
+    void rectEdgesDoNotWrapAround() {
+        // x + w and y + h overflow int: as a plain int sum the far edge comes back negative and looks inside
+        rejected("mygui.validation.outside", g -> first(g).rect = new Rect(2_000_000_000, 0, 2_000_000_000, 5));
+        rejected("mygui.validation.outside", g -> first(g).rect = new Rect(0, 2_000_000_000, 5, 2_000_000_000));
+        rejected("mygui.validation.outside", g -> {
+            g.elements.add(new Element("s", ElementType.SCROLL, new Rect(0, 0, 50, 50)));
+            first(g).parent = "s";
+            first(g).rect = new Rect(0, 2_000_000_000, 5, 2_000_000_000);
+        });
+    }
+
+    @Test
+    void aStackThatOverflowsIntStillReportsStackOverflow() {
+        GuiDefinition g = new GuiDefinition();
+        g.id = "gui";
+        g.size = new GuiDefinition.Size(100, 100);
+        Element box = new Element("box", ElementType.PANEL, new Rect(0, 0, 10, 10));
+        box.stack = new Element.StackConfig();
+        g.elements.add(box);
+        for (String memberId : new String[]{"a", "b"}) {
+            Element member = new Element(memberId, ElementType.LABEL, new Rect(0, 0, 10, 1_500_000_000));
+            member.stackIn = "box";
+            g.elements.add(member);
+        }
+        // The members also stick out of the GUI, but the overflow must not hide the stack finding
+        assertTrue(GuiValidator.validate(g, null, null).stream().map(ValidationIssue::key).toList().contains("mygui.validation.stack_overflow"));
+    }
+
+    @Test
     void scrollChildrenMayReachBelowTheGuiUpToTheLimit() {
         Consumer<GuiDefinition> scroll = g -> {
             g.elements.add(new Element("s", ElementType.SCROLL, new Rect(0, 0, 50, 50)));

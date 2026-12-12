@@ -77,8 +77,9 @@ public final class GuiValidator {
                 out.add(new ValidationIssue(id, "mygui.validation.element_type"));
                 continue;
             }
+            // Long arithmetic: x + w can overflow int and wrap to a negative edge that looks inside
             if (e.rect == null || e.rect.w < 1 || e.rect.h < 1 || e.rect.x < 0 || e.rect.y < 0
-                    || e.rect.right() > gui.size.w || e.rect.bottom() > (e.parent != null ? Limits.MAX_SCROLL_BOTTOM : gui.size.h))
+                    || (long) e.rect.x + e.rect.w > gui.size.w || (long) e.rect.y + e.rect.h > (e.parent != null ? Limits.MAX_SCROLL_BOTTOM : gui.size.h))
                 out.add(new ValidationIssue(id, "mygui.validation.outside"));
             if (e.text != null && e.text.length() > Limits.MAX_TEXT_LENGTH)
                 out.add(new ValidationIssue(id, "mygui.validation.text_length", Limits.MAX_TEXT_LENGTH));
