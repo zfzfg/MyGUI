@@ -164,15 +164,15 @@ public final class MyGuiServer {
     /** Reloads GUIs, access files, item bindings, version history and the template list. */
     public List<String> reload(Map<String, ActionWhitelist.Entry> whitelist) throws IOException {
         List<String> problems = new ArrayList<>();
-        problems.addAll(guis.loadAll());
-        problems.addAll(meta.loadAll());
-        problems.addAll(looks.loadAll());
-        problems.addAll(items.loadAll());
-        problems.addAll(identity.load());
-        problems.addAll(menuKeys.loadAll());
-        problems.addAll(groups.loadAll());
-        problems.addAll(providers.loadAll());
-        problems.addAll(versions.loadAndAdopt(guis));
+        load(problems, "guis", guis::loadAll);
+        load(problems, "meta", meta::loadAll);
+        load(problems, "look", looks::loadAll);
+        load(problems, "items", items::loadAll);
+        load(problems, "server.json", identity::load);
+        load(problems, "keys", menuKeys::loadAll);
+        load(problems, "groups", groups::loadAll);
+        load(problems, "providers", providers::loadAll);
+        load(problems, "versions", () -> versions.loadAndAdopt(guis));
         actions.replace(whitelist).forEach(name -> problems.add("actions: " + name));
         for (String warning : actions.consolePermissionWarnings()) {
             problems.add(warning);
@@ -180,6 +180,27 @@ public final class MyGuiServer {
         }
         broadcastMenuKeys();
         return problems;
+    }
+
+    @FunctionalInterface
+    private interface StoreLoad {
+        List<String> run() throws IOException;
+    }
+
+    /**
+     * One unreadable store must not stop the rest of a reload. The failed store keeps its
+     * last-known memory, the other stores still load, and the whitelist and menu-key
+     * broadcast after them still run. The problem names the store, so an admin can find
+     * the directory a file replaced. A runtime failure counts too: version adoption, for
+     * example, only catches {@code IOException} per GUI.
+     */
+    private void load(List<String> problems, String store, StoreLoad load) {
+        try {
+            problems.addAll(load.run());
+        } catch (IOException | RuntimeException e) {
+            problems.add(store);
+            platform.logger().warning("Could not load " + store + " on reload, keeping the last-known state: " + e.getMessage());
+        }
     }
 
     /** Shown on the keys screen. Empty means the client says "This server". At most {@link io.zfzfg.mygui.common.Limits#MAX_SERVER_NAME} characters. */

@@ -498,6 +498,37 @@ class ButtonCommandsTest {
     }
 
     @Test
+    void reloadContinuesPastAnUnreadableStore() throws Exception {
+        assertNull(save(buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null)), true));
+        platform.items.add("stone");
+        assertNull(server.bindItem(null, true, "stone", "shop"));
+        assertNull(server.setMenuKey(null, true, MenuKey.GUI, "shop", "r"));
+
+        // A hand edit after the last load: reload must pick it up and adopt it as a new version.
+        GuiDefinition hand = server.guis().get("shop").orElseThrow();
+        hand.title = "Hand";
+        Files.writeString(dir.resolve("guis").resolve("shop.json"), GuiCodec.toPrettyJson(hand));
+
+        // The items directory is replaced by a regular file, so listing it fails.
+        Path itemsDir = dir.resolve("items");
+        Files.move(itemsDir, dir.resolve("items-moved"));
+        Files.writeString(itemsDir, "not a directory");
+
+        int mark = platform.sent.size();
+        var problems = server.reload(Map.of(
+                "new_buy", new ActionWhitelist.Entry("eco take %player% 5", true, Permissions.PUBLIC, "Buy")));
+        assertTrue(problems.stream().anyMatch(p -> p.contains("items")), "problems name the failed store: " + problems);
+        assertEquals("Hand", server.guis().get("shop").orElseThrow().title);
+        assertEquals(2, server.versions().latestNumber("shop"));
+        assertEquals(VersionStore.HAND_MESSAGE, server.versions().meta("shop", 2).message);
+        assertTrue(server.actions().names().contains("new_buy"), "the whitelist is still replaced");
+        assertFalse(server.actions().names().contains("shop_buy"));
+        assertEquals(java.util.List.of("stone"), server.boundItems(), "the failed store keeps its last-known bindings");
+        assertTrue(sentSince(mark).stream().anyMatch(e -> Protocol.KEYS_SYNC.equals(e.type())),
+                "the menu keys are still broadcast");
+    }
+
+    @Test
     void staleBaseVersionConflictsUnlessForced() throws Exception {
         GuiDefinition gui = buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null));
         gui.title = "A";
