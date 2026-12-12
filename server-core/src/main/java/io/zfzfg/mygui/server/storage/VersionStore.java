@@ -44,6 +44,9 @@ public final class VersionStore {
 
     private static final Pattern VERSION_FILE = Pattern.compile("(\\d{1,9})\\.json");
 
+    /** Largest version number a version file name can hold, see {@link #VERSION_FILE}. */
+    private static final int MAX_VERSION_NUMBER = 999_999_999;
+
     public enum Status { SAVED, UNCHANGED, TOO_MANY, NOT_FOUND, PROTECTED }
 
     public record Outcome(Status status, int version, boolean published) {}
@@ -160,6 +163,14 @@ public final class VersionStore {
     private static Index readIndex(Path file) throws IOException {
         Index index = GuiCodec.GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), Index.class);
         if (index == null || index.versions == null || index.versions.contains(null) || index.schema > 1) throw new IOException("index");
+        // Version numbers start at 1 and a version file name holds at most 9 digits, so anything
+        // outside that range (or repeated) can never come back from a rebuild. Counting it here
+        // would invent phantom history rows and could overflow the next-number arithmetic below.
+        Set<Integer> seen = new HashSet<>();
+        for (VersionMeta meta : index.versions) {
+            if (meta.v < 1 || meta.v > MAX_VERSION_NUMBER || !seen.add(meta.v)) throw new IOException("index");
+        }
+        if (index.next > MAX_VERSION_NUMBER + 1) throw new IOException("index");
         index.next = Math.max(Math.max(index.next, 1), highest(index) + 1);
         // A crash can land a version file before its index update. That number stays taken, as in rebuild,
         // so the next save cannot overwrite the only copy the crashed write left behind.
@@ -213,7 +224,8 @@ public final class VersionStore {
     private static List<Integer> versionNumbers(Path folder) throws IOException {
         try (Stream<Path> files = Files.list(folder)) {
             return files.map(f -> VERSION_FILE.matcher(f.getFileName().toString()))
-                    .filter(Matcher::matches).map(m -> Integer.parseInt(m.group(1))).sorted().toList();
+                    .filter(Matcher::matches).map(m -> Integer.parseInt(m.group(1)))
+                    .filter(number -> number >= 1).distinct().sorted().toList();
         }
     }
 

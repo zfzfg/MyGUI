@@ -419,6 +419,33 @@ class VersionStoreTest {
         assertEquals(1, versions.versionCount("shop"));
     }
 
+    /** Impossible or duplicate version numbers in the index are phantom rows; the history must come from the files. */
+    @Test
+    void indexWithImpossibleOrDuplicateVersionNumbersIsRebuilt() throws Exception {
+        release("one");
+        draft("two");
+        String[] broken = {
+                "{\"schema\":1,\"next\":3,\"released\":1,\"versions\":[{\"v\":1},{\"v\":1},{\"v\":2}]}",
+                "{\"schema\":1,\"next\":3,\"released\":1,\"versions\":[{\"v\":0},{\"v\":1},{\"v\":2}]}",
+                "{\"schema\":1,\"next\":3,\"released\":1,\"versions\":[{\"v\":-1},{\"v\":1},{\"v\":2}]}",
+                "{\"schema\":1,\"next\":3,\"released\":1,\"versions\":[{\"v\":1},{\"v\":2},{\"v\":2147483647}]}",
+                "{\"schema\":1,\"next\":2147483647,\"released\":1,\"versions\":[{\"v\":1},{\"v\":2}]}"
+        };
+        for (String index : broken) {
+            Files.writeString(folder().resolve("index.json"), index);
+            assertTrue(restart().contains("shop/index.json"), index);
+            assertEquals(2, versions.versionCount("shop"), index);
+            assertEquals(List.of(2, 1), versions.history("shop").stream().map(m -> m.v).toList(), index);
+            assertEquals("one", versions.get("shop", 1).orElseThrow().title, index);
+            assertEquals("two", versions.get("shop", 2).orElseThrow().title, index);
+            assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"), index);
+        }
+
+        assertEquals(3, versions.save(gui("three"), null, "u", "n", false, null, guis::save).version());
+        assertEquals("one", GuiCodec.fromJson(Files.readString(folder().resolve("1.json"))).title);
+        assertEquals("two", GuiCodec.fromJson(Files.readString(folder().resolve("2.json"))).title);
+    }
+
     /** A missing versions field must count as broken like an explicit null, not as an empty history. */
     @Test
     void indexWithoutVersionsFieldIsRebuiltNotTrusted() throws Exception {
