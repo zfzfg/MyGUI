@@ -58,6 +58,7 @@ public final class ChunkAssembler {
 
     /** Liefert die zusammengesetzten Daten und entfernt den Upload; {@code null}, wenn noch Teile fehlen. */
     public synchronized byte[] complete(String uploadId) {
+        expire();
         Upload u = uploads.get(uploadId);
         if (u == null || u.received < u.parts.length) return null;
         uploads.remove(uploadId);
@@ -67,6 +68,7 @@ public final class ChunkAssembler {
     }
 
     public synchronized boolean isComplete(String uploadId) {
+        expire();
         Upload u = uploads.get(uploadId);
         return u != null && u.received == u.parts.length;
     }

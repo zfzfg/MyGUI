@@ -129,6 +129,24 @@ class EdgeCaseTest {
     }
 
     @Test
+    void completeAndIsCompleteExpireTimedOutUploads() throws Exception {
+        AtomicLong clock = new AtomicLong();
+        ChunkAssembler assembler = new ChunkAssembler(2, 100, clock::get);
+        String a = Base64.getEncoder().encodeToString(new byte[]{1});
+
+        assembler.accept("within", 0, 1, a);
+        clock.addAndGet(Limits.UPLOAD_TIMEOUT_MS);
+        assertTrue(assembler.isComplete("within"), "still alive at the timeout");
+        assertArrayEquals(new byte[]{1}, assembler.complete("within"), "within the timeout it completes");
+
+        assembler.accept("late", 0, 1, a);
+        clock.addAndGet(Limits.UPLOAD_TIMEOUT_MS + 1);
+        assertFalse(assembler.isComplete("late"), "a timed-out upload is not complete without another accept first");
+        assertNull(assembler.complete("late"), "a timed-out upload cannot complete");
+        assertEquals(0, assembler.openUploads());
+    }
+
+    @Test
     void aBrokenChunkDropsTheWholeUpload() throws Exception {
         ChunkAssembler assembler = new ChunkAssembler(2, 100);
         String a = Base64.getEncoder().encodeToString(new byte[]{1});
