@@ -148,7 +148,7 @@ public final class KeyBindingStore {
                 return;
             }
             active.put(ref, new Binding(kind, id, clean));
-        } catch (RuntimeException | IOException e) {
+        } catch (RuntimeException | IOException | StackOverflowError e) {
             broken.put(ref, label);
             problems.add(label);
             log.warning("Menu key " + label + " is broken and stays as it is: " + e.getMessage());

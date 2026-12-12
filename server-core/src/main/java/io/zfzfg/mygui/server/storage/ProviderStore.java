@@ -74,7 +74,7 @@ public final class ProviderStore {
                 String raw = Files.readString(baseFile(id), StandardCharsets.UTF_8);
                 if (!hash.equals(Chunks.sha256(raw))) throw new IOException("the base file doesn't match its hash");
                 entries.put(id, new Entry(owner, hash, version, decode(raw), notes(meta)));
-            } catch (IOException | RuntimeException | GuiCodec.CodecException e) {
+            } catch (IOException | RuntimeException | GuiCodec.CodecException | StackOverflowError e) {
                 broken.put(id, owner);
                 problems.add("providers/" + id);
                 log.warning("Provider files of " + id + " are broken, it gets no updates until they are fixed: " + e.getMessage());
@@ -179,7 +179,7 @@ public final class ProviderStore {
                 broken.remove(id);
                 return;
             }
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException | StackOverflowError e) {
             // The owner stays as far as the meta file got us, as in loadAll.
         }
         entries.remove(id);
@@ -222,7 +222,7 @@ public final class ProviderStore {
             entries.put(id, new Entry(owner, hash, version, decode(raw), notes(meta)));
             broken.remove(id);
             return;
-        } catch (IOException | RuntimeException | GuiCodec.CodecException e) {
+        } catch (IOException | RuntimeException | GuiCodec.CodecException | StackOverflowError e) {
             // The owner stays as far as the meta file got us, as in loadAll.
         }
         entries.remove(id);

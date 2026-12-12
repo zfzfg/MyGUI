@@ -53,7 +53,7 @@ public final class GroupStore {
                 if (!validTitle(title)) throw new IllegalStateException("title");
                 titles.put(id, title);
             }
-        } catch (RuntimeException | IOException e) {
+        } catch (RuntimeException | IOException | StackOverflowError e) {
             broken = true;
             titles.clear();
             log.warning("Group file is broken and stays as it is: " + e.getMessage());

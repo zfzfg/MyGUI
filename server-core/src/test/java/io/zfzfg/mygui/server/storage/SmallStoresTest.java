@@ -582,6 +582,158 @@ class SmallStoresTest {
         assertNotNull(keys.get(MenuKey.GUI, "shop"));
     }
 
+    /** Deeply nested JSON from a hand-edited file. Parsing it overflows the stack. */
+    private static String deepJson() {
+        return "[".repeat(200_000) + "]".repeat(200_000);
+    }
+
+    @Test
+    void aDeeplyNestedLookFileIsBrokenAndDoesNotStopTheOthers() throws Exception {
+        Path lookDir = dir.resolve("look");
+        Files.createDirectories(lookDir);
+        String deep = deepJson();
+        Files.writeString(lookDir.resolve("deep.json"), deep);
+        Files.writeString(lookDir.resolve("good.json"), "{\"schema\":1,\"alias\":\"store\"}");
+        LookStore store = new LookStore(lookDir, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("deep.json"), store.loadAll());
+        assertTrue(store.isBroken("deep"));
+        assertTrue(store.get("deep").empty());
+        assertEquals("store", store.get("good").alias());
+        assertEquals("good", store.aliasOwner("store"));
+        assertEquals(deep, Files.readString(lookDir.resolve("deep.json")), "the broken file stays for the admin");
+
+        assertEquals(List.of("deep.json"), store.loadAll(), "a reload completes the same way");
+    }
+
+    @Test
+    void aDeeplyNestedAccessFileClosesItsGuiAndDoesNotStopTheOthers() throws Exception {
+        String deep = deepJson();
+        Files.writeString(dir.resolve("deep.meta.json"), deep);
+        Files.writeString(dir.resolve("good.meta.json"), "{\"schema\":1,\"open\":{\"mode\":\"all\"}}");
+        GuiMetaStore store = new GuiMetaStore(dir, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("deep.meta.json"), store.loadAll());
+        assertTrue(store.isBroken("deep"));
+        assertEquals(GuiAccess.ADMIN, store.access("deep"));
+        assertEquals(GuiAccess.ALL, store.access("good"));
+        assertThrows(IOException.class, () -> store.save("deep", GuiAccess.ALL));
+        assertEquals(deep, Files.readString(dir.resolve("deep.meta.json")));
+        assertEquals(List.of("deep.meta.json"), store.loadAll(), "a reload completes the same way");
+    }
+
+    @Test
+    void aDeeplyNestedGroupFileIsBrokenAndStaysInPlace() throws Exception {
+        Path file = dir.resolve("groups.json");
+        GroupStore store = new GroupStore(file, Logger.getAnonymousLogger());
+        assertTrue(store.loadAll().isEmpty(), "a missing file is not broken");
+        assertFalse(store.isBroken());
+
+        String deep = deepJson();
+        Files.writeString(file, deep);
+        assertEquals(List.of("groups.json"), store.loadAll());
+        assertTrue(store.isBroken());
+        assertEquals("economy", store.title("economy"), "headings fall back to the id");
+        assertThrows(IOException.class, () -> store.create("economy", "Shop"));
+        assertEquals(deep, Files.readString(file));
+        assertEquals(List.of("groups.json"), store.loadAll(), "a reload completes the same way");
+    }
+
+    @Test
+    void aDeeplyNestedItemBindingIsBrokenAndDoesNotStopTheOthers() throws Exception {
+        Path itemDir = dir.resolve("items");
+        Files.createDirectories(itemDir);
+        String deep = deepJson();
+        Files.writeString(itemDir.resolve("stone.json"), deep);
+        Files.writeString(itemDir.resolve("sand.json"),
+                "[".repeat(200_000) + "{\"gui\":\"bank\"}" + "]".repeat(200_000));
+        Files.writeString(itemDir.resolve("dirt.json"), "{\"schema\":1,\"gui\":\"shop\"}");
+        ItemBindingStore store = new ItemBindingStore(itemDir, Logger.getAnonymousLogger());
+
+        List<String> problems = store.loadAll();
+        assertTrue(problems.containsAll(List.of("stone.json", "sand.json")), problems.toString());
+        assertTrue(store.isBroken("stone"));
+        assertNull(store.guiOf("stone"));
+        assertEquals("shop", store.guiOf("dirt"));
+        assertEquals(deep, Files.readString(itemDir.resolve("stone.json")));
+
+        // The sand file still carries its gui value as text, so removing that GUI drops it.
+        store.removeGui("bank");
+        assertFalse(Files.exists(itemDir.resolve("sand.json")));
+        assertFalse(store.isBroken("sand"));
+        assertEquals("shop", store.guiOf("dirt"));
+
+        assertTrue(store.loadAll().contains("stone.json"), "a reload completes the same way");
+    }
+
+    @Test
+    void aDeeplyNestedMenuKeyFileIsBrokenAndDoesNotStopTheOthers() throws Exception {
+        Path guiDir = dir.resolve("keys").resolve("gui");
+        Files.createDirectories(guiDir);
+        String deep = deepJson();
+        Files.writeString(guiDir.resolve("shop.json"), deep);
+        Files.writeString(guiDir.resolve("bank.json"), "{\"schema\":1,\"key\":\"key.keyboard.r\",\"modifiers\":[]}");
+        KeyBindingStore store = new KeyBindingStore(dir.resolve("keys"), Logger.getAnonymousLogger());
+
+        assertEquals(List.of("gui/shop.json"), store.loadAll());
+        assertTrue(store.isBroken(MenuKey.GUI, "shop"));
+        assertNull(store.get(MenuKey.GUI, "shop"));
+        assertNotNull(store.get(MenuKey.GUI, "bank"));
+        assertEquals(deep, Files.readString(guiDir.resolve("shop.json")));
+        assertEquals(List.of("gui/shop.json"), store.loadAll(), "a reload completes the same way");
+    }
+
+    @Test
+    void aDeeplyNestedProviderMetaFileIsBrokenAndDoesNotStopTheOthers() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("good", providerRaw("good", "Good"), "Demo", "1");
+
+        String deep = deepJson();
+        Files.writeString(providerDir.resolve("bad.meta.json"), deep);
+        Files.writeString(providerDir.resolve("bad.base.json"), providerRaw("bad", "Bad"));
+        ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("providers/bad"), again.loadAll());
+        assertTrue(again.isBroken("bad"));
+        assertTrue(again.known("bad"));
+        assertTrue(again.get("bad").isEmpty());
+        assertNull(again.owner("bad"), "the owner cannot be read from a broken meta file");
+        assertTrue(again.get("good").isPresent());
+        assertEquals("Good", again.get("good").orElseThrow().base().title);
+        assertEquals(deep, Files.readString(providerDir.resolve("bad.meta.json")));
+        assertEquals(List.of("providers/bad"), again.loadAll(), "a reload completes the same way");
+    }
+
+    @Test
+    void aDeeplyNestedPlayerFileReadsAsBrokenInsteadOfThrowing() throws Exception {
+        UUID player = UUID.randomUUID();
+        String deep = "{\"shop\":{\"buy\":{\"pad\":" + deepJson() + "}}}";
+        Files.writeString(dir.resolve(player + ".json"), deep);
+        PlayerDataStore store = new PlayerDataStore(dir, Logger.getAnonymousLogger());
+
+        assertTrue(store.forGui(player, "shop").isEmpty());
+        assertNull(store.skin(player, "shop"));
+        assertThrows(IOException.class, () -> store.set(player, "shop", "buy", "style.color", "#FF000000"));
+        assertEquals(deep, Files.readString(dir.resolve(player + ".json")), "the admin can still repair it");
+        assertTrue(store.forGui(player, "shop").isEmpty());
+    }
+
+    @Test
+    void aDeeplyNestedServerIdentityFileKeepsMenuKeysOff() throws Exception {
+        Path file = dir.resolve("server.json");
+        String deep = deepJson();
+        Files.writeString(file, deep);
+        ServerIdentity identity = new ServerIdentity(file, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("server.json"), identity.load());
+        assertNull(identity.id());
+        assertEquals(deep, Files.readString(file));
+        assertEquals(List.of("server.json"), identity.load(), "a reload completes the same way");
+        assertNull(identity.id());
+    }
+
     @Test
     void rateLimiterRefillsOverTimeAndStopsAtTheBurst() {
         AtomicLong clock = new AtomicLong(1000);

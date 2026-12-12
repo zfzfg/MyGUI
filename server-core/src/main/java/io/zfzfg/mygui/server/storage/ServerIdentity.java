@@ -56,7 +56,7 @@ public final class ServerIdentity {
             if (!value.equals(UUID.fromString(value).toString())) throw new IllegalStateException("id");
             id = value;
             return List.of();
-        } catch (RuntimeException | IOException e) {
+        } catch (RuntimeException | IOException | StackOverflowError e) {
             log.warning("server.json is broken and stays as it is. Menu keys stay off: " + e.getMessage());
             return List.of("server.json");
         }

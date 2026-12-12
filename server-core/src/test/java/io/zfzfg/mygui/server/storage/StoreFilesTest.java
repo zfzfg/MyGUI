@@ -104,6 +104,26 @@ class StoreFilesTest {
     }
 
     @Test
+    void deeplyNestedFilesAreBrokenAndDoNotStopTheOthers() throws Exception {
+        String deep = "[".repeat(200_000) + "]".repeat(200_000);
+        Files.writeString(dir.resolve("deep.json"), deep);
+        Files.writeString(dir.resolve("deep.meta.json"), deep);
+        Files.writeString(dir.resolve("good.json"), guiJson("good", ""));
+        Files.writeString(dir.resolve("good.meta.json"), "{\"schema\":1,\"open\":{\"mode\":\"all\"}}");
+
+        GuiStore guis = new GuiStore(dir, Logger.getLogger("test"));
+        assertTrue(guis.loadAll().contains("deep.json"));
+        assertTrue(guis.has("good"));
+
+        GuiMetaStore meta = new GuiMetaStore(dir, Logger.getLogger("test"));
+        assertEquals(List.of("deep.meta.json"), meta.loadAll());
+        assertTrue(meta.isBroken("deep"));
+        assertEquals(GuiAccess.ADMIN, meta.access("deep"));
+        assertEquals(GuiAccess.ALL, meta.access("good"));
+        assertEquals(deep, Files.readString(dir.resolve("deep.meta.json")), "a broken file stays for the admin");
+    }
+
+    @Test
     void textureStoreRepairsATruncatedFile() throws Exception {
         TextureStore store = new TextureStore(dir);
         String hash = store.store(png());

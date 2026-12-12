@@ -49,7 +49,7 @@ public final class GuiMetaStore {
                 }
                 try {
                     cache.put(id, parse(Files.readString(file, StandardCharsets.UTF_8)));
-                } catch (RuntimeException | IOException e) {
+                } catch (RuntimeException | IOException | StackOverflowError e) {
                     broken.add(id);
                     cache.put(id, GuiAccess.ADMIN);
                     problems.add(name);

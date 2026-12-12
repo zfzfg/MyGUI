@@ -64,7 +64,7 @@ public final class ItemBindingStore {
                 try {
                     json = Files.readString(file, StandardCharsets.UTF_8);
                     guiOf.put(material, parseGui(json));
-                } catch (RuntimeException | IOException e) {
+                } catch (RuntimeException | IOException | StackOverflowError e) {
                     broken.add(material);
                     String gui = json == null ? null : readableGui(json);
                     if (gui != null) brokenGuiOf.put(material, gui);
@@ -144,7 +144,7 @@ public final class ItemBindingStore {
             if (!root.has("gui") || root.get("gui").isJsonNull() || !root.get("gui").isJsonPrimitive()) return null;
             String gui = root.get("gui").getAsString();
             return Ids.isValid(gui) ? gui : null;
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | StackOverflowError e) {
             // A truncated file can still carry its gui value intact.
             var matcher = GUI_FIELD.matcher(json);
             String field = matcher.find() ? matcher.group(1) : null;

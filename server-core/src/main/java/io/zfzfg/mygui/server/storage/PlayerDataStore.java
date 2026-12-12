@@ -107,9 +107,10 @@ public final class PlayerDataStore {
             try {
                 if (!Files.isRegularFile(f)) return new JsonObject();
                 var tree = JsonParser.parseString(Files.readString(f, StandardCharsets.UTF_8));
-                if (tree.isJsonObject()) return tree.getAsJsonObject();
+                // Copy here so a deeply nested file is broken at load, not on the first read or write that copies it.
+                if (tree.isJsonObject()) return tree.getAsJsonObject().deepCopy();
                 logger.warning("Player file " + f + " is no JSON object. It stays as it is and is not used.");
-            } catch (IOException | RuntimeException e) {
+            } catch (IOException | RuntimeException | StackOverflowError e) {
                 logger.warning("Player file " + f + " is broken and stays as it is: " + e.getMessage());
             }
             broken.add(p);

@@ -76,7 +76,7 @@ public final class LookStore {
                 }
                 try {
                     cache.put(id, parse(Files.readString(file, StandardCharsets.UTF_8)));
-                } catch (RuntimeException | IOException e) {
+                } catch (RuntimeException | IOException | StackOverflowError e) {
                     broken.add(id);
                     problems.add(name);
                     log.warning("Look file " + name + " is broken and stays as it is: " + e.getMessage());
