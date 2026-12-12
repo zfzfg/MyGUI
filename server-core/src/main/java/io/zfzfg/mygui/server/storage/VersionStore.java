@@ -131,6 +131,15 @@ public final class VersionStore {
         Index index = indexes.get(id);
         keepingIndexOnFailure(id, () -> {
             if (index == null) {
+                Path folder = dir.resolve(id);
+                if (Files.isDirectory(folder) && !versionNumbers(folder).isEmpty()) {
+                    // The rebuild could not write its index, so the history on disk is unknown here.
+                    // Storing now would have to guess a number; leave every file untouched instead
+                    // and let the next start rebuild the index.
+                    if (!problems.contains(id + " versions")) problems.add(id + " versions");
+                    log.warning("GUI " + id + " keeps its version files untouched until its index can be rebuilt");
+                    return null;
+                }
                 writeNew(disk.get(), null, null, null, true, null, guis::save);
             } else {
                 VersionMeta released = meta(index, index.released == null ? -1 : index.released);
@@ -401,11 +410,20 @@ public final class VersionStore {
                              GuiDefinition baseline, Publisher publish) throws IOException {
         String id = gui.id;
         String hash = hash(gui);
-        Index index = indexes.computeIfAbsent(id, key -> {
-            Index fresh = new Index();
-            fresh.versions = new ArrayList<>();
-            return fresh;
-        });
+        Index index = indexes.get(id);
+        if (index == null) {
+            index = new Index();
+            index.versions = new ArrayList<>();
+            // A fresh index knows nothing about earlier saves, e.g. after a rebuild that could
+            // not write its index. Every version file on disk keeps its number, as in readIndex
+            // and rebuild, so this save cannot overwrite the only copy of a stored version.
+            Path folder = dir.resolve(id);
+            if (Files.isDirectory(folder)) {
+                for (int number : versionNumbers(folder))
+                    index.next = Math.max(index.next, number + 1);
+            }
+            indexes.put(id, index);
+        }
         VersionMeta latest = meta(index, highest(index));
         if (latest != null && hash.equals(latest.sha256)) {
             if (release && (index.released == null || index.released != latest.v)) {

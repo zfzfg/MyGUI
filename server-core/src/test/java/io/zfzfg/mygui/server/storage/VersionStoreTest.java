@@ -148,6 +148,43 @@ class VersionStoreTest {
         assertEquals("{ broken", Files.readString(folder().resolve("2.json")));
     }
 
+    /** A rebuild that cannot write its index must not let adopt() start a fresh history over the existing files. */
+    @Test
+    void failedRebuildDoesNotOverwriteVersionOne() throws Exception {
+        release("one");
+        release("two");
+        Files.writeString(folder().resolve("index.json"), "{ broken");
+        Files.createDirectory(folder().resolve("index.json.tmp"));
+
+        List<String> problems = restart();
+
+        assertTrue(problems.contains("shop/index.json") || problems.contains("shop versions"), problems.toString());
+        assertEquals("one", GuiCodec.fromJson(Files.readString(folder().resolve("1.json"))).title);
+        assertEquals("two", GuiCodec.fromJson(Files.readString(folder().resolve("2.json"))).title);
+        assertFalse(Files.exists(folder().resolve("3.json")), "adopt must not pile a duplicate version onto an unreadable history");
+
+        Files.delete(folder().resolve("index.json.tmp"));
+        restart();
+        assertEquals(2, versions.versionCount("shop"));
+        assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+        assertEquals(Integer.valueOf(2), versions.releasedNumber("shop"));
+    }
+
+    /** Even after a failed rebuild, a later save starts above the files on disk instead of reusing version 1. */
+    @Test
+    void saveAfterFailedRebuildStartsAboveExistingVersions() throws Exception {
+        release("one");
+        release("two");
+        Files.writeString(folder().resolve("index.json"), "{ broken");
+        Files.createDirectory(folder().resolve("index.json.tmp"));
+        restart();
+
+        assertThrows(IOException.class, () -> versions.save(gui("three"), null, "u", "n", false, null, guis::save));
+
+        assertEquals("one", GuiCodec.fromJson(Files.readString(folder().resolve("1.json"))).title);
+        assertEquals("three", GuiCodec.fromJson(Files.readString(folder().resolve("3.json"))).title);
+    }
+
     @Test
     void failedPublishLeavesMemoryAtTheOldState() throws Exception {
         release("one");
