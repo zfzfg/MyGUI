@@ -89,6 +89,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         fadingImage(ctx);
         lookSurvivesPreview(ctx);
         shortcuts(ctx);
+        fieldEditsUndoApart(ctx);
         paintedElementsLookTheSame(ctx);
         saveReleaseOpenClick(ctx);
         versionDeleteNamesTheVersion(ctx);
@@ -620,6 +621,107 @@ public class MyGuiE2E implements FabricClientGameTest {
         key(ctx, InputConstants.KEY_RETURN, 13, 0);
         if (ctx.computeOnClient(mc -> mc.gui.screen() instanceof EditorScreen))
             throw new AssertionError("Enter did not confirm the discard dialog");
+    }
+
+    /**
+     * Editing the same field on a newly selected element is its own undo step. Regression: selecting
+     * the second element through the layers list kept the field-edit run of the first, so one undo
+     * took both texts back together.
+     */
+    @SuppressWarnings("unchecked")
+    private void fieldEditsUndoApart(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> mc.gui.setScreen(new EditorScreen(GUI)));
+        ctx.waitFor(mc -> mc.gui.screen() instanceof EditorScreen && read(mc.gui.screen(), "doc") != null, 200);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            GuiDefinition g = new GuiDefinition();
+            g.id = "e2e_undo";
+            g.title = "Undo";
+            g.size = new GuiDefinition.Size(220, 150);
+            Element first = new Element("first", ElementType.LABEL, new Rect(4, 4, 100, 12));
+            first.text = "A";
+            Element second = new Element("second", ElementType.LABEL, new Rect(4, 20, 100, 12));
+            second.text = "B";
+            g.elements.add(first);
+            g.elements.add(second);
+            doc.load(g);
+            doc.select("first", false);
+            try {
+                Field dirty = EditorScreen.class.getDeclaredField("inspectorDirty");
+                dirty.setAccessible(true);
+                dirty.setBoolean(mc.gui.screen(), true);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.waitTicks(5);
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.text");
+            if (box == null || !"A".equals(box.getValue()))
+                throw new AssertionError("no text field for the first element: " + (box == null ? null : box.getValue()));
+            mc.gui.screen().setFocused(box);
+            box.setFocused(true);
+            box.moveCursorToEnd(false);
+            box.insertText("1");
+        });
+        ctx.runOnClient(mc -> {
+            try {
+                EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+                if (!"A1".equals(doc.gui().find("first").orElseThrow().text))
+                    throw new AssertionError("editing the first text did not apply: " + doc.gui().find("first").orElseThrow().text);
+                Method clickLayer = EditorScreen.class.getDeclaredMethod("clickLayer", Element.class, MouseButtonEvent.class);
+                clickLayer.setAccessible(true);
+                clickLayer.invoke(mc.gui.screen(), doc.gui().find("second").orElseThrow(),
+                        new MouseButtonEvent(0, 0, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)));
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.waitTicks(5);
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.text");
+            if (box == null || !"B".equals(box.getValue()))
+                throw new AssertionError("the layers click did not rebuild the inspector for the second element: " + (box == null ? null : box.getValue()));
+            mc.gui.screen().setFocused(box);
+            box.setFocused(true);
+            box.moveCursorToEnd(false);
+            box.insertText("2");
+        });
+        ctx.takeScreenshot("undo_field_edits");
+        ctx.runOnClient(mc -> {
+            try {
+                Method undo = EditorScreen.class.getDeclaredMethod("undo");
+                undo.setAccessible(true);
+                undo.invoke(mc.gui.screen());
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            String first = doc.gui().find("first").orElseThrow().text;
+            String second = doc.gui().find("second").orElseThrow().text;
+            if (!"A1".equals(first)) throw new AssertionError("one undo took the first edit back too: first=" + first + ", second=" + second);
+            if (!"B".equals(second)) throw new AssertionError("one undo did not take the second edit back: first=" + first + ", second=" + second);
+        });
+        ctx.runOnClient(mc -> {
+            try {
+                Method redo = EditorScreen.class.getDeclaredMethod("redo");
+                redo.setAccessible(true);
+                redo.invoke(mc.gui.screen());
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            String first = doc.gui().find("first").orElseThrow().text;
+            String second = doc.gui().find("second").orElseThrow().text;
+            if (!"A1".equals(first) || !"B2".equals(second))
+                throw new AssertionError("redo did not restore only the second edit: first=" + first + ", second=" + second);
+        });
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(5);
     }
 
     /** Typing a brace in a text field offers values, the field keeps the keys, and Enter takes the first one. */

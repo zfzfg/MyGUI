@@ -1127,6 +1127,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         }
         lastLayerClick = e.id;
         lastLayerClickTime = now;
+        editingField = null;
         inspectorDirty = true;
     }
 
@@ -2691,13 +2692,25 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             box.setTextColor(apply.get() ? 0xFFE0E0E0 : Theme.ERROR);
             return;
         }
-        if (!key.equals(editingField)) {
+        String scope = editScope(key);
+        if (!scope.equals(editingField)) {
             doc.checkpoint();
-            editingField = key;
+            editingField = scope;
         }
         boolean ok = apply.get();
         box.setTextColor(ok ? 0xFFE0E0E0 : Theme.ERROR);
         doc.revalidate();
+    }
+
+    /**
+     * The field key plus the selected elements, by object identity. The same field on a newly
+     * selected element starts its own undo step, however the selection changed. Identity, not
+     * the id, so renaming the selected element does not split its edit run.
+     */
+    private String editScope(String key) {
+        StringBuilder scope = new StringBuilder(key);
+        for (Element e : doc.selected()) scope.append('\0').append(System.identityHashCode(e));
+        return scope.toString();
     }
 
     /** Werte nach Ziehen auf der Fläche in die Felder übernehmen, ohne Undo-Schritte auszulösen. */
