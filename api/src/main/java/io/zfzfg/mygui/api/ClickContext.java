@@ -1,6 +1,9 @@
 package io.zfzfg.mygui.api;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.UUID;
 
@@ -14,6 +17,13 @@ import java.util.UUID;
  */
 public record ClickContext(UUID player, String guiId, String elementId, Map<String, String> params,
                            Map<String, String> row, Map<String, String> inputs, Map<String, String> args) {
+    public ClickContext {
+        params = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNull(params, "params")));
+        row = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNull(row, "row")));
+        inputs = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNull(inputs, "inputs")));
+        args = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNull(args, "args")));
+    }
+
     /** The button's value, or null. */
     public String arg(String name) {
         return args.get(name);

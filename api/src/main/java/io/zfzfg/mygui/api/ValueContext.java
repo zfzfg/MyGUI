@@ -1,7 +1,14 @@
 package io.zfzfg.mygui.api;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /** Who a value or list is for. {@code params} are the open GUI's parameters, never null. */
-public record ValueContext(UUID player, Map<String, String> params) {}
+public record ValueContext(UUID player, Map<String, String> params) {
+    public ValueContext {
+        params = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNull(params, "params")));
+    }
+}
