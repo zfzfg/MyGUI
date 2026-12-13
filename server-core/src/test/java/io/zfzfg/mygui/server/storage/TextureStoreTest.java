@@ -67,6 +67,18 @@ class TextureStoreTest {
     }
 
     /** A valid PNG with a text chunk behind the header. */
+    /** A maximal texture with random opaque pixels: incompressible, but small enough to pass the upload limit. */
+    private static byte[] noisyMaximalPng(long seed) throws IOException {
+        Random random = new Random(seed);
+        BufferedImage image = new BufferedImage(Limits.MAX_TEXTURE_SIZE, Limits.MAX_TEXTURE_SIZE, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < Limits.MAX_TEXTURE_SIZE; y++)
+            for (int x = 0; x < Limits.MAX_TEXTURE_SIZE; x++)
+                image.setRGB(x, y, 0xFF000000 | random.nextInt(0x1000000));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", out);
+        return out.toByteArray();
+    }
+
     private static byte[] withText(String text) throws IOException {
         byte[] original = png(16, 16);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -199,5 +211,71 @@ class TextureStoreTest {
             assertFalse(store.has(bad), String.valueOf(bad));
             assertTrue(store.read(bad).isEmpty(), String.valueOf(bad));
         }
+    }
+
+    @Test
+    void readingRefusesBytesThatDoNotHashToTheName() throws Exception {
+        TextureStore store = new TextureStore(dir);
+        String hash = store.store(png(16, 16));
+        Path file = dir.resolve(hash + ".png");
+        byte[] clean = Files.readAllBytes(file);
+
+        Files.write(file, Arrays.copyOf(clean, clean.length / 2));
+        assertTrue(store.read(hash).isEmpty(), "truncated");
+
+        byte[] corrupt = clean.clone();
+        corrupt[clean.length / 2] ^= (byte) 0xFF;
+        Files.write(file, corrupt);
+        assertTrue(store.read(hash).isEmpty(), "corrupt");
+
+        Files.write(file, new byte[]{1, 2, 3});
+        assertTrue(store.read(hash).isEmpty(), "junk under a stored hash");
+
+        String neverStored = "a".repeat(64);
+        Files.write(dir.resolve(neverStored + ".png"), new byte[]{1, 2, 3});
+        assertTrue(store.read(neverStored).isEmpty(), "junk under a foreign hash");
+
+        String other = Chunks.sha256("other".getBytes(StandardCharsets.UTF_8));
+        Files.write(dir.resolve(other + ".png"), clean);
+        assertTrue(store.read(other).isEmpty(), "decodable PNG under the wrong name");
+
+        Files.write(file, clean);
+        assertArrayEquals(clean, store.read(hash).orElseThrow(), "the intact file reads back");
+    }
+
+    @Test
+    void readingRefusesOversizedFilesEvenUnderTheirOwnHash() throws Exception {
+        TextureStore store = new TextureStore(dir);
+
+        // Far above anything store() can write for a maximal texture, so the name matching
+        // the content must not save it: the size alone refuses it before it is loaded.
+        byte[] oversized = new byte[1024 * 1024];
+        Arrays.fill(oversized, (byte) 0x5A);
+        String oversizedHash = Chunks.sha256(oversized);
+        Files.write(dir.resolve(oversizedHash + ".png"), oversized);
+        assertTrue(store.read(oversizedHash).isEmpty(), "oversized, although the name matches");
+
+        String foreign = "b".repeat(64);
+        Files.write(dir.resolve(foreign + ".png"), new byte[300 * 1024]);
+        assertTrue(store.read(foreign).isEmpty(), "300 KiB of junk");
+    }
+
+    @Test
+    void readingAcceptsMatchingContentAboveTheUploadLimit() throws Exception {
+        // The read ceiling sits above the upload limit, because re-encoding a maximal texture may exceed it
+        TextureStore store = new TextureStore(dir);
+        byte[] data = new byte[Limits.MAX_TEXTURE_BYTES + 1];
+        new Random(1).nextBytes(data);
+        String hash = Chunks.sha256(data);
+        Files.write(dir.resolve(hash + ".png"), data);
+        assertArrayEquals(data, store.read(hash).orElseThrow());
+    }
+
+    @Test
+    void aMaximalNoisyTextureStillReadsBack() throws Exception {
+        TextureStore store = new TextureStore(dir);
+        String hash = store.store(noisyMaximalPng(72));
+
+        assertEquals(hash, Chunks.sha256(store.read(hash).orElseThrow()));
     }
 }

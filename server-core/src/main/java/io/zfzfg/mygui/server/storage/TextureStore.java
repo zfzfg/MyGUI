@@ -21,6 +21,15 @@ import java.util.Optional;
  * und neu kodiert; die Original-Bytes des Clients werden nie gespeichert.
  */
 public final class TextureStore {
+    /**
+     * Largest file {@link #store} can write: the uncompressed scanlines of a maximal texture
+     * ({@code MAX_TEXTURE_SIZE} rows of one filter byte plus four bytes per pixel), plus slack for
+     * PNG and zlib framing. Deliberately above {@link Limits#MAX_TEXTURE_BYTES}, the upload limit:
+     * re-encoding a maximal, incompressible texture can exceed it, and every stored file must read back.
+     */
+    static final long MAX_STORED_TEXTURE_BYTES =
+            (long) Limits.MAX_TEXTURE_SIZE * (1L + 4L * Limits.MAX_TEXTURE_SIZE) + 16L * 1024;
+
     private final Path dir;
 
     public TextureStore(Path dir) {
@@ -33,7 +42,15 @@ public final class TextureStore {
 
     public synchronized Optional<byte[]> read(String hash) throws IOException {
         if (!has(hash)) return Optional.empty();
-        return Optional.of(Files.readAllBytes(dir.resolve(hash + ".png")));
+        Path file = dir.resolve(hash + ".png");
+        // Reject oversized files before loading them: store() never writes more than
+        // MAX_STORED_TEXTURE_BYTES, so anything larger was replaced or planted by hand.
+        if (Files.size(file) > MAX_STORED_TEXTURE_BYTES) return Optional.empty();
+        byte[] data = Files.readAllBytes(file);
+        // The file name is the sha256 of its content (see store). Mismatched bytes are not the
+        // requested texture, however plausible they look, and must not be sent under its hash.
+        if (data.length > MAX_STORED_TEXTURE_BYTES || !Chunks.sha256(data).equals(hash)) return Optional.empty();
+        return Optional.of(data);
     }
 
     /**
