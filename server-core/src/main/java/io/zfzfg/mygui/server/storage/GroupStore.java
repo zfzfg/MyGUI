@@ -11,6 +11,7 @@ import io.zfzfg.mygui.common.Limits;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -66,8 +67,15 @@ public final class GroupStore {
         } catch (NoSuchFileException e) {
             // Only a genuinely missing file is empty. Files.notExists also reports a path under a
             // regular file as missing, so the read itself decides: a missing file or parent lands
-            // here, while a parent that is a file fails as a broken file below.
-            return List.of();
+            // here, while a parent that is a file fails as a broken file below. A broken symlink
+            // lands here too, so check without following links before calling it missing: present
+            // without following links but absent through them is a broken file, not a missing one
+            // a write may silently replace.
+            if (!isBrokenSymlink(file)) return List.of();
+            broken = true;
+            titles.clear();
+            log.warning("Group file is broken and stays as it is: " + e.getMessage());
+            return List.of(file.getFileName().toString());
         } catch (RuntimeException | IOException | StackOverflowError e) {
             broken = true;
             titles.clear();
@@ -132,6 +140,19 @@ public final class GroupStore {
 
     private void ensureWritable() throws IOException {
         if (broken) throw new IOException("Not overwriting the broken group file " + file);
+        if (isBrokenSymlink(file)) {
+            // The link appeared after the load that saw the file as missing: report it
+            // broken now, so the write neither replaces the link nor creates its target.
+            broken = true;
+            titles.clear();
+            log.warning("Group file is broken and stays as it is: symbolic link to a missing target");
+            throw new IOException("Not overwriting the broken group file " + file);
+        }
+    }
+
+    /** Present without following links but absent through them: a dangling link, not a missing file. */
+    private static boolean isBrokenSymlink(Path file) {
+        return Files.exists(file, LinkOption.NOFOLLOW_LINKS) && !Files.exists(file);
     }
 
     /** A missing or null schema is a legacy file. Anything else must be integral and current. */

@@ -2237,6 +2237,99 @@ class SmallStoresTest {
     }
 
     @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aBrokenSymlinkAtGroupsJsonIsBrokenAndStaysInPlace() throws Exception {
+        Path file = dir.resolve("groups.json");
+        Logger log = Logger.getLogger("test-groups-broken-symlink");
+        List<String> warnings = new ArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                warnings.add(record.getMessage());
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        log.addHandler(handler);
+        log.setUseParentHandlers(false);
+        try {
+            GroupStore missing = new GroupStore(file, log);
+            assertEquals(List.of(), missing.loadAll(), "a genuinely missing file loads empty with no problem");
+            assertFalse(missing.isBroken());
+            assertTrue(warnings.isEmpty(), "a genuinely missing file is not reported: " + warnings);
+            missing.create("economy", "Shop");
+            String saved = Files.readString(file);
+            assertEquals("Shop", missing.title("economy"));
+
+            Files.delete(file);
+            Path target = dir.resolve("no-such-groups-target.json");
+            Files.createSymbolicLink(file, target);
+            assertFalse(Files.exists(file), "the link dangles");
+            assertTrue(Files.exists(file, LinkOption.NOFOLLOW_LINKS));
+
+            GroupStore store = new GroupStore(file, log);
+            assertEquals(List.of("groups.json"), store.loadAll(),
+                    "a broken symlink at groups.json is reported by name");
+            assertTrue(store.isBroken());
+            assertFalse(store.known("economy"), "titles are cleared while the file is broken");
+            assertEquals("economy", store.title("economy"), "headings fall back to the id");
+            assertTrue(warnings.stream().anyMatch(message -> message.contains("broken")), warnings.toString());
+            assertThrows(IOException.class, () -> store.create("other", "Other"), "create is refused as a broken write");
+            assertThrows(IOException.class, () -> store.rename("economy", "Shoppe"), "rename is refused as a broken write");
+            assertThrows(IOException.class, () -> store.delete("economy"), "delete is refused as a broken write");
+            assertTrue(Files.isSymbolicLink(file), "the broken symlink stays in place for the admin");
+            assertEquals(target, Files.readSymbolicLink(file));
+            assertFalse(Files.exists(file), "the link was not replaced by a regular file");
+            assertFalse(Files.exists(target), "the link target was not created");
+            assertEquals(List.of("groups.json"), store.loadAll(), "a reload completes the same way");
+            assertTrue(store.isBroken());
+
+            Files.delete(file);
+            Files.writeString(file, saved);
+            assertEquals(List.of(), store.loadAll(), "restoring the file clears the problem on reload");
+            assertFalse(store.isBroken());
+            assertTrue(store.known("economy"));
+            assertEquals("Shop", store.title("economy"));
+            store.rename("economy", "Shoppe");
+            assertEquals("Shoppe", store.title("economy"), "writes work again after the restore");
+        } finally {
+            log.removeHandler(handler);
+        }
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aBrokenSymlinkAppearingAfterLoadAtGroupsJsonIsNotOverwritten() throws Exception {
+        Path file = dir.resolve("groups.json");
+        GroupStore store = new GroupStore(file, Logger.getAnonymousLogger());
+        assertEquals(List.of(), store.loadAll(), "a genuinely missing file loads empty with no problem");
+        assertFalse(store.isBroken());
+
+        Path target = dir.resolve("no-such-groups-target.json");
+        Files.createSymbolicLink(file, target);
+
+        assertThrows(IOException.class, () -> store.create("economy", "Shop"),
+                "create is refused when the broken symlink appeared after the load");
+        assertTrue(store.isBroken());
+        assertTrue(Files.isSymbolicLink(file), "the broken symlink stays in place for the admin");
+        assertEquals(target, Files.readSymbolicLink(file));
+        assertFalse(Files.exists(file), "the link was not replaced by a regular file");
+        assertFalse(Files.exists(target), "the link target was not created");
+
+        Files.delete(file);
+        assertEquals(List.of(), store.loadAll(), "once the link is gone, a missing file loads empty again");
+        assertFalse(store.isBroken());
+        store.create("economy", "Shop");
+        assertEquals("Shop", store.title("economy"), "writes work again after the link is gone");
+    }
+
+    @Test
     void aRegularFileAsGroupsParentIsBrokenAndStaysInPlace() throws Exception {
         Path parent = dir.resolve("parent");
         Path file = parent.resolve("groups.json");
