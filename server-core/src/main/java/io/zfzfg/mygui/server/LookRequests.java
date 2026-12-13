@@ -232,6 +232,10 @@ final class LookRequests {
                 groups.create(id, title);
             }
             case "rename" -> {
+                if (presentButNotString(env.body(), "id")) {
+                    server.error(session.player, env, "mygui.look.usage");
+                    return;
+                }
                 String id = env.str("id");
                 String title = env.str("title");
                 if (!groups.known(id)) {
@@ -256,6 +260,10 @@ final class LookRequests {
                 groups.delete(id);
             }
             case "add" -> {
+                if (presentButNotString(env.body(), "id")) {
+                    server.error(session.player, env, "mygui.look.usage");
+                    return;
+                }
                 String id = env.str("id");
                 String gui = env.str("gui");
                 if (!groups.known(id)) {

@@ -522,9 +522,31 @@ class LookTest {
         assertNull(t.server.resolveGuiId("store"));
         t.receive(Protocol.LOOK_GROUP, op("create", "economy", null, "Shop"));
         assertEquals(Protocol.LOOK_LIST_RESULT, t.last().type());
+        JsonObject numericRenameId = op("rename", null, null, "Changed");
+        numericRenameId.addProperty("id", 123);
+        t.receive(Protocol.LOOK_GROUP, numericRenameId);
+        assertEquals("mygui.look.usage", t.last().str("key"));
+        assertEquals(0, t.last().arr("args").size());
+        numericRenameId.add("id", JsonNull.INSTANCE);
+        t.receive(Protocol.LOOK_GROUP, numericRenameId);
+        assertEquals("mygui.look.usage", t.last().str("key"));
+        assertEquals(0, t.last().arr("args").size());
+        t.receive(Protocol.LOOK_LIST, new JsonObject());
+        assertEquals("Shop", t.last().arr("groups").get(0).getAsJsonObject().get("title").getAsString());
         JsonObject numericAddGui = op("add", "economy", null, null);
         numericAddGui.addProperty("gui", 123);
         t.receive(Protocol.LOOK_GROUP, numericAddGui);
+        assertEquals("mygui.look.usage", t.last().str("key"));
+        assertEquals(0, t.last().arr("args").size());
+        assertFalse(Files.exists(t.dir.resolve("look").resolve("shop.json"))
+                && Files.readString(t.dir.resolve("look").resolve("shop.json")).contains("economy"));
+        JsonObject numericAddId = op("add", null, "shop", null);
+        numericAddId.addProperty("id", 123);
+        t.receive(Protocol.LOOK_GROUP, numericAddId);
+        assertEquals("mygui.look.usage", t.last().str("key"));
+        assertEquals(0, t.last().arr("args").size());
+        numericAddId.add("id", JsonNull.INSTANCE);
+        t.receive(Protocol.LOOK_GROUP, numericAddId);
         assertEquals("mygui.look.usage", t.last().str("key"));
         assertEquals(0, t.last().arr("args").size());
         assertFalse(Files.exists(t.dir.resolve("look").resolve("shop.json"))
