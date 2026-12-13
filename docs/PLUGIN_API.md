@@ -184,6 +184,8 @@ Without an `editPolicy`, or with empty lists, the server refuses every change an
 
 Everything else can't be released: `action`, `bind`, `list`, `stack`, `stackIn`, `type`, `id`, `parent`, element order, GUI `size` and `refresh`. The function stays with your plugin. The server ignores an `editPolicy` a client sends and always uses the one from your file.
 
+Group names and element references in `editPolicy` are bundle-checked. `gui` may hold only `title` and `background`. `defaults` and every `elements` entry may hold only `text`, `style`, `layout`, `sounds`, `anim` and `hide`. Every `elements` key and every `zones` entry must name an element of the GUI. An unknown or null group, or a name with no matching element, makes `installGui` return `REJECTED` and is named in the result's problems, for example `editPolicy.gui names an unknown group: bogus` or `editPolicy.zones names an unknown element: nope`. `GuiCheck` names the same problem.
+
 An element's `group` needs no release: admins can always change it without any `editPolicy` release for it, because it only groups elements for selection in the editor. Players never see it: the player view strips `group` before sending. A GUI that releases nothing at all still has no editor, as above.
 
 ### Zones
