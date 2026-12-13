@@ -109,6 +109,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         brokenTexture(ctx);
         lookSurvivesPreview(ctx);
         lookUseServerButtonFitsItsLabel(ctx);
+        playerDesignButtonFitsItsLabel(ctx);
         shortcuts(ctx);
         rightClickDoesNotPressUiButtons(ctx);
         listPopupStartsOnTheSelectedOption(ctx);
@@ -2205,6 +2206,80 @@ public class MyGuiE2E implements FabricClientGameTest {
                 });
                 ctx.waitTicks(1);
             }
+        }
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(3);
+    }
+
+    /**
+     * The player GUI's design button must fit its whole label in DE and EN.
+     * Regression: it was a fixed 66px, so Ui.button clipped "Design wählen" and
+     * "Choose design" at 60px, and because the button carries a tip the tooltip
+     * showed the tip instead of the full label. The drawn hit of the last frame
+     * is measured against the font width of the current label; both language
+     * literals are measured through the same designButtonWidth helper the drawn
+     * button uses, since the test client runs in one language. The hit test
+     * (overDesignButton) must cover exactly the drawn rectangle.
+     */
+    private void playerDesignButtonFitsItsLabel(ClientGameTestContext ctx) {
+        GuiDefinition g = new GuiDefinition();
+        g.id = "e2e_design_button";
+        g.size = new GuiDefinition.Size(200, 120);
+        g.elements.add(new Element("panel", ElementType.PANEL, new Rect(4, 4, 60, 40)));
+        for (int width : new int[] {320, 640}) {
+            int w = width;
+            ctx.runOnClient(mc -> {
+                PlayerGuiScreen screen = new PlayerGuiScreen(g, new JsonObject(), true);
+                mc.gui.setScreen(screen);
+                screen.width = w;
+                screen.height = 300;
+            });
+            ctx.waitTicks(3);
+            ctx.runOnClient(mc -> {
+                try {
+                    if (!(mc.gui.screen() instanceof PlayerGuiScreen screen))
+                        throw new AssertionError("player GUI not open at width=" + w + ": " + mc.gui.screen());
+                    @SuppressWarnings("unchecked")
+                    List<Object> hits = (List<Object>) readField(readField(screen, "ui"), "hits");
+                    if (hits.size() != 1)
+                        throw new AssertionError("unexpected player GUI hits at width=" + w + ": " + hits.size() + " in " + hits);
+                    Object hit = hits.get(0);
+                    int x = ((Number) readField(hit, "x")).intValue();
+                    int y = ((Number) readField(hit, "y")).intValue();
+                    int drawnW = ((Number) readField(hit, "w")).intValue();
+                    int drawnH = ((Number) readField(hit, "h")).intValue();
+                    Method designButtonWidth = PlayerGuiScreen.class.getDeclaredMethod("designButtonWidth", Component.class);
+                    designButtonWidth.setAccessible(true);
+                    Method designButtonWidthNow = PlayerGuiScreen.class.getDeclaredMethod("designButtonWidth");
+                    designButtonWidthNow.setAccessible(true);
+                    if (drawnW != (Integer) designButtonWidthNow.invoke(screen))
+                        throw new AssertionError("drawn design button is not sized to its label at width=" + w + ": drawn=" + drawnW);
+                    Component label = Tr.c("mygui.look.design");
+                    int need = mc.font.width(label) + 12;
+                    if (drawnW < need)
+                        throw new AssertionError("design button clips its label at width=" + w
+                                + ": drawn=" + drawnW + " need=" + need + " label=" + label.getString());
+                    for (String literal : new String[] {"Design wählen", "Choose design"}) {
+                        int sized = (Integer) designButtonWidth.invoke(screen, Component.literal(literal));
+                        if (sized != mc.font.width(literal) + 12)
+                            throw new AssertionError("designButtonWidth does not fit '" + literal + "': sized=" + sized + " font=" + mc.font.width(literal));
+                    }
+                    if (x + drawnW != w - 8 || y != 4 || drawnH != 14)
+                        throw new AssertionError("design button not in the top-right corner at width=" + w + ": x=" + x + " y=" + y + " w=" + drawnW + " h=" + drawnH);
+                    Method over = PlayerGuiScreen.class.getDeclaredMethod("overDesignButton", double.class, double.class);
+                    over.setAccessible(true);
+                    if (!(Boolean) over.invoke(screen, (double) x, (double) y)
+                            || !(Boolean) over.invoke(screen, (double) (x + drawnW - 1), (double) (y + drawnH - 1))
+                            || (Boolean) over.invoke(screen, (double) (x - 1), (double) y)
+                            || (Boolean) over.invoke(screen, (double) (x + drawnW), (double) y)
+                            || (Boolean) over.invoke(screen, (double) x, (double) (y - 1))
+                            || (Boolean) over.invoke(screen, (double) x, (double) (y + drawnH)))
+                        throw new AssertionError("overDesignButton does not match the drawn design button at width=" + w + ": x=" + x + " y=" + y + " w=" + drawnW + " h=" + drawnH);
+                } catch (ReflectiveOperationException e) {
+                    throw new AssertionError(e);
+                }
+            });
+            ctx.waitTicks(1);
         }
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(3);

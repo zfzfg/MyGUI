@@ -235,7 +235,7 @@ public final class PlayerGuiScreen extends Screen {
             }
         }
         if (mayCustomize && previewParent == null && !versionPreview && (hov == null || !overDesignButton(mouseX, mouseY))) {
-            ui.button(width - 74, 4, 66, 14, Tr.c("mygui.look.design"), Ui.Kind.NORMAL, true, Tr.c("mygui.look.design.tip"),
+            ui.button(designButtonX(), DESIGN_BUTTON_Y, designButtonWidth(), DESIGN_BUTTON_H, Tr.c("mygui.look.design"), Ui.Kind.NORMAL, true, Tr.c("mygui.look.design.tip"),
                     () -> {
                         // Comes back here, and the server's open GUI stays valid so a new design arrives right away
                         keepSessionOnce();
@@ -287,9 +287,27 @@ public final class PlayerGuiScreen extends Screen {
         return null;
     }
 
+    /** Design button in the top-right corner: y, height and distance to the right edge. */
+    private static final int DESIGN_BUTTON_Y = 4, DESIGN_BUTTON_H = 14, DESIGN_BUTTON_MARGIN = 8;
+    /** Classic width, or the label's own width plus padding when that is wider, so DE and EN texts are never clipped. */
+    private static final int DESIGN_BUTTON_MIN_W = 66;
+
+    private int designButtonWidth(Component label) {
+        return Math.max(DESIGN_BUTTON_MIN_W, font.width(label) + 12);
+    }
+
+    private int designButtonWidth() {
+        return designButtonWidth(Tr.c("mygui.look.design"));
+    }
+
+    private int designButtonX() {
+        return width - DESIGN_BUTTON_MARGIN - designButtonWidth();
+    }
+
     /** The Design button in the top-right corner. An interactive GUI element under it keeps clicks and its tooltip. */
     private boolean overDesignButton(double x, double y) {
-        return x >= width - 74 && x < width - 74 + 66 && y >= 4 && y < 4 + 14;
+        int bx = designButtonX(), bw = designButtonWidth();
+        return x >= bx && x < bx + bw && y >= DESIGN_BUTTON_Y && y < DESIGN_BUTTON_Y + DESIGN_BUTTON_H;
     }
 
     private Element interactiveAt(double x, double y) {
