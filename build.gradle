@@ -101,9 +101,85 @@ tasks.register('checkLang') {
                 if (args(text) != args(b[key])) problems << "$label: different arguments in $key"
             }
         }
-        def json = { File f -> new JsonSlurper().parse(f, 'UTF-8') as Map }
+        // JsonSlurper and Properties both collapse duplicate keys into a map, so a
+        // repeated key would silently shadow the earlier text. Record every key first
+        // (per object for JSON) and name the file and key when one repeats.
+        def checkJsonDuplicates = { File f, String text ->
+            def stack = []
+            int i = 0
+            int n = text.length()
+            while (i < n) {
+                char c = text.charAt(i)
+                if (c == ('{' as char)) {
+                    stack.add([object: true, keys: new LinkedHashSet(), reported: new LinkedHashSet()])
+                    i++
+                } else if (c == ('}' as char)) {
+                    if (!stack.isEmpty()) stack.remove(stack.size() - 1)
+                    i++
+                } else if (c == ('[' as char)) {
+                    stack.add([object: false, keys: null, reported: null])
+                    i++
+                } else if (c == (']' as char)) {
+                    if (!stack.isEmpty()) stack.remove(stack.size() - 1)
+                    i++
+                } else if (c == ('"' as char)) {
+                    def key = new StringBuilder()
+                    i++
+                    while (i < n) {
+                        char ch = text.charAt(i)
+                        if (ch == ('\\' as char) && i + 1 < n) {
+                            char esc = text.charAt(i + 1)
+                            if (esc == ('u' as char) && i + 5 < n) {
+                                try {
+                                    key.append((char) Integer.parseInt(text.substring(i + 2, i + 6), 16))
+                                    i += 6
+                                } catch (NumberFormatException ignored) {
+                                    key.append(esc)
+                                    i += 2
+                                }
+                            } else {
+                                key.append(esc == ('n' as char) ? '\n' : esc == ('t' as char) ? '\t' : esc == ('r' as char) ? '\r' : esc == ('b' as char) ? '\b' : esc == ('f' as char) ? '\f' : esc)
+                                i += 2
+                            }
+                        } else if (ch == ('"' as char)) {
+                            i++
+                            break
+                        } else {
+                            key.append(ch)
+                            i++
+                        }
+                    }
+                    int j = i
+                    while (j < n && Character.isWhitespace(text.charAt(j))) j++
+                    if (j < n && text.charAt(j) == (':' as char) && !stack.isEmpty() && stack[-1].object) {
+                        def frame = stack[-1]
+                        def name = key.toString()
+                        if (frame.keys.contains(name) && !frame.reported.contains(name)) {
+                            problems << "${f.name}: duplicate key: $name"
+                            frame.reported.add(name)
+                        }
+                        frame.keys.add(name)
+                    }
+                } else {
+                    i++
+                }
+            }
+        }
+        def json = { File f ->
+            checkJsonDuplicates(f, f.getText('UTF-8'))
+            new JsonSlurper().parse(f, 'UTF-8') as Map
+        }
         def props = { File f ->
-            def p = new Properties()
+            def p = new Properties() {
+                @Override
+                Object put(Object key, Object value) {
+                    if (containsKey(key)) {
+                        def problem = "${f.name}: duplicate key: $key"
+                        if (!problems.contains(problem)) problems << problem
+                    }
+                    return super.put(key, value)
+                }
+            }
             f.withReader('UTF-8') { p.load(it) }
             p.stringPropertyNames().collectEntries { [(it): p.getProperty(it)] }
         }
