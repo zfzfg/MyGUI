@@ -34,8 +34,8 @@ public interface MyGuiApi {
      *
      * @param params server-side context such as a selected object, readable through {@code {param.<key>}}.
      *               At most {@code Limits.MAX_PARAMS} entries. Never sent to or accepted from the client.
-     * @return an {@link OpenResult} saying whether the GUI opened and, when it did not, why;
-     *         for {@link OpenResult#NO_MOD} this call sends no chat message
+     * @return an {@link OpenResult} saying whether the GUI opened and, when it did not, why.
+     *         This call sends no chat message for any non-{@code OK} result, so telling the player is the caller's job
      * @throws IllegalArgumentException when keys or values break the limits
      */
     OpenResult open(UUID player, String guiId, Map<String, String> params);

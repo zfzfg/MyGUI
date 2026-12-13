@@ -123,7 +123,7 @@ MyGUI copies the rows when it builds a view. A click reads that copy, so `ClickC
 OpenResult result = api.open(player, "demo-panel", Map.of("crate", "alpha"));
 ```
 
-Parameters live only on the server, and no client packet can set or change them. Texts read them with `{param.crate}`, and an unknown key is empty. `open_gui` buttons pass the current parameters on, so tabs work without extra code. `open` throws `IllegalArgumentException` when parameters break the limits. It returns `NO_MOD`, `NOT_FOUND`, `NO_PERMISSION`, `NOT_RELEASED` or `OK`, and sends no chat message for `NO_MOD`, so that message is yours to write.
+Parameters live only on the server, and no client packet can set or change them. Texts read them with `{param.crate}`, and an unknown key is empty. `open_gui` buttons pass the current parameters on, so tabs work without extra code. `hasMod(player)` says whether the player's client has a compatible MyGUI mod; without it, no GUI can open. `open` throws `IllegalArgumentException` when parameters break the limits. It returns `NO_MOD`, `NOT_FOUND`, `NO_PERMISSION`, `NOT_RELEASED` or `OK`, and sends no chat message for any non-`OK` result, so telling the player is the caller's job.
 
 `refresh(player)` and `refreshGui(guiId)` rebuild open GUIs on the next tick and send only what changed. `close` and `toast` do what they say.
 
