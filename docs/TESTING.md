@@ -53,9 +53,9 @@ Die Werte gelten je Modul und zählen nur Tests dieses Moduls. Die Grenzen stehe
 
 | Modul | Zeilen vorher | Zeilen jetzt | Zweige vorher | Zweige jetzt |
 |---|---|---|---|---|
-| `common` | 70,9 % | 97,1 % | 49,6 % | 91,4 % |
-| `server-core` | 78,7 % | 94,6 % | 57,5 % | 80,8 % |
-| `client-common` | 78,0 % | 92,9 % | 60,2 % | 86,5 % |
+| `common` | 70,9 % | 97,1 % | 49,6 % | 91,6 % |
+| `server-core` | 78,7 % | 95,1 % | 57,5 % | 81,7 % |
+| `client-common` | 78,0 % | 93,1 % | 60,2 % | 86,7 % |
 
 `./gradlew coverageReport` zeigt die aktuellen Werte, die Details liegen in `<modul>/build/reports/jacoco/test/html`.
 
