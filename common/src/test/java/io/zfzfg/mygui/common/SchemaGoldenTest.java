@@ -107,6 +107,29 @@ class SchemaGoldenTest {
     }
 
     @Test
+    void nonIntegralSchemaIsRejectedButIntegralNumbersLoad() throws Exception {
+        String draft = resource("v0.json");
+        assertFalse(draft.contains("\"schema\""), "drafts of schema 0 have no such field");
+        // A missing schema still loads as a legacy draft.
+        assertEquals(GuiDefinition.SCHEMA, GuiCodec.fromJson(draft).schema);
+        // Integral JSON numbers load and migrate as before, with or without a fractional part of zero.
+        String current = GuiCodec.toJson(GuiCodec.fromJson(draft.replaceFirst("\\{", "{ \"schema\": " + GuiDefinition.SCHEMA + ",")));
+        assertEquals(current, GuiCodec.toJson(GuiCodec.fromJson(draft.replaceFirst("\\{", "{ \"schema\": " + GuiDefinition.SCHEMA + ".0,"))));
+        // An integral value above the current schema is still a newer file, not a broken one.
+        for (String newer : new String[]{String.valueOf(GuiDefinition.SCHEMA + 1), (GuiDefinition.SCHEMA + 1) + ".0"}) {
+            String explicit = draft.replaceFirst("\\{", "{ \"schema\": " + newer + ",");
+            GuiCodec.CodecException error = assertThrows(GuiCodec.CodecException.class, () -> GuiCodec.fromJson(explicit), "schema " + newer);
+            assertEquals("mygui.error.schema_newer", error.key, "schema " + newer);
+        }
+        // String, fractional and boolean schemas are broken files, even when getAsInt would parse or truncate them to a supported version.
+        for (String bogus : new String[]{"\"" + GuiDefinition.SCHEMA + "\"", GuiDefinition.SCHEMA + ".9", GuiDefinition.SCHEMA + ".5", "true", "false", "null"}) {
+            String explicit = draft.replaceFirst("\\{", "{ \"schema\": " + bogus + ",");
+            GuiCodec.CodecException error = assertThrows(GuiCodec.CodecException.class, () -> GuiCodec.fromJson(explicit), "schema " + bogus);
+            assertEquals("mygui.error.json_invalid", error.key, "schema " + bogus);
+        }
+    }
+
+    @Test
     void oldBackgroundsKeepTheirLook() throws Exception {
         // Without a design a missing colour meant the default
         GuiDefinition.Background draft = GuiCodec.fromJson(resource("v0.json")).background;

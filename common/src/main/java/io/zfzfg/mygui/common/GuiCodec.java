@@ -6,7 +6,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import io.zfzfg.mygui.common.model.GuiDefinition;
+
+import java.math.BigDecimal;
 
 /** Liest und schreibt GUI-Definitionen. Unbekannte Felder werden verworfen. */
 public final class GuiCodec {
@@ -44,10 +47,21 @@ public final class GuiCodec {
             JsonObject obj = tree.getAsJsonObject().deepCopy();
             boolean hasSchema = obj.has("schema");
             int schema;
-            try {
-                schema = hasSchema ? obj.get("schema").getAsInt() : 0;
-            } catch (RuntimeException e) {
-                throw new CodecException("mygui.error.json_invalid", "schema");
+            if (!hasSchema) {
+                schema = 0;
+            } else {
+                // A present schema must be an integral JSON number: getAsInt would parse "9" and truncate 9.9,
+                // so a fractional future schema would load as current and later be overwritten by a save.
+                if (!(obj.get("schema") instanceof JsonPrimitive field) || !field.isNumber())
+                    throw new CodecException("mygui.error.json_invalid", "schema");
+                try {
+                    var value = new BigDecimal(field.getAsNumber().toString());
+                    if (value.stripTrailingZeros().scale() > 0)
+                        throw new CodecException("mygui.error.json_invalid", "schema");
+                    schema = value.intValueExact();
+                } catch (NumberFormatException | ArithmeticException e) {
+                    throw new CodecException("mygui.error.json_invalid", "schema");
+                }
             }
             // Only a missing field means a schema 0 draft. An explicit 0 or below is a broken file, like in the sibling stores.
             if (hasSchema && schema < 1) throw new CodecException("mygui.error.json_invalid", "schema");
