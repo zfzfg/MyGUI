@@ -23,7 +23,12 @@ public record InstallResult(Status status, int version, List<String> problems) {
         UPDATED_WITHOUT_CHANGES,
         /** A GUI with this id exists and belongs to no plugin or another one. It was not touched. */
         CONFLICT,
-        /** The file is invalid or its id lacks the namespace. */
+        /**
+         * The file is invalid, too large or its id lacks the namespace; the server already holds
+         * the maximum of 512 GUIs and a new GUI cannot be installed; or the GUI could not be
+         * stored ({@code Could not store the GUI: ...}). Each of these returns {@code version() 0}.
+         * The too-many-versions case instead returns the currently released version (0 if none).
+         */
         REJECTED,
         /** {@code providers.skip-install} names this plugin. */
         SKIPPED

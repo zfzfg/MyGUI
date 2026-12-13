@@ -260,7 +260,7 @@ Everything is put in place at install, so a changed fragment counts as an update
 | `UPDATED` | Merged with the admin's changes and released as a new version. `problems` lists what was dropped. | New released version. |
 | `UPDATED_WITHOUT_CHANGES` | The merged result was invalid, so your file went live. The admin's version stays in the history. | New released version. |
 | `CONFLICT` | The id exists and belongs to no plugin or another plugin, or its provider files are damaged. Nothing was touched. | 0, even if a released GUI with this id is live. |
-| `REJECTED` | The file is invalid, too large or lacks the namespace. Also when the GUI holds its maximum of versions with a message, in which case the update comes with a later start. | 0, except for too many versions: currently released version (0 if none is released yet). |
+| `REJECTED` | The file is invalid, too large or lacks the namespace. Also when the GUI holds its maximum of versions with a message, in which case the update comes with a later start; when the server already holds the maximum of 512 GUIs and a new GUI is installed (`The server holds the maximum of 512 GUIs`); or when the GUI could not be stored (`Could not store the GUI: ...`). | 0, except for too many versions: currently released version (0 if none is released yet). The store-failure and maximum-GUIs causes return 0. |
 | `SKIPPED` | `providers.skip-install` names your plugin. | 0. |
 
 Do not read `version()` 0 as "no GUI is live": for `CONFLICT` and most `REJECTED` results a released GUI with that id can still be shown to players.
