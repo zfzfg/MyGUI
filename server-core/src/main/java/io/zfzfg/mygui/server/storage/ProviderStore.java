@@ -89,6 +89,7 @@ public final class ProviderStore {
     }
 
     public static GuiDefinition decode(String raw) throws GuiCodec.CodecException {
+        if (raw == null) throw new GuiCodec.CodecException("mygui.error.json_invalid", "empty");
         return GuiBundleCheck.decode(raw);
     }
 
@@ -171,6 +172,13 @@ public final class ProviderStore {
     public synchronized void save(String id, String raw, String owner, String pluginVersion, List<ProvidedGuiMerge.Note> notes) throws IOException, GuiCodec.CodecException {
         if (!Ids.isValid(id)) throw new IllegalArgumentException("invalid id");
         if (owner == null || owner.isBlank()) throw new IllegalArgumentException("invalid owner");
+        if (notes == null) throw new IllegalArgumentException("invalid notes");
+        for (ProvidedGuiMerge.Note note : notes) {
+            if (note == null || note.key() == null || note.args() == null)
+                throw new IllegalArgumentException("invalid note");
+            for (String arg : note.args())
+                if (arg == null) throw new IllegalArgumentException("invalid note arg");
+        }
         GuiDefinition base = decode(raw);
         String hash = Chunks.sha256(raw);
         JsonObject meta = new JsonObject();

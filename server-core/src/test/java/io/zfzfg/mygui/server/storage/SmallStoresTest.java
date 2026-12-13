@@ -1094,6 +1094,74 @@ class SmallStoresTest {
     }
 
     @Test
+    void aProviderSaveWithNullRawOrNotesWritesNoFilesAndKeepsMemory() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        Files.createDirectories(providerDir);
+        Files.writeString(providerDir.resolve("bad.base.json"), providerRaw("bad", "Bad"));
+        Files.writeString(providerDir.resolve("bad.meta.json"), "{ nope");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        assertEquals(List.of("providers/bad"), store.loadAll());
+        store.save("shop", providerRaw("shop", "Shop"), "Demo", "1");
+        String baseBefore = Files.readString(providerDir.resolve("shop.base.json"));
+        String metaBefore = Files.readString(providerDir.resolve("shop.meta.json"));
+
+        assertThrows(GuiCodec.CodecException.class,
+                () -> store.save("shop", null, "Demo", "2"), "null raw on an existing GUI");
+        assertThrows(GuiCodec.CodecException.class,
+                () -> store.save("bank", null, "Demo", "1"), "null raw on a new GUI");
+        assertThrows(GuiCodec.CodecException.class,
+                () -> store.save("bank", null, "Demo", "1", List.of()), "null raw with notes");
+
+        var note = ProvidedGuiMerge.Note.of("mygui.update.test", "dropped", "header");
+        List<String> argsWithNull = new ArrayList<>();
+        argsWithNull.add("header");
+        argsWithNull.add(null);
+        List<ProvidedGuiMerge.Note> notesWithNullNote = new ArrayList<>();
+        notesWithNullNote.add(note);
+        notesWithNullNote.add(null);
+        String shopRaw = providerRaw("shop", "New shop");
+        String bankRaw = providerRaw("bank", "Bank");
+        assertThrows(IllegalArgumentException.class,
+                () -> store.save("shop", shopRaw, "Demo", "2", null), "null notes");
+        assertThrows(IllegalArgumentException.class,
+                () -> store.save("bank", bankRaw, "Demo", "1", null), "null notes on a new GUI");
+        assertThrows(IllegalArgumentException.class,
+                () -> store.save("shop", shopRaw, "Demo", "2", notesWithNullNote), "a null note in the list");
+        assertThrows(IllegalArgumentException.class,
+                () -> store.save("shop", shopRaw, "Demo", "2",
+                        List.of(new ProvidedGuiMerge.Note("mygui.update.test", null, "dropped"))), "null note args");
+        assertThrows(IllegalArgumentException.class,
+                () -> store.save("shop", shopRaw, "Demo", "2",
+                        List.of(new ProvidedGuiMerge.Note("mygui.update.test", argsWithNull, "dropped"))), "a null note arg");
+        assertThrows(IllegalArgumentException.class,
+                () -> store.save("shop", shopRaw, "Demo", "2",
+                        List.of(new ProvidedGuiMerge.Note(null, List.of("header"), "dropped"))), "a null note key");
+
+        assertEquals("Demo", store.get("shop").orElseThrow().owner(), "a rejected save keeps the old entry in memory");
+        assertEquals("Shop", store.get("shop").orElseThrow().base().title);
+        assertEquals("1", store.get("shop").orElseThrow().pluginVersion());
+        assertFalse(store.isBroken("shop"));
+        assertTrue(store.isBroken("bad"), "a rejected save keeps the broken state");
+        assertFalse(store.known("bank"), "a rejected first save must not appear in memory");
+        assertEquals(baseBefore, Files.readString(providerDir.resolve("shop.base.json")), "a rejected save leaves the base file unchanged");
+        assertEquals(metaBefore, Files.readString(providerDir.resolve("shop.meta.json")), "a rejected save leaves the meta file unchanged");
+        assertFalse(Files.exists(providerDir.resolve("bank.base.json")));
+        assertFalse(Files.exists(providerDir.resolve("bank.meta.json")));
+
+        // Valid saves behave as before and round-trip through a fresh load.
+        store.save("shop", shopRaw, "Demo", "2", List.of(note));
+        assertEquals("New shop", store.get("shop").orElseThrow().base().title);
+        assertEquals(List.of(note), store.get("shop").orElseThrow().notes());
+        store.save("bank", bankRaw, "Demo", null);
+        ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        assertEquals(List.of("providers/bad"), again.loadAll());
+        assertEquals("New shop", again.get("shop").orElseThrow().base().title);
+        assertEquals("mygui.update.test", again.get("shop").orElseThrow().notes().getFirst().key());
+        assertEquals(List.of("header"), again.get("shop").orElseThrow().notes().getFirst().args());
+        assertTrue(again.isBroken("bad"));
+    }
+
+    @Test
     void aProviderWithABlankOrNonStringOwnerInTheMetaFileLoadsAsBroken() throws Exception {
         Path providerDir = dir.resolve("providers");
         ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
