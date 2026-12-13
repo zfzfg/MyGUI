@@ -43,7 +43,8 @@ public final class Toasts {
 
     public static void render(GuiGraphicsExtractor g) {
         long now = System.currentTimeMillis();
-        TOASTS.removeIf(t -> now - t.start > Theme.TOAST_SHOW_MS + (t.level == Level.ERROR ? 2500 : 0));
+        // A backwards clock step would keep the elapsed time negative; expire such toasts at once.
+        TOASTS.removeIf(t -> now < t.start || now - t.start > Theme.TOAST_SHOW_MS + (t.level == Level.ERROR ? 2500 : 0));
         if (TOASTS.isEmpty()) return;
         Font font = Minecraft.getInstance().font;
         g.nextStratum();
