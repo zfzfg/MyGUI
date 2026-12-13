@@ -212,6 +212,8 @@ An element's `group` needs no release: admins can always change it without any `
 | `enabled` | clickable elements | Greyed out unless the value is exactly `true`. The server refuses the click too. |
 | `variant` | `button`, `panel`, `label`, `progress` | `danger`, `warning` or `success`, over `style.variant`. It colours the fill, a label's text and a bar. Anything else removes the variant. |
 
+A `bind` field on an element type outside its Applies-to column is rejected: `installGui` returns `REJECTED` and names `mygui.validation.bind_type` with the field, and `GuiCheck` names the same problem. `selectedValue` is comparison text, not a key: it needs `selected` on the same element and at most 256 characters, otherwise both checks name `mygui.validation.bind_selected_value`.
+
 `visible` and `enabled` fail closed: anything other than `true`, also empty or a failed source, removes or greys out the element, and it can't be clicked either. With no answer, the other fields keep what the file says. A present but invalid answer differs by field: `bind.item` is cleared when it is not a valid item id, and `bind.variant` is removed when it is not `danger`, `warning` or `success`. `bind.value` and `bind.icon` keep the authored state in that case. `bind.count` shows nothing for an invalid or missing answer; a count written in the file is never shown. `bind.min` and `bind.max` work as a pair: an unusable answer for one bound falls back to the bound written in the file for that side, and a single usable bound applies together with the authored other bound only while the resulting range stays valid (`min` below `max`). If the resulting pair is inverted or equal, or no bound is usable, both authored bounds stay in place.
 
 One value can drive every mode button, and `gui.id` tells a tab the page it is on:
@@ -311,6 +313,7 @@ When your plugin is gone, the locks end: admins can delete the GUI, and the serv
 | `args` | 16 per button. Keys `[a-z0-9_-]{1,32}`, values non-null, at most 256 characters and without control characters. |
 | GUI title in the file | 64 characters. Longer is rejected at install. |
 | Texts in the file (elements, tooltips, confirmations, feedback) | 256 characters. Longer is rejected at install. |
+| `selectedValue` | Needs `selected`, at most 256 characters. Longer, or without `selected`, is rejected at install. |
 | Values and texts from plugin sources and handlers at runtime | 256 characters. Longer values are cut. |
 | Tooltip lines after filling in values | 16 |
 | List `limit` | 1 to 100 |
