@@ -39,13 +39,16 @@ import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * {@code /mygui open} for another player and {@code /mygui versions} must answer
  * {@code no_permission} before they look the GUI up, or the reply tells an
  * unauthorized sender which ids exist (drafts included). {@code /mygui view}
- * must not repeat the no-mod line the core already sent. A scalar {@code papi.allow},
+ * must not repeat the no-mod line the core already sent. {@code /mygui reset}
+ * by alias must clear the data stored under the real GUI id, by plain id as
+ * before, and an unknown id must still clear a stale key. A scalar {@code papi.allow},
  * and a non-empty list with no usable entry, must deny every placeholder instead of
  * reading as the allow-all empty list. A scalar {@code providers.skip-install} must
  * count as that one plugin instead of reading as no names, and a non-string entry
@@ -153,6 +156,35 @@ class MyGuiCommandTest {
         List<String> deleteMissing = chat(manager);
         assertEquals(1, deleteMissing.size());
         assertTrue(deleteMissing.get(0).contains("no GUI called \"missing\""), deleteMissing.toString());
+    }
+
+    @Test
+    void resetByAliasClearsRealGuiDataAndPlainIdStillWorks() throws Exception {
+        installFakeServer();
+        ONLINE.clear();
+        Player admin = player("ResetAdmin", Permissions.ADMIN);
+        Player target = player("ResetTarget");
+        ONLINE.put(target.getUniqueId(), target);
+        assertNull(core.assignAlias(null, true, "draft", "draftalias"));
+        assertEquals("draft", core.resolveGuiId("draftalias"));
+
+        core.playerData().set(target.getUniqueId(), "draft", "buy", "style.color", "#FF112233");
+        command.onCommand(admin, null, "mygui", new String[]{"reset", "ResetTarget", "DraftAlias"});
+        assertTrue(core.playerData().forGui(target.getUniqueId(), "draft").isEmpty(),
+                "reset by alias must clear the data stored under the real GUI id");
+        List<String> reply = chat(admin);
+        assertTrue(reply.stream().anyMatch(line -> line.contains("Reset the custom settings of ResetTarget")),
+                reply.toString());
+
+        core.playerData().set(target.getUniqueId(), "draft", "buy", "style.color", "#FF112233");
+        command.onCommand(admin, null, "mygui", new String[]{"reset", "ResetTarget", "draft"});
+        assertTrue(core.playerData().forGui(target.getUniqueId(), "draft").isEmpty(),
+                "reset by plain id keeps working as before");
+
+        core.playerData().set(target.getUniqueId(), "ghostgui", "buy", "style.color", "#FF112233");
+        command.onCommand(admin, null, "mygui", new String[]{"reset", "ResetTarget", "ghostgui"});
+        assertTrue(core.playerData().forGui(target.getUniqueId(), "ghostgui").isEmpty(),
+                "an unknown id keeps clearing its stale key instead of reporting the GUI as missing");
     }
 
     @Test
@@ -544,6 +576,7 @@ class MyGuiCommandTest {
         Server server = (Server) Proxy.newProxyInstance(MyGuiCommandTest.class.getClassLoader(), new Class<?>[]{Server.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "getPlayer" -> ONLINE.get(args[0]);
+                    case "getOfflinePlayerIfCached" -> offlinePlayer(args[0]);
                     case "equals" -> proxy == args[0];
                     case "hashCode" -> System.identityHashCode(proxy);
                     case "toString" -> "fake-server";
@@ -553,6 +586,16 @@ class MyGuiCommandTest {
         Field serverField = Bukkit.class.getDeclaredField("server");
         serverField.setAccessible(true);
         if (serverField.get(null) == null) serverField.set(null, server);
+    }
+
+    /** The cached offline player for a name or id in {@link #ONLINE}, or null. */
+    private static Player offlinePlayer(Object arg) {
+        if (arg instanceof UUID uuid) return ONLINE.get(uuid);
+        if (!(arg instanceof String name)) return null;
+        for (Player online : ONLINE.values()) {
+            if (name.equalsIgnoreCase(online.getName())) return online;
+        }
+        return null;
     }
 
     private List<String> chat(Player player) {

@@ -169,8 +169,15 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             plugin.messages().send(sender, "player_not_found", args[1]);
             return;
         }
+        // A known alias resolves to its GUI id, like the other commands. An
+        // unknown id keeps the raw key, so reset still clears a stale entry.
+        String gui = null;
+        if (args.length >= 3) {
+            String resolved = plugin.core().resolveGuiId(args[2]);
+            gui = resolved != null ? resolved : args[2].toLowerCase(Locale.ROOT);
+        }
         try {
-            plugin.core().playerData().reset(target.getUniqueId(), args.length >= 3 ? args[2].toLowerCase(Locale.ROOT) : null);
+            plugin.core().playerData().reset(target.getUniqueId(), gui);
             plugin.messages().send(sender, "reset_done", args[1]);
         } catch (IOException e) {
             plugin.messages().send(sender, "storage_error", e.getMessage());
