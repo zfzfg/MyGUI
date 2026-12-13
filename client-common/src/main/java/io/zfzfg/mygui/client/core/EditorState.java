@@ -168,7 +168,17 @@ public final class EditorState {
     }
 
     public void markSaved() {
-        savedSnapshot = GuiCodec.toJson(gui);
+        markSaved(GuiCodec.toJson(gui));
+    }
+
+    /**
+     * Marks only the snapshot that was sent to the server as saved. Edits made while the upload
+     * was in flight therefore stay dirty. The string must be the exact {@link GuiCodec#toJson}
+     * output that was sent: {@link #isDirty()} compares by string, and a round-tripped copy can
+     * regain omitted defaults and would never match. A null snapshot falls back to the current GUI.
+     */
+    public void markSaved(String sentJson) {
+        savedSnapshot = sentJson != null ? sentJson : GuiCodec.toJson(gui);
     }
 
     /** Für neue GUIs, die es auf dem Server noch nicht gibt. */

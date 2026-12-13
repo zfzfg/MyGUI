@@ -234,6 +234,23 @@ class EditorStateModelTest {
     }
 
     @Test
+    void anEditAfterTheSentSnapshotStaysDirty() {
+        EditorState doc = new EditorState(start());
+        doc.checkpoint();
+        doc.add(ElementType.PANEL, 10, 10, null);
+        // What save() uploads before the acknowledgement comes back
+        String sentSnapshot = GuiCodec.toJson(doc.gui());
+        // An edit made while the upload is in flight
+        doc.checkpoint();
+        doc.add(ElementType.LABEL, 30, 30, "late");
+        assertTrue(doc.isDirty());
+        doc.markSaved(sentSnapshot);
+        assertTrue(doc.isDirty(), "the in-flight edit is not part of the saved snapshot");
+        doc.undo();
+        assertFalse(doc.isDirty(), "back at the sent snapshot");
+    }
+
+    @Test
     void addStopsAtTheElementLimit() {
         EditorState doc = new EditorState(start());
         for (int i = 0; i < Limits.MAX_ELEMENTS; i++) doc.add(ElementType.PANEL, 5, 5, null);

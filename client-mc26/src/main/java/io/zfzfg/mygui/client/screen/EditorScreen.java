@@ -124,6 +124,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     private final List<JsonObject> guiRows = new ArrayList<>();
     private final Set<String> baselineConsole = new HashSet<>();
     private String loadRequest, saveRequest, suggestRequest;
+    /** Exact JSON of the save upload in flight. Its acknowledgement marks only this snapshot as saved, so edits made during the flight stay dirty. */
+    private String pendingSaveJson;
     private boolean saving;
     /** Images the server lacked on the last save that this client still has cached. They go up one by one, then the save runs again. */
     private final java.util.ArrayDeque<String> carryQueue = new java.util.ArrayDeque<>();
@@ -376,16 +378,31 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                 if (Protocol.KIND_GUI.equals(kind) && env.id() != null && env.id().equals(saveRequest)) {
                     saving = false;
                     saveRequest = null;
+                    String sentJson = pendingSaveJson;
+                    pendingSaveJson = null;
                     if (doc != null) {
-                        doc.markSaved();
+                        // Only the sent snapshot is saved: an edit made during the flight stays dirty,
+                        // and its draft stays on disk until the next save covers it.
+                        doc.markSaved(sentJson);
                         doc.revalidate();
-                        deleteDraft(doc.gui().id);
+                        if (!doc.isDirty()) deleteDraft(doc.gui().id);
                     }
                     docVersion = env.integer("version", docVersion);
                     latestVersion = env.integer("latest", docVersion);
                     releasedVersion = env.integer("releasedVersion", releasedVersion);
                     baseVersion = latestVersion;
-                    captureBaseline();
+                    // The baseline comes from what was sent, so a console command added during
+                    // the flight still needs its confirmation on the next save.
+                    GuiDefinition sentGui = null;
+                    if (sentJson != null) {
+                        try {
+                            sentGui = GuiCodec.fromJson(sentJson);
+                        } catch (GuiCodec.CodecException ignored) {
+                            sentGui = null;
+                        }
+                    }
+                    if (sentGui != null) captureBaseline(sentGui);
+                    else captureBaseline();
                     versionMessage = "";
                     if (env.bool("unchanged")) Toasts.info(Tr.c("mygui.editor.save.unchanged"));
                     else if (env.bool("released")) Toasts.success(Tr.c("mygui.editor.save.released", env.integer("version", docVersion)));
@@ -417,6 +434,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                 if (env.id() != null && env.id().equals(saveRequest)) {
                     saving = false;
                     saveRequest = null;
+                    pendingSaveJson = null;
                     if ("mygui.error.gui_changed".equals(env.str("key"))) {
                         String who = env.arr("args").size() > 0 ? env.arr("args").get(0).getAsString() : "?";
                         String version = env.arr("args").size() > 1 ? env.arr("args").get(1).getAsString() : "?";
@@ -480,7 +498,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             }, () -> popup = null);
             return;
         }
-        byte[] json = GuiCodec.toJson(doc.gui()).getBytes(StandardCharsets.UTF_8);
+        String sentJson = GuiCodec.toJson(doc.gui());
+        byte[] json = sentJson.getBytes(StandardCharsets.UTF_8);
         if (json.length > Limits.MAX_GUI_JSON_BYTES) {
             Toasts.error(Tr.c("mygui.error.upload_too_large", Limits.MAX_GUI_JSON_BYTES / 1024));
             return;
@@ -495,7 +514,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         if (versionMessage != null && !versionMessage.isBlank()) extra.addProperty("message", versionMessage.strip());
         saveRequest = ClientSession.upload(Protocol.KIND_GUI, json, extra);
         saving = saveRequest != null;
-        if (!saving) Toasts.error(Tr.c("mygui.error.upload_failed"));
+        if (saving) pendingSaveJson = sentJson;
+        else Toasts.error(Tr.c("mygui.error.upload_failed"));
     }
 
     /**
@@ -562,8 +582,12 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     }
 
     private void captureBaseline() {
+        captureBaseline(doc != null ? doc.gui() : null);
+    }
+
+    private void captureBaseline(GuiDefinition gui) {
         baselineConsole.clear();
-        if (doc != null) baselineConsole.addAll(EditorState.consoleCommands(doc.gui()));
+        if (gui != null) baselineConsole.addAll(EditorState.consoleCommands(gui));
     }
 
     // ── Entwürfe (lokal, falls der Editor mit ungespeicherten Änderungen geschlossen wird) ──
