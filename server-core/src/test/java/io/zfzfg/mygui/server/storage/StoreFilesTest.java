@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.server.storage;
 
+import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.protocol.Chunks;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -74,6 +75,44 @@ class StoreFilesTest {
         Files.delete(file);
         assertTrue(store.delete("shop"));
         assertFalse(store.has("shop"));
+    }
+
+    @Test
+    void aFailedGuiSaveLeavesMemoryAtTheOldGui() throws Exception {
+        GuiStore store = new GuiStore(dir, Logger.getLogger("test"));
+        store.loadAll();
+        GuiDefinition shop = new GuiDefinition();
+        shop.id = "shop";
+        shop.title = "Shop";
+        store.save(shop);
+        Path file = dir.resolve("shop.json");
+        String before = Files.readString(file);
+        Path tmp = dir.resolve("shop.json.tmp");
+        Files.createDirectory(tmp);
+
+        GuiDefinition changed = new GuiDefinition();
+        changed.id = "shop";
+        changed.title = "Shoppe";
+        assertThrows(IOException.class, () -> store.save(changed));
+        assertEquals("Shop", store.get("shop").orElseThrow().title, "a failed save keeps the old GUI in memory");
+        assertEquals(before, Files.readString(file), "a failed save leaves the file unchanged");
+
+        GuiDefinition bank = new GuiDefinition();
+        bank.id = "bank";
+        bank.title = "Bank";
+        Path bankTmp = dir.resolve("bank.json.tmp");
+        Files.createDirectory(bankTmp);
+        assertThrows(IOException.class, () -> store.save(bank));
+        assertFalse(store.has("bank"), "a failed first save must not appear in memory");
+        assertFalse(Files.exists(dir.resolve("bank.json")));
+
+        Files.delete(tmp);
+        Files.delete(bankTmp);
+        store.save(changed);
+        GuiStore again = new GuiStore(dir, Logger.getLogger("test"));
+        assertEquals(List.of(), again.loadAll());
+        assertEquals("Shoppe", again.get("shop").orElseThrow().title, "after the retry, memory and disk agree");
+        assertFalse(again.has("bank"));
     }
 
     @Test

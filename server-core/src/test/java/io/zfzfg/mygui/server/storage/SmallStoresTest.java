@@ -306,6 +306,128 @@ class SmallStoresTest {
         assertEquals("Other", again.title("other"));
     }
 
+    @Test
+    void aFailedAccessSaveLeavesMemoryAtTheOldRule() throws Exception {
+        GuiMetaStore store = new GuiMetaStore(dir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("shop", GuiAccess.ADMIN);
+        Path file = dir.resolve("shop.meta.json");
+        String before = Files.readString(file);
+        Path tmp = dir.resolve("shop.meta.json.tmp");
+        Files.createDirectory(tmp);
+
+        assertThrows(IOException.class, () -> store.save("shop", GuiAccess.ALL));
+        assertEquals(GuiAccess.ADMIN, store.access("shop"), "a failed save keeps the old rule in memory");
+        assertEquals(before, Files.readString(file), "a failed save leaves the file unchanged");
+
+        Path bankTmp = dir.resolve("bank.meta.json.tmp");
+        Files.createDirectory(bankTmp);
+        assertThrows(IOException.class, () -> store.save("bank", GuiAccess.ALL));
+        assertFalse(store.has("bank"), "a failed first save must not appear in memory");
+        assertFalse(Files.exists(dir.resolve("bank.meta.json")));
+
+        Files.delete(tmp);
+        Files.delete(bankTmp);
+        store.save("shop", GuiAccess.ALL);
+        GuiMetaStore again = new GuiMetaStore(dir, Logger.getAnonymousLogger());
+        assertEquals(List.of(), again.loadAll());
+        assertEquals(GuiAccess.ALL, again.access("shop"), "after the retry, memory and disk agree");
+        assertFalse(again.has("bank"));
+    }
+
+    @Test
+    void aFailedLookSaveLeavesMemoryAtTheOldLook() throws Exception {
+        Path lookDir = dir.resolve("look");
+        LookStore store = new LookStore(lookDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        Path file = lookDir.resolve("shop.json");
+        Path tmp = lookDir.resolve("shop.json.tmp");
+        Files.createDirectory(tmp);
+
+        assertThrows(IOException.class, () -> store.save("shop", new LookStore.Look("store", null, null)));
+        assertTrue(store.get("shop").empty(), "a failed first save must not appear in memory");
+        assertNull(store.aliasOwner("store"));
+        assertFalse(Files.exists(file));
+
+        Files.delete(tmp);
+        store.save("shop", new LookStore.Look("store", null, null));
+        String before = Files.readString(file);
+        Files.createDirectory(tmp);
+        assertThrows(IOException.class, () -> store.save("shop", new LookStore.Look("bank", "economy", "flat")));
+        assertEquals(new LookStore.Look("store", null, null), store.get("shop"), "a failed save keeps the old look");
+        assertEquals("shop", store.aliasOwner("store"));
+        assertNull(store.aliasOwner("bank"));
+        assertEquals(before, Files.readString(file));
+
+        Files.delete(tmp);
+        store.save("shop", new LookStore.Look("bank", "economy", "flat"));
+        LookStore again = new LookStore(lookDir, Logger.getAnonymousLogger());
+        assertEquals(List.of(), again.loadAll());
+        assertEquals(new LookStore.Look("bank", "economy", "flat"), again.get("shop"),
+                "after the retry, memory and disk agree");
+    }
+
+    @Test
+    void aFailedItemBindLeavesMemoryAtTheOldBinding() throws Exception {
+        Path itemDir = dir.resolve("items");
+        ItemBindingStore store = new ItemBindingStore(itemDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        Path file = itemDir.resolve("stone.json");
+        Path tmp = itemDir.resolve("stone.json.tmp");
+        Files.createDirectory(tmp);
+
+        assertThrows(IOException.class, () -> store.bind("stone", "shop"));
+        assertNull(store.guiOf("stone"), "a failed first bind must not appear in memory");
+        assertFalse(Files.exists(file));
+
+        Files.delete(tmp);
+        store.bind("stone", "shop");
+        String before = Files.readString(file);
+        Files.createDirectory(tmp);
+        assertThrows(IOException.class, () -> store.bind("stone", "bank"));
+        assertEquals("shop", store.guiOf("stone"), "a failed bind keeps the old binding");
+        assertEquals(before, Files.readString(file));
+
+        Files.delete(tmp);
+        store.bind("stone", "bank");
+        ItemBindingStore again = new ItemBindingStore(itemDir, Logger.getAnonymousLogger());
+        assertEquals(List.of(), again.loadAll());
+        assertEquals("bank", again.guiOf("stone"), "after the retry, memory and disk agree");
+    }
+
+    @Test
+    void aFailedKeyBindLeavesMemoryAtTheOldBinding() throws Exception {
+        Path keyDir = dir.resolve("keys");
+        KeyBindingStore store = new KeyBindingStore(keyDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        Path guiDir = keyDir.resolve("gui");
+        Path file = guiDir.resolve("shop.json");
+        Path tmp = guiDir.resolve("shop.json.tmp");
+        Files.createDirectory(tmp);
+
+        assertThrows(IOException.class,
+                () -> store.bind(MenuKey.GUI, "shop", MenuKey.chord("key.keyboard.r", List.of(), false)));
+        assertNull(store.get(MenuKey.GUI, "shop"), "a failed first bind must not appear in memory");
+        assertFalse(Files.exists(file));
+
+        Files.delete(tmp);
+        assertNull(store.bind(MenuKey.GUI, "shop", MenuKey.chord("key.keyboard.r", List.of(), false)));
+        String before = Files.readString(file);
+        Files.createDirectory(tmp);
+        assertThrows(IOException.class,
+                () -> store.bind(MenuKey.GUI, "shop", MenuKey.chord("key.keyboard.t", List.of(), false)));
+        assertEquals("key.keyboard.r", store.get(MenuKey.GUI, "shop").chord().key(),
+                "a failed bind keeps the old binding");
+        assertEquals(before, Files.readString(file));
+
+        Files.delete(tmp);
+        assertNull(store.bind(MenuKey.GUI, "shop", MenuKey.chord("key.keyboard.t", List.of(), false)));
+        KeyBindingStore again = new KeyBindingStore(keyDir, Logger.getAnonymousLogger());
+        assertEquals(List.of(), again.loadAll());
+        assertEquals("key.keyboard.t", again.get(MenuKey.GUI, "shop").chord().key(),
+                "after the retry, memory and disk agree");
+    }
+
     /** Replaces a file with a non-empty directory, so deleting it fails. */
     private static void block(Path file) throws IOException {
         Files.deleteIfExists(file);
