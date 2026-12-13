@@ -1,6 +1,7 @@
 package io.zfzfg.mygui.client.screen;
 
 import io.zfzfg.mygui.client.core.EditorSettings;
+import io.zfzfg.mygui.client.core.SettingsScroll;
 import io.zfzfg.mygui.client.core.Skin;
 import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.client.core.ThemePalette;
@@ -36,6 +37,8 @@ public final class EditorSettingsScreen extends Screen implements EditorLook.Set
     /** Invalid in-progress canvas text, kept across rebuilds; null while the field follows the saved colour. */
     private String canvasText;
     private int formX, formW, canvasRowY;
+    /** Offset of the rows below the preset tiles; 0 while everything fits (229px and up). */
+    private int scroll;
 
     public EditorSettingsScreen(Screen parent) {
         super(Tr.c("mygui.settings.title"));
@@ -52,10 +55,12 @@ public final class EditorSettingsScreen extends Screen implements EditorLook.Set
         boolean preview = width >= PREVIEW_MIN_W;
         formW = preview ? Math.min(300, width - 196) : Math.min(300, width - 16);
         formX = (width - formW - (preview ? 172 : 0)) / 2;
-        canvasRowY = 33 + TILE_H + 6;
+        canvasRowY = SettingsScroll.VIEW_TOP;
+        // A shorter window pulls the scroll back to what still fits; the field below follows the row.
+        scroll = SettingsScroll.clamp(scroll, height);
 
         int fieldX = formX + LABEL_W + 16;
-        canvasBox = new EditBox(font, fieldX, canvasRowY, formW - LABEL_W - 16 - 44, Theme.FIELD_H, Tr.c("mygui.settings.canvas"));
+        canvasBox = new EditBox(font, fieldX, canvasRowY - scroll, formW - LABEL_W - 16 - 44, Theme.FIELD_H, Tr.c("mygui.settings.canvas"));
         canvasBox.setMaxLength(9);
         canvasBox.setHint(Component.literal(Colors.format(s().palette().canvasBg())).withColor(0x6B7C90));
         // A resize or rebuild recreates this widget, so restore invalid typed text instead of the saved colour.
@@ -66,6 +71,8 @@ public final class EditorSettingsScreen extends Screen implements EditorLook.Set
             canvasBox.setValue(Colors.format(s().canvasColor));
         }
         canvasBox.setResponder(this::canvasTyped);
+        // Scrolled partly out of the scrolling area, the field must not show or take typing over the header.
+        canvasBox.setVisible(SettingsScroll.fullyVisible(canvasRowY - scroll, Theme.FIELD_H, height));
         addRenderableWidget(canvasBox);
     }
 
@@ -101,8 +108,12 @@ public final class EditorSettingsScreen extends Screen implements EditorLook.Set
         ui.text(title, formX, 8, Theme.TEXT);
         ui.text(Tr.c("mygui.settings.preset"), formX, 22, Theme.TEXT_MUTED);
         presets(33);
-        int y = canvasRowY;
-        canvasRow(y);
+        // Below the tiles the rows scroll as one area. At 229px and up the scroll stays 0 and
+        // every row sits at its classic spot; the scissor then covers the whole screen anyway.
+        scroll = SettingsScroll.clamp(scroll, height);
+        g.enableScissor(0, SettingsScroll.VIEW_TOP, width, SettingsScroll.viewBottom(height));
+        int y = canvasRowY - scroll;
+        canvasRow(y, SettingsScroll.fullyVisible(y, Theme.FIELD_H, height));
         y += ROW + 2;
 
         List<Component> scales = new ArrayList<>();
@@ -119,20 +130,27 @@ public final class EditorSettingsScreen extends Screen implements EditorLook.Set
         List<Component> sizes = new ArrayList<>();
         for (int size : EditorSettings.GRID_SIZES) sizes.add(Component.literal(String.valueOf(size)));
         y = segments(y, Tr.c("mygui.settings.grid_size"), null, sizes, s().gridIndex(), v -> s().gridSize = EditorSettings.GRID_SIZES[v]);
-        ui.checkbox(formX, y + 1, formW, Tr.c("mygui.settings.show_grid"), s().showGrid, () -> change(() -> s().showGrid = !s().showGrid));
+        if (SettingsScroll.fullyVisible(y + 1, 11, height))
+            ui.checkbox(formX, y + 1, formW, Tr.c("mygui.settings.show_grid"), s().showGrid, () -> change(() -> s().showGrid = !s().showGrid));
         y += ROW + 2;
-        ui.checkbox(formX, y + 1, formW, Tr.c("mygui.settings.reduce_motion"), s().reduceMotion, () -> change(() -> s().reduceMotion = !s().reduceMotion));
+        if (SettingsScroll.fullyVisible(y + 1, 11, height))
+            ui.checkbox(formX, y + 1, formW, Tr.c("mygui.settings.reduce_motion"), s().reduceMotion, () -> change(() -> s().reduceMotion = !s().reduceMotion));
         y += ROW + 2;
         y = guiSkinRow(y);
 
         int bw = (formW - 4) / 2;
-        ui.button(formX, y, bw, 16, Tr.c("mygui.settings.reset"), Ui.Kind.NORMAL, true, null, () -> {
-            EditorLook.reset();
-            canvasText = null;
-            EditorLook.applyTheme();
-            rebuildWidgets();
-        });
-        ui.button(formX + bw + 4, y, bw, 16, Tr.c("mygui.settings.done"), Ui.Kind.PRIMARY, true, null, this::onClose);
+        // The scissor only hides a partly visible row; its buttons would still take clicks outside the area.
+        if (SettingsScroll.fullyVisible(y, 16, height)) {
+            ui.button(formX, y, bw, 16, Tr.c("mygui.settings.reset"), Ui.Kind.NORMAL, true, null, () -> {
+                EditorLook.reset();
+                canvasText = null;
+                EditorLook.applyTheme();
+                rebuildWidgets();
+            });
+            ui.button(formX + bw + 4, y, bw, 16, Tr.c("mygui.settings.done"), Ui.Kind.PRIMARY, true, null, this::onClose);
+        }
+        g.disableScissor();
+        scrollBar();
 
         if (width >= PREVIEW_MIN_W) preview(formX + formW + 12, 33, 160, 110);
         super.extractRenderState(g, mouseX, mouseY, partial);
@@ -141,6 +159,17 @@ public final class EditorSettingsScreen extends Screen implements EditorLook.Set
             popup.render(ui);
         }
         ui.end();
+    }
+
+    /** Thumb of the scrolling rows, only while they do not all fit. */
+    private void scrollBar() {
+        int max = SettingsScroll.maxScroll(height);
+        if (max == 0) return;
+        int viewH = SettingsScroll.viewHeight(height);
+        int barH = Math.max(10, viewH * viewH / SettingsScroll.CONTENT_H);
+        int barY = SettingsScroll.VIEW_TOP + (viewH - barH) * scroll / max;
+        int x = formX + formW + 3;
+        ui.g.fill(x, barY, x + 2, barY + barH, Theme.LINE_STRONG);
     }
 
     private void presets(int y) {
@@ -171,10 +200,13 @@ public final class EditorSettingsScreen extends Screen implements EditorLook.Set
     private int guiSkinRow(int y) {
         String label = ui.clip(Tr.s("mygui.settings.gui_skin"), LABEL_W - 2);
         ui.text(label, formX, y + 3, Theme.TEXT_MUTED);
-        if (ui.hover(formX, y, LABEL_W, Theme.FIELD_H) && popup == null) ui.tooltip(Tr.c("mygui.settings.gui_skin.tip"));
-        String current = s().guiSkin == null ? Tr.s("mygui.settings.gui_skin.server") : Tr.s(skinKey(s().guiSkin));
-        ui.button(formX + LABEL_W, y, formW - LABEL_W, Theme.FIELD_H, net.minecraft.network.chat.Component.literal(current),
-                Ui.Kind.NORMAL, true, Tr.c("mygui.settings.gui_skin.tip"), () -> popup = skinMenu(y + Theme.FIELD_H));
+        boolean active = SettingsScroll.fullyVisible(y, Theme.FIELD_H, height);
+        if (active && ui.hover(formX, y, LABEL_W, Theme.FIELD_H) && popup == null) ui.tooltip(Tr.c("mygui.settings.gui_skin.tip"));
+        if (active) {
+            String current = s().guiSkin == null ? Tr.s("mygui.settings.gui_skin.server") : Tr.s(skinKey(s().guiSkin));
+            ui.button(formX + LABEL_W, y, formW - LABEL_W, Theme.FIELD_H, net.minecraft.network.chat.Component.literal(current),
+                    Ui.Kind.NORMAL, true, Tr.c("mygui.settings.gui_skin.tip"), () -> popup = skinMenu(y + Theme.FIELD_H));
+        }
         return y + ROW + 2;
     }
 
@@ -203,11 +235,13 @@ public final class EditorSettingsScreen extends Screen implements EditorLook.Set
         return Skins.FLAT.equals(id) ? "mygui.design.flat" : "mygui.design." + id;
     }
 
-    private void canvasRow(int y) {
+    private void canvasRow(int y, boolean active) {
         ui.text(ui.clip(Tr.s("mygui.settings.canvas"), LABEL_W - 2), formX, y + 3, Theme.TEXT_MUTED);
         int current = s().canvasColor != null ? s().canvasColor : s().palette().canvasBg();
         int sx = formX + LABEL_W;
         ui.swatch(sx, y, 14, Theme.FIELD_H, current);
+        // A partly visible row shows its colour, but takes no clicks; the text field hides with it (see init).
+        if (!active) return;
         ui.region(sx, y, 14, Theme.FIELD_H, e -> popup = new ColorPopup(sx, y + 16, width, height,
                 List.of("settings.canvasColor"), "settings.canvasColor", current, (path, argb) -> {
             s().canvasColor = argb == null ? null : Integer.valueOf(argb | 0xFF000000);
@@ -226,10 +260,12 @@ public final class EditorSettingsScreen extends Screen implements EditorLook.Set
     private int segments(int y, Component label, Component tip, List<Component> options, int selected, IntConsumer onPick) {
         String shown = ui.clip(label.getString(), LABEL_W - 2);
         ui.text(shown, formX, y + 3, Theme.TEXT_MUTED);
-        if (ui.hover(formX, y, LABEL_W, Theme.FIELD_H) && popup == null) {
+        boolean active = SettingsScroll.fullyVisible(y, Theme.FIELD_H, height);
+        if (active && ui.hover(formX, y, LABEL_W, Theme.FIELD_H) && popup == null) {
             if (tip != null) ui.tooltip(tip);
             else if (!shown.equals(label.getString())) ui.tooltip(label);
         }
+        if (!active) return y + ROW;
         int x = formX + LABEL_W, w = formW - LABEL_W;
         for (int i = 0; i < options.size(); i++) {
             int from = x + w * i / options.size(), to = x + w * (i + 1) / options.size();
@@ -276,7 +312,16 @@ public final class EditorSettingsScreen extends Screen implements EditorLook.Set
     @Override
     public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
         if (popup != null) return popup.scrolled(scrollY);
-        return super.mouseScrolled(x, y, scrollX, scrollY);
+        int next = SettingsScroll.scrollBy(scroll, height, -(int) Math.round(scrollY * 18));
+        if (next != scroll) {
+            // Rebuilding places the canvas field on its scrolled row and restores the typed
+            // text (invalid text stays red, see init); keep the focus while the field stays visible.
+            boolean focusCanvas = canvasBox != null && canvasBox.isFocused();
+            scroll = next;
+            rebuildWidgets();
+            if (focusCanvas && canvasBox != null && canvasBox.isVisible()) setFocused(canvasBox);
+        }
+        return true;
     }
 
     @Override
