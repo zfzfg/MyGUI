@@ -32,6 +32,10 @@ import java.util.function.Predicate;
  * {@code confirm} stays, because the client has to show it.
  */
 public final class PlayerView {
+    static final long LOG_GAP_NANOS = 60_000_000_000L;
+    /** Last log time per problem and source, so a broken source warns once a minute instead of on every view. */
+    static final Map<String, Long> lastLog = new HashMap<>();
+
     private PlayerView() {}
 
     /** Overload without live data resolution. */
@@ -264,16 +268,27 @@ public final class PlayerView {
             }
             if (scroll.list.slots == null) return copy;
             return ListExpander.inSlots(copy, scroll.list.slots, slot -> {
-                if (bridge != null) bridge.logger().warning("Data source " + scroll.list.source + " returned a row without a free slot: " + slot);
+                if (bridge != null && mayLog("slot " + scroll.list.source))
+                    bridge.logger().warning("Data source " + scroll.list.source + " returned a row without a free slot: " + slot);
             });
         } catch (RuntimeException | LinkageError | StackOverflowError e) {
-            if (bridge != null) bridge.logger().warning("Data source " + scroll.list.source + " failed: " + e);
+            if (bridge != null && mayLog("fail " + scroll.list.source))
+                bridge.logger().warning("Data source " + scroll.list.source + " failed: " + e);
             return List.of();
         } finally {
             long ms = (System.nanoTime() - start) / 1_000_000;
-            if (ms > ExtensionRegistry.SLOW_MS && bridge != null)
+            if (ms > ExtensionRegistry.SLOW_MS && bridge != null && mayLog("slow " + scroll.list.source))
                 bridge.logger().warning("Data source " + scroll.list.source + " took " + ms + " ms on the main thread.");
         }
+    }
+
+    /** A source can fail for every player several times a second, one line a minute says the same. */
+    private static boolean mayLog(String what) {
+        long now = System.nanoTime();
+        Long last = lastLog.get(what);
+        if (last != null && now - last < LOG_GAP_NANOS) return false;
+        lastLog.put(what, now);
+        return true;
     }
 
     /** Every action kind, because a hand-edited file can put a command on a close button too. */

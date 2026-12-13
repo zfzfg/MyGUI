@@ -52,6 +52,7 @@ class PluginApiTest {
 
     @BeforeEach
     void setUp() throws Exception {
+        PlayerView.lastLog.clear();
         t = new TestServer(dir);
         t.platform.perms.add(Permissions.USE_ALL);
         t.hello();
@@ -269,8 +270,12 @@ class PluginApiTest {
     }
 
     private GuiDefinition listGui(Map<String, String> args) {
+        return listGui("demo-rows", args);
+    }
+
+    private GuiDefinition listGui(String source, Map<String, String> args) {
         Element scroll = new Element("box", ElementType.SCROLL, new Rect(0, 0, 80, 60));
-        scroll.list = new Element.ListConfig("demo-rows", 5, 16);
+        scroll.list = new Element.ListConfig(source, 5, 16);
         Element row = call("pick", "demo:stop", args);
         row.parent = "box";
         return gui("shop", scroll, row);
@@ -726,6 +731,91 @@ class PluginApiTest {
         assertTrue(lastView().find("box").isPresent());
         assertTrue(lastView().find(ListExpander.rowId("pick", 0)).isEmpty());
         assertTrue(t.platform.warnings.stream().anyMatch(w -> w.contains("demo-rows") && w.contains("failed")), t.platform.warnings.toString());
+    }
+
+    @Test
+    void repeatedDataSourceFailuresLogOnceAMinutePerSource() throws Exception {
+        for (String name : List.of("demo-failing", "demo-other-failing")) {
+            ext.list(new DataSource() {
+                @Override
+                public String name() { return name; }
+                @Override
+                public List<Map<String, String>> fetch(UUID player, int limit) { throw new IllegalStateException("boom"); }
+            });
+        }
+        GuiDefinition g = listGui("demo-failing", Map.of("a", "{row.name}"));
+        open(g, null);
+        open(g, null);
+        open(g, null);
+        assertTrue(lastView().find("box").isPresent());
+        assertTrue(lastView().find(ListExpander.rowId("pick", 0)).isEmpty(), "a failed source still shows an empty list");
+        assertEquals(1, t.platform.warnings.stream().filter(w -> w.contains("demo-failing") && w.contains("failed")).count(),
+                "one line, not one per view: " + t.platform.warnings);
+
+        open(listGui("demo-other-failing", Map.of("a", "{row.name}")), null);
+        assertEquals(1, t.platform.warnings.stream().filter(w -> w.contains("demo-other-failing") && w.contains("failed")).count(),
+                "another source logs on its own: " + t.platform.warnings);
+
+        PlayerView.lastLog.replaceAll((what, last) -> last - PlayerView.LOG_GAP_NANOS);
+        open(g, null);
+        assertEquals(2, t.platform.warnings.stream().filter(w -> w.contains("demo-failing") && w.contains("failed")).count(),
+                "after the window a recurrence logs again: " + t.platform.warnings);
+        assertTrue(lastView().find(ListExpander.rowId("pick", 0)).isEmpty());
+    }
+
+    @Test
+    void repeatedSlowFetchesLogOnceAMinuteAndAFailureStillLogs() throws Exception {
+        ext.list(new DataSource() {
+            @Override
+            public String name() { return "demo-slow"; }
+            @Override
+            public List<Map<String, String>> fetch(UUID player, int limit) { return List.of(Map.of("name", "a")); }
+            @Override
+            public List<Map<String, String>> fetch(ValueContext context, int limit) {
+                sleep(ExtensionRegistry.SLOW_MS + 20);
+                if (context.params().containsKey("fail")) throw new IllegalStateException("boom");
+                return List.of(Map.of("name", "a"));
+            }
+        });
+        GuiDefinition g = listGui("demo-slow", Map.of("a", "{row.name}"));
+        open(g, null);
+        open(g, null);
+        open(g, null);
+        assertEquals(1, t.platform.warnings.stream().filter(w -> w.contains("demo-slow") && w.contains(" ms")).count(),
+                "one line, not one per view: " + t.platform.warnings);
+        click("shop", ListExpander.rowId("pick", 0), null);
+        assertEquals("a", calls.getFirst().args().get("a"), "a slow source still delivers its rows");
+
+        open(g, Map.of("fail", "1"));
+        assertEquals(1, t.platform.warnings.stream().filter(w -> w.contains("demo-slow") && w.contains("failed")).count(),
+                "a different kind from the same source logs too: " + t.platform.warnings);
+        assertEquals(1, t.platform.warnings.stream().filter(w -> w.contains("demo-slow") && w.contains(" ms")).count(),
+                "the slow line stays throttled: " + t.platform.warnings);
+        assertTrue(lastView().find(ListExpander.rowId("pick", 0)).isEmpty());
+    }
+
+    @Test
+    void badSlotRowsLogOnceAMinuteAndKeptRowsStay() throws Exception {
+        ext.list(new DataSource() {
+            @Override
+            public String name() { return "demo-slots"; }
+            @Override
+            public List<Map<String, String>> fetch(UUID player, int limit) {
+                return List.of(Map.of("slot", "0", "name", "a"), Map.of("slot", "0", "name", "b"),
+                        Map.of("slot", "9", "name", "c"), Map.of("name", "d"));
+            }
+        });
+        GuiDefinition g = listGui("demo-slots", Map.of("a", "{row.name}"));
+        g.find("box").orElseThrow().list.slots = 2;
+        open(g, null);
+        open(g, null);
+        open(g, null);
+        assertEquals(1, t.platform.warnings.stream().filter(w -> w.contains("demo-slots") && w.contains("without a free slot")).count(),
+                "one line, not one per bad row or view: " + t.platform.warnings);
+        click("shop", ListExpander.rowId("pick", 0), null);
+        assertEquals("a", calls.getFirst().args().get("a"), "the row in a free slot stays");
+        click("shop", ListExpander.rowId("pick", 1), null);
+        assertEquals(1, calls.size(), "a free slot still holds nothing to click");
     }
 
     // ---- Registry
