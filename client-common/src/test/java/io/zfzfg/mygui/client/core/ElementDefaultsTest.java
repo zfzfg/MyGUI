@@ -105,6 +105,11 @@ class ElementDefaultsTest {
         numberField.inputType = InputRules.INTEGER;
         bindFields.addAll(BindFields.fieldsFor(numberField));
         for (String field : bindFields) keys.add("mygui.prop.bind." + field);
+        // mygui.prop.<suffix>: the player-editable colour checkboxes in the inspector
+        // (EditorScreen takes the suffix after "style.") and the colour popup tabs
+        // (ColorPopup takes it after the first dot); both sites build the same key.
+        for (String path : Style.PLAYER_EDITABLE)
+            keys.add("mygui.prop." + path.substring(path.indexOf('.') + 1));
         // mygui.settings.preset.<id> and .tip: the editor colour schemes.
         for (ThemePalette preset : ThemePalette.PRESETS) {
             keys.add("mygui.settings.preset." + preset.id());
@@ -122,6 +127,17 @@ class ElementDefaultsTest {
             keys.add("mygui.template." + id);
             keys.add("mygui.template." + id + ".tip");
         }
+        // mygui.placeholder.<key>: the value picker's descriptions. valueName in
+        // EditorScreen replaces ':' with '.', and shows nothing for a missing key.
+        // No built-in key is an input, a parameter or a plugin value, so every
+        // one of them takes that built-key path (with the empty catalog).
+        for (String key : ValueCatalog.BUILT_IN)
+            keys.add("mygui.placeholder." + key.replace(':', '.'));
+        // The default row columns: keysFor adds "row.<column>" for a list element,
+        // so the picker looks up mygui.placeholder.row.<column> for these too.
+        // EMPTY knows no source, so any source name yields the default columns.
+        for (String column : ValueCatalog.EMPTY.columns("unknown"))
+            keys.add("mygui.placeholder.row." + column);
 
         List<String> missing = new ArrayList<>();
         for (String key : keys) {
