@@ -813,6 +813,73 @@ class VersionStoreTest {
         }
     }
 
+    /** A broken symlink at the latest version path warns once like every unreadable file and is never replaced by a fill. */
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void brokenSymlinkAtTheLatestVersionPathWarnsOnceAndIsNotOverwritten() throws Exception {
+        release("one");
+        draft("two");
+
+        Logger log = Logger.getLogger("test-broken-symlink-version-warns-once");
+        log.setUseParentHandlers(false);
+        List<String> warnings = Collections.synchronizedList(new ArrayList<>());
+        Handler handler = new Handler() {
+            @Override public void publish(LogRecord record) { warnings.add(record.getMessage()); }
+            @Override public void flush() {}
+            @Override public void close() {}
+        };
+        log.addHandler(handler);
+        try {
+            GuiStore freshGuis = new GuiStore(root.resolve("guis"), log);
+            freshGuis.loadAll();
+            VersionStore store = new VersionStore(root.resolve("versions"), log);
+            store.loadAndAdopt(freshGuis);
+
+            Path blocked = folder().resolve("2.json");
+            Files.delete(blocked);
+            assertTrue(store.get("shop", 2).isEmpty());
+            assertTrue(store.get("shop", 2).isEmpty());
+            assertEquals(0, warnings.stream().filter(w -> w != null && w.startsWith("Version shop/2 unreadable")).count(), warnings.toString());
+
+            VersionStore.Outcome restored = store.save(gui("two"), null, "u", "n", false, null, freshGuis::save);
+            assertEquals(VersionStore.Status.UNCHANGED, restored.status());
+            assertEquals(2, restored.version());
+            assertTrue(Files.isRegularFile(blocked), "a genuinely missing file is still filled");
+            assertEquals("two", store.get("shop", 2).orElseThrow().title);
+            assertEquals(0, warnings.stream().filter(w -> w != null && w.startsWith("Version shop/2 unreadable")).count(), warnings.toString());
+
+            Files.delete(blocked);
+            Path target = root.resolve("no-such-version-target.json");
+            Files.createSymbolicLink(blocked, target);
+            assertFalse(Files.exists(blocked), "the link dangles");
+            assertTrue(Files.exists(blocked, LinkOption.NOFOLLOW_LINKS));
+
+            assertTrue(store.get("shop", 2).isEmpty(), "a broken symlink reads as no version");
+            assertTrue(store.latest("shop").isEmpty());
+            assertTrue(store.get("shop", 2).isEmpty());
+            assertEquals(1, warnings.stream().filter(w -> w != null && w.startsWith("Version shop/2 unreadable")).count(), warnings.toString());
+
+            VersionStore.Outcome outcome = store.save(gui("two"), null, "u", "n", false, null, freshGuis::save);
+            assertEquals(VersionStore.Status.UNCHANGED, outcome.status());
+            assertEquals(2, outcome.version());
+            assertTrue(Files.isSymbolicLink(blocked), "the unchanged save leaves the link in place");
+            assertEquals(target, Files.readSymbolicLink(blocked));
+            assertFalse(Files.exists(blocked), "the link was not replaced by a regular file");
+
+            VersionStore.Outcome released = store.save(gui("two"), null, "u", "n", true, null, freshGuis::save);
+            assertEquals(VersionStore.Status.SAVED, released.status());
+            assertEquals(2, released.version());
+            assertTrue(released.published());
+            assertTrue(Files.isSymbolicLink(blocked), "the release branch leaves the link in place too");
+            assertEquals(target, Files.readSymbolicLink(blocked));
+            assertEquals("two", freshGuis.get("shop").orElseThrow().title, "publishing still uses the GUI from memory");
+            assertTrue(store.get("shop", 2).isEmpty());
+            assertEquals(1, warnings.stream().filter(w -> w != null && w.startsWith("Version shop/2 unreadable")).count(), warnings.toString());
+        } finally {
+            log.removeHandler(handler);
+        }
+    }
+
     @Test
     void aVersionsDirectoryReplacedByAFileKeepsTheHistory() throws Exception {
         release("one");
@@ -1256,6 +1323,29 @@ class VersionStoreTest {
         assertTrue(Files.isDirectory(blocked), "the directory is not overwritten");
         assertEquals("keep", Files.readString(blocked.resolve("child.txt")));
         assertTrue(versions.get("shop", 1).isEmpty(), "a directory cannot be read as a version");
+        assertEquals(1, versions.versionCount("shop"));
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+    }
+
+    /** At startup too, filling only ever writes a truly missing file: a broken symlink there stays untouched. */
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void startupAdoptLeavesABrokenSymlinkAtTheLatestVersionPathUntouched() throws Exception {
+        release("one");
+        Path blocked = folder().resolve("1.json");
+        Files.delete(blocked);
+        Path target = root.resolve("no-such-version-target.json");
+        Files.createSymbolicLink(blocked, target);
+        assertFalse(Files.exists(blocked), "the link dangles");
+        assertTrue(Files.exists(blocked, LinkOption.NOFOLLOW_LINKS));
+
+        List<String> problems = restart();
+
+        assertTrue(problems.isEmpty(), problems.toString());
+        assertTrue(Files.isSymbolicLink(blocked), "the link is not overwritten from the released GUI");
+        assertEquals(target, Files.readSymbolicLink(blocked));
+        assertFalse(Files.exists(blocked), "the link still dangles");
+        assertTrue(versions.get("shop", 1).isEmpty(), "a broken symlink cannot be read as a version");
         assertEquals(1, versions.versionCount("shop"));
         assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
     }

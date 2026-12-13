@@ -206,10 +206,10 @@ public final class VersionStore {
                     // file deleted by hand can be rewritten from it under the same number. That
                     // includes the latest version when it is the released one. A missing draft has
                     // a different hash and is never fabricated from the live file, and an existing
-                    // file or directory stays untouched, as on the save path. A failed write throws
+                    // file, directory or link stays untouched, as on the save path. A failed write throws
                     // and is reported for this GUI only by the caller.
                     Path releasedFile = file(id, released.v);
-                    if (!Files.exists(releasedFile)) AtomicFiles.write(releasedFile, GuiCodec.toPrettyJson(disk.get()));
+                    if (!Files.exists(releasedFile, LinkOption.NOFOLLOW_LINKS)) AtomicFiles.write(releasedFile, GuiCodec.toPrettyJson(disk.get()));
                 } else if (released != null && !hash.equals(released.sha256) && read(id, released.v).map(VersionStore::hash).filter(hash::equals).isPresent()) {
                     // Same GUI, read through a newer schema: the format moved on, nobody edited anything
                     for (VersionMeta meta : index.versions) read(id, meta.v).ifPresent(gui -> meta.sha256 = hash(gui));
@@ -625,9 +625,9 @@ public final class VersionStore {
         if (latest != null && hash.equals(latest.sha256)) {
             // The index can name a version whose file an admin deleted by hand. The GUI handed in
             // here has the same hash, so it can fill the gap under the same number. An existing
-            // entry stays untouched: a broken file or a directory is reported, never overwritten.
+            // entry stays untouched: a broken file, a directory or a link is reported, never overwritten.
             Path latestFile = file(id, latest.v);
-            if (!Files.exists(latestFile)) AtomicFiles.write(latestFile, GuiCodec.toPrettyJson(gui));
+            if (!Files.exists(latestFile, LinkOption.NOFOLLOW_LINKS)) AtomicFiles.write(latestFile, GuiCodec.toPrettyJson(gui));
             if (release && (index.released == null || index.released != latest.v)) {
                 index.released = latest.v;
                 publish.publish(read(id, latest.v).orElse(gui));
@@ -715,8 +715,15 @@ public final class VersionStore {
         reportedLinkedFolder.remove(id);
         Path file = file(id, version);
         String key = id + "/" + version;
-        if (!Files.exists(file)) {
+        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
             reportedUnreadable.remove(key);
+            return Optional.empty();
+        }
+        if (!Files.exists(file)) {
+            // Present without following links but absent through them: a dangling
+            // link is a broken file to report once per unchanged link, not a
+            // missing one a fill-the-gap write may silently replace.
+            warnUnreadable(key, id, version, linkFingerprint(file), "symbolic link to a missing target");
             return Optional.empty();
         }
         // Captured before the read, so a file changed while reading is not mistaken for the reported one.
