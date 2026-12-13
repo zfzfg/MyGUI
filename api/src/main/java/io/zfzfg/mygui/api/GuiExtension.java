@@ -1,7 +1,17 @@
 package io.zfzfg.mygui.api;
 
-/** The registrations of one plugin. Ids are local: action {@code stop} in namespace {@code companion} is {@code companion:stop} in a GUI. */
+/**
+ * The registrations of one plugin. Ids are local: action {@code stop} in namespace {@code companion} is {@code companion:stop} in a GUI.
+ *
+ * <p>Every method except {@link #namespace()} must be called on the server main thread and throws
+ * {@link IllegalStateException} elsewhere. The registration methods ({@code action}, {@code asyncAction},
+ * {@code values}, {@code list}, {@code texture}, {@code fragment} and {@code installGui}) throw the same
+ * exception while this handle is stale, that is after it was closed or replaced. {@link #namespace()}
+ * may be called from any thread, also on a stale handle. {@link #close()} still requires the main
+ * thread, but closing a stale handle on it is a no-op and never removes its successor.
+ */
 public interface GuiExtension extends AutoCloseable {
+    /** The namespace. Safe from any thread, also on a stale (closed or replaced) handle. */
     String namespace();
 
     /**
@@ -64,7 +74,11 @@ public interface GuiExtension extends AutoCloseable {
      */
     void fragment(String name, String json);
 
-    /** Removes the registrations. Installed GUIs stay, their buttons report as broken until the plugin is back. */
+    /**
+     * Removes the registrations. Installed GUIs stay, their buttons report as broken until the plugin is back.
+     * Must be called on the server main thread and throws {@link IllegalStateException} elsewhere. On the
+     * main thread, closing a stale handle (already closed or replaced) is a no-op and does not remove its successor.
+     */
     @Override
     void close();
 }

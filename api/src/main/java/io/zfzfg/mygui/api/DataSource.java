@@ -4,7 +4,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** Rows for a list scroll, for example online players, top statistics or a plugin's own objects. */
+/**
+ * Rows for a list scroll, for example online players, top statistics or a plugin's own objects.
+ *
+ * <p>{@link #fetch(UUID, int)}, {@link #fetch(ValueContext, int)} and {@link #columns()} are called on the
+ * server main thread, so they must be fast and must not block it.
+ */
 public interface DataSource {
     /** Matches {@code Ids.isValid}. A plugin's source starts with {@code <namespace>-}. */
     String name();
