@@ -38,8 +38,8 @@ public interface MyGuiApi {
      * Opens the released version of a GUI after the normal access check.
      *
      * @param params server-side context such as a selected object, readable through {@code {param.<key>}}.
-     *               At most {@code Limits.MAX_PARAMS} entries. Never sent to or accepted from the client.
-     *               A null map counts as empty.
+     *               At most 8 entries, keys matching {@code [a-z0-9_-]{1,32}}, and non-null values of at most 64 characters.
+     *               Never sent to or accepted from the client. A null map counts as empty.
      * @return an {@link OpenResult} saying whether the GUI opened and, when it did not, why.
      *         The results come in this order: {@code NO_MOD} first, then {@code NOT_FOUND}/{@code NOT_RELEASED},
      *         then {@code NO_PERMISSION}, then {@code OK}.
