@@ -224,6 +224,57 @@ class ButtonCommandsTest {
     }
 
     @Test
+    void handEditedCommandsAreRevalidatedOnClick() throws Exception {
+        // Released files load despite validator problems, so a hand edit must not reach a command.
+        platform.commandAccess.put("say", CommandAccess.OK);
+        GuiDefinition gui = buttonGui("shop", "ok", command(ActionType.RUN_CONSOLE, "give %player% diamond", Permissions.PUBLIC));
+        addButton(gui, "nl", command(ActionType.RUN_CONSOLE, "say hello\nstop", Permissions.PUBLIC));
+        addButton(gui, "ph", command(ActionType.RUN_CONSOLE, "say %world%", Permissions.PUBLIC));
+        addButton(gui, "long", command(ActionType.RUN_CONSOLE, "say " + "x".repeat(2000), Permissions.PUBLIC));
+        Action chained = command(ActionType.RUN_CONSOLE, "give %player% stone", Permissions.PUBLIC);
+        chained.more = new java.util.ArrayList<>(java.util.List.of("say %world%"));
+        addButton(gui, "chain", chained);
+        addButton(gui, "nlplayer", command(ActionType.RUN_PLAYER, "say hello\nstop", null));
+        addButton(gui, "tpl", new Action(ActionType.RUN_PLAYER, "shop_buy"));
+        server.guis().save(gui);
+        open();
+
+        click("shop", "ok");
+        assertEquals(java.util.List.of("give Tester diamond"), platform.console);
+
+        click("shop", "nl");
+        assertEquals("mygui.validation.command", last().str("key"));
+        assertEquals(1, platform.console.size());
+
+        click("shop", "ph");
+        assertEquals("mygui.validation.command_placeholder", last().str("key"));
+        assertEquals(1, platform.console.size());
+
+        click("shop", "long");
+        assertEquals("mygui.validation.command", last().str("key"));
+        assertEquals(1, platform.console.size());
+
+        // One bad link stops the whole chain, so the valid first command must not run either.
+        click("shop", "chain");
+        assertEquals("mygui.validation.command_placeholder", last().str("key"));
+        assertEquals(1, platform.console.size());
+
+        click("shop", "nlplayer");
+        assertEquals("mygui.validation.command", last().str("key"));
+        assertTrue(platform.asPlayer.isEmpty());
+
+        click("shop", "tpl");
+        assertEquals(java.util.List.of("give Tester diamond", "eco take Tester 100"), platform.console);
+
+        // Someone who cannot fix the button only reads that it is broken, never which command it holds.
+        platform.perms.remove(Permissions.CREATOR);
+        clock.addAndGet(Limits.MIN_CLICK_GAP_MS);
+        click("shop", "nl");
+        assertEquals("mygui.error.button_broken", last().str("key"));
+        assertEquals(2, platform.console.size());
+    }
+
+    @Test
     void templateModeBeatsTheButtonType() throws Exception {
         GuiDefinition gui = buttonGui("shop", "buy", new Action(ActionType.RUN_PLAYER, "shop_buy"));
         server.guis().save(gui);
@@ -911,6 +962,12 @@ class ButtonCommandsTest {
         button.action = action;
         gui.elements.add(button);
         return gui;
+    }
+
+    private static void addButton(GuiDefinition gui, String id, Action action) {
+        Element button = new Element(id, ElementType.BUTTON, new Rect(4, 4 + gui.elements.size() * 20, 40, 16));
+        button.action = action;
+        gui.elements.add(button);
     }
 
     private static Action command(ActionType type, String command, String permission) {

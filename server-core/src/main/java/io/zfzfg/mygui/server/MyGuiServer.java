@@ -1045,6 +1045,18 @@ public final class MyGuiServer {
             action = withInputs(session, env, gui.get(), action);
             if (action == null) return;
         }
+        // The filled free text gets the same check as on save, because a hand-edited file loads despite
+        // validator problems. A template button has no free text, and its command was checked when actions.yml loaded.
+        if (action.type.isRun() && action.command != null && !action.command.isBlank()) {
+            for (String next : action.commands()) {
+                String problem = CommandText.validate(CommandText.normalize(next));
+                if (problem != null) {
+                    logClick(session, elementToRun, "command", next, "refused");
+                    brokenButton(session, env, problem, String.valueOf(Limits.MAX_COMMAND_LENGTH));
+                    return;
+                }
+            }
+        }
         switch (action.type) {
             case CLOSE -> {
                 session.lastRun.put(clickKey, now);
