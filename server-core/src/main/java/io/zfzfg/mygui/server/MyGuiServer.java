@@ -1084,7 +1084,7 @@ public final class MyGuiServer {
         switch (outcome) {
             case NO_PERMISSION -> error(session.player, env, "mygui.error.no_permission");
             case NOT_RELEASED -> error(session.player, env, "mygui.error.gui_not_released", target);
-            case NOT_FOUND -> error(session.player, env, "mygui.error.gui_not_found", String.valueOf(target));
+            case NOT_FOUND -> error(session.player, env, "mygui.error.gui_not_found", target == null ? "" : target);
             default -> { }
         }
         return outcome == OpenOutcome.OK;
@@ -1094,7 +1094,7 @@ public final class MyGuiServer {
     private void callClick(Session session, Envelope env, GuiDefinition gui, Clicked clicked, String clickKey, long now) {
         Element element = clicked.element();
         Action action = clicked.action();
-        String ref = String.valueOf(action.ref);
+        String ref = action.ref == null ? "" : action.ref;
         ExtensionRegistry.RegisteredAction target = extensions.action(action.ref).orElse(null);
         if (target == null) {
             logClick(session, element, "call", ref, "missing");
@@ -1488,7 +1488,7 @@ public final class MyGuiServer {
         } else {
             Optional<ActionWhitelist.Entry> entry = actions.get(action.ref);
             if (entry.isEmpty()) {
-                brokenButton(session, env, "mygui.error.action_missing", String.valueOf(action.ref));
+                brokenButton(session, env, "mygui.error.action_missing", action.ref == null ? "" : action.ref);
                 return;
             }
             ActionWhitelist.Entry template = entry.get();
@@ -1799,7 +1799,7 @@ public final class MyGuiServer {
                 if (!exists(action.ref)) warn(out, element.id, "mygui.validation.gui_missing", action.ref);
                 else if (meta.access(action.ref).mode() == GuiAccess.Mode.ADMIN) warn(out, element.id, "mygui.validation.admin_gui", action.ref);
             } else if (action.type.isCall()) {
-                if (!extensions.hasAction(action.ref)) warn(out, element.id, "mygui.validation.call_missing", String.valueOf(action.ref));
+                if (!extensions.hasAction(action.ref)) warn(out, element.id, "mygui.validation.call_missing", action.ref == null ? "" : action.ref);
             } else if (action.type.isRun() && action.command != null && !action.command.isBlank()) {
                 for (String next : action.commands()) {
                     if (platform.checkCommand(viewer, next) == CommandAccess.UNKNOWN)
@@ -2264,7 +2264,7 @@ public final class MyGuiServer {
             if (action.type.isCall()) {
                 // An unknown handler is a validation issue already. Without an own permission the call can do anything, like the console.
                 String needed = extensions.action(action.ref).map(ExtensionRegistry.RegisteredAction::permission).orElse(Permissions.COMMAND_CONSOLE);
-                if (!platform.hasPermission(creator, needed)) out.add(new ValidationIssue(element.id, "mygui.validation.call_no_permission", String.valueOf(action.ref)));
+                if (!platform.hasPermission(creator, needed)) out.add(new ValidationIssue(element.id, "mygui.validation.call_no_permission", action.ref == null ? "" : action.ref));
                 continue;
             }
             if (action.command == null || action.command.isBlank()) continue;

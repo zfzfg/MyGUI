@@ -95,7 +95,7 @@ public final class GuiValidator {
                     out.add(new ValidationIssue(id, "mygui.validation.list_not_scroll"));
                 } else {
                     if (e.list.source == null || e.list.source.isBlank() || !Ids.isValid(e.list.source)) {
-                        out.add(new ValidationIssue(id, "mygui.validation.list_source", String.valueOf(e.list.source)));
+                        out.add(new ValidationIssue(id, "mygui.validation.list_source", e.list.source == null ? "" : e.list.source));
                     } else if (context.sourceExists() != null && !context.sourceExists().test(e.list.source)) {
                         out.add(new ValidationIssue(id, "mygui.validation.list_source", e.list.source));
                     }

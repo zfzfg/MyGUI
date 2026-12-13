@@ -676,6 +676,71 @@ class ButtonCommandsTest {
     }
 
     @Test
+    void refLessButtonsNameNothingInsteadOfNull() throws Exception {
+        // A hand-written released GUI skips the validator, so a click can meet a null ref.
+        // String.valueOf(null) used to report the literal "null" as the missing name.
+        GuiDefinition gui = buttonGui("shop", "buy", new Action(ActionType.OPEN_GUI, null));
+        server.guis().save(gui);
+        server.openGui(MyGuiServerTest.P, "shop", false);
+        click("shop", "buy");
+        assertEquals("mygui.error.gui_not_found", last().str("key"));
+        assertEquals("", last().arr("args").get(0).getAsString());
+
+        clock.addAndGet(Limits.MIN_CLICK_GAP_MS);
+        gui.elements.get(0).action = new Action(ActionType.RUN_PLAYER, null);
+        server.guis().save(gui);
+        server.openGui(MyGuiServerTest.P, "shop", false);
+        click("shop", "buy");
+        assertEquals("mygui.error.action_missing", last().str("key"));
+        assertEquals("", last().arr("args").get(0).getAsString());
+
+        clock.addAndGet(Limits.MIN_CLICK_GAP_MS);
+        gui.elements.get(0).action = new Action(ActionType.CALL, null);
+        server.guis().save(gui);
+        server.openGui(MyGuiServerTest.P, "shop", false);
+        click("shop", "buy");
+        assertEquals("mygui.error.call_missing", last().str("key"));
+        assertEquals("", last().arr("args").get(0).getAsString());
+    }
+
+    @Test
+    void namedMissingRefsStillNameTheRef() throws Exception {
+        GuiDefinition gui = buttonGui("shop", "buy", new Action(ActionType.OPEN_GUI, "ghost"));
+        server.guis().save(gui);
+        server.openGui(MyGuiServerTest.P, "shop", false);
+        click("shop", "buy");
+        assertEquals("mygui.error.gui_not_found", last().str("key"));
+        assertEquals("ghost", last().arr("args").get(0).getAsString());
+
+        clock.addAndGet(Limits.MIN_CLICK_GAP_MS);
+        gui.elements.get(0).action = new Action(ActionType.RUN_PLAYER, "ghost_template");
+        server.guis().save(gui);
+        server.openGui(MyGuiServerTest.P, "shop", false);
+        click("shop", "buy");
+        assertEquals("mygui.error.action_missing", last().str("key"));
+        assertEquals("ghost_template", last().arr("args").get(0).getAsString());
+    }
+
+    @Test
+    void editorListCallWarningNamesNothingInsteadOfNull() throws Exception {
+        GuiDefinition gui = buttonGui("shop", "a", new Action(ActionType.CALL, null));
+        Element named = new Element("b", ElementType.BUTTON, new Rect(4, 24, 40, 16));
+        named.action = new Action(ActionType.CALL, "demo:gone");
+        gui.elements.add(named);
+        server.guis().save(gui);
+        receive(Protocol.EDITOR_LIST, new JsonObject());
+        JsonObject row = last().arr("guis").get(0).getAsJsonObject();
+        java.util.Map<String, String> byElement = new java.util.HashMap<>();
+        for (var warning : row.getAsJsonArray("warnings")) {
+            JsonObject w = warning.getAsJsonObject();
+            assertEquals("mygui.validation.call_missing", w.get("key").getAsString());
+            byElement.put(w.get("element").getAsString(), w.getAsJsonArray("args").get(0).getAsString());
+        }
+        assertEquals("", byElement.get("a"));
+        assertEquals("demo:gone", byElement.get("b"));
+    }
+
+    @Test
     void chainRunsInOrderAndChecksEveryLinkFirst() throws Exception {
         Action action = command(ActionType.RUN_PLAYER, "warp a", null);
         action.more = new java.util.ArrayList<>(java.util.List.of("/give b"));

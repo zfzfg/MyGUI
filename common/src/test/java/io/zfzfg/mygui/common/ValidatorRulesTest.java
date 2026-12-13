@@ -413,6 +413,18 @@ class ValidatorRulesTest {
         assertEquals(List.of("mygui.validation.list_source"), GuiValidator.validate(known, new ValidationContext(null, null, null, null, "other"::equals, null, null)).stream().map(ValidationIssue::key).toList());
     }
 
+    @Test
+    void listSourceIssueNeverNamesNull() {
+        // A missing source has no name to show: String.valueOf(null) used to send the literal "null" as the argument.
+        for (String source : new String[]{null, "Bad Id"}) {
+            GuiDefinition g = gui();
+            asList(g, l -> l.source = source);
+            ValidationIssue issue = GuiValidator.validate(g, null, null).stream()
+                    .filter(i -> "mygui.validation.list_source".equals(i.key())).findFirst().orElseThrow();
+            assertEquals(source == null ? "" : source, issue.args()[0]);
+        }
+    }
+
     private static void asList(GuiDefinition g, Consumer<Element.ListConfig> change) {
         first(g).type = ElementType.SCROLL;
         first(g).list = new Element.ListConfig("src", 5, 12);
