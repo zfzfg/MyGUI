@@ -1278,10 +1278,14 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             if (sel) g.fill(2, ry, w - 2, ry + Theme.ROW_H, Theme.ACCENT_BG);
             else if (hov) g.fill(2, ry, w - 2, ry + Theme.ROW_H, Theme.SURFACE_RAISED);
             ui.text(glyph(e.type), 6, ry + 3, sel ? Theme.ACCENT : Theme.TEXT_MUTED);
-            ui.text(ui.clip(e.id, w - 50), 16, ry + 3, doc.isPickable(e.id) ? Theme.TEXT : Theme.TEXT_DISABLED);
+            String shownId = ui.clip(e.id, w - 50);
+            ui.text(shownId, 16, ry + 3, doc.isPickable(e.id) ? Theme.TEXT : Theme.TEXT_DISABLED);
             if (!doc.issuesOf(e.id).isEmpty()) {
                 g.fill(w - 36, ry + 5, w - 32, ry + 9, Theme.ERROR);
                 if (hov) ui.tooltip(issueText(doc.issuesOf(e.id).get(0)));
+            } else if (hov && !shownId.equals(e.id)) {
+                // A clipped id stays distinguishable on hover; the hide and lock buttons below keep their own tips.
+                ui.tooltip(Component.literal(e.id));
             }
             ui.region(2, ry, w - 4, Theme.ROW_H, ev -> clickLayer(e, ev));
             ui.button(w - 28, ry, 12, Theme.ROW_H, Component.literal(doc.isHidden(e.id) ? "○" : "◉"), Ui.Kind.GHOST, true, Tr.c("mygui.editor.layer.hide"), () -> {
