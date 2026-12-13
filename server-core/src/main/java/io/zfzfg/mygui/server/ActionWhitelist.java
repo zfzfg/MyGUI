@@ -80,8 +80,9 @@ public final class ActionWhitelist {
         if (!Ids.isValid(name) || entry == null || entry.command() == null) return null;
         String command = CommandText.normalize(entry.command());
         if (CommandText.validate(command) != null) return null;
-        // A template has no field rules of its own, and any creator could attach a field with any range
-        if (Placeholders.hasInputToken(command)) return null;
+        // A template has no field rules of its own, and any creator could attach a field with any range.
+        // At click time only %player% fills in a template, so row, param and plugin values would run as literal text.
+        if (Placeholders.hasInputToken(command) || Placeholders.hasContextToken(command) || command.contains("{row.")) return null;
         String permission = CommandText.permission(entry.permission());
         if (permission != null && !CommandText.isPermission(permission)) return null;
         String description = entry.description();

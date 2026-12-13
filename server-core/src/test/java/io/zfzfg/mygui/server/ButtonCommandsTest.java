@@ -259,6 +259,34 @@ class ButtonCommandsTest {
     }
 
     @Test
+    void templatesWithUnfillablePlaceholdersAreSkipped() throws Exception {
+        // Only %player% fills in a template at click time. Row, param and plugin values
+        // would run as literal text, closed or not, so reload must skip and list them.
+        Map<String, ActionWhitelist.Entry> raw = Map.of(
+                "row_closed", new ActionWhitelist.Entry("eco give {row.name} 1", true, Permissions.PUBLIC),
+                "row_open", new ActionWhitelist.Entry("eco give {row.name 1", true, Permissions.PUBLIC),
+                "param_closed", new ActionWhitelist.Entry("eco give {param.target} 1", true, Permissions.PUBLIC),
+                "param_open", new ActionWhitelist.Entry("eco give {param.target 1", true, Permissions.PUBLIC),
+                "ext_closed", new ActionWhitelist.Entry("eco give {ext:companion.health} 1", true, Permissions.PUBLIC),
+                "ext_open", new ActionWhitelist.Entry("eco give {ext:companion.health 1", true, Permissions.PUBLIC),
+                "input_closed", new ActionWhitelist.Entry("eco give {input.amount} 1", true, Permissions.PUBLIC),
+                "hello", new ActionWhitelist.Entry("tellraw %player% {\"text\":\"Hallo von MyGUI!\",\"color\":\"green\"}", true, Permissions.PUBLIC),
+                "plain", new ActionWhitelist.Entry("spawn", false, null));
+        ActionWhitelist whitelist = new ActionWhitelist();
+        assertEquals(java.util.Set.of("row_closed", "row_open", "param_closed", "param_open",
+                "ext_closed", "ext_open", "input_closed"), whitelist.replace(raw));
+        assertTrue(whitelist.has("hello"), "the shipped tellraw template keeps its JSON braces");
+        assertTrue(whitelist.has("plain"));
+
+        var problems = server.reload(raw);
+        assertTrue(problems.contains("actions: row_closed"), problems.toString());
+        assertTrue(problems.contains("actions: param_open"), problems.toString());
+        assertTrue(problems.contains("actions: ext_closed"), problems.toString());
+        assertFalse(server.actions().has("row_closed"));
+        assertTrue(server.actions().has("hello"));
+    }
+
+    @Test
     void accessModesAndRevokedRights() throws Exception {
         assertNull(save(buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null)), true));
         platform.perms.remove(Permissions.USE_ALL);
