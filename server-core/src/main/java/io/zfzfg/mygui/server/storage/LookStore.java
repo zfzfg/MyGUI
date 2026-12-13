@@ -29,6 +29,14 @@ import java.util.stream.Stream;
 public final class LookStore {
     public static final int SCHEMA = 1;
 
+    /**
+     * Largest look file refused on load. This store writes only the schema, an alias and a
+     * group of at most 32 characters each and a skin id from {@link Skins}: well under
+     * 256 bytes compact. 4 KiB leaves room for hand formatting, while a planted file past
+     * it is refused by size alone, before it is read or parsed.
+     */
+    static final long MAX_FILE_BYTES = 4 * 1024L;
+
     /** {@code null} fields are unset. */
     public record Look(String alias, String group, String skin) {
         public static final Look EMPTY = new Look(null, null, null);
@@ -83,7 +91,7 @@ public final class LookStore {
                 }
                 String json = null;
                 try {
-                    json = AtomicFiles.readString(file);
+                    json = AtomicFiles.readString(file, MAX_FILE_BYTES);
                     cache.put(id, parse(json));
                 } catch (RuntimeException | IOException | StackOverflowError e) {
                     broken.add(id);

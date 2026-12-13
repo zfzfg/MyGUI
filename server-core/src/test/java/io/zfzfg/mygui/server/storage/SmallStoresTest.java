@@ -2199,8 +2199,10 @@ class SmallStoresTest {
         Files.createDirectories(itemDir);
         String deep = deepJson();
         Files.writeString(itemDir.resolve("stone.json"), deep);
+        // The sand file stays below the binding bound, so it is merely broken (not oversized)
+        // and its gui value is still readable as text below.
         Files.writeString(itemDir.resolve("sand.json"),
-                "[".repeat(200_000) + "{\"gui\":\"bank\"}" + "]".repeat(200_000));
+                "[".repeat(1_000) + "{\"gui\":\"bank\"}" + "]".repeat(1_000));
         Files.writeString(itemDir.resolve("dirt.json"), "{\"schema\":1,\"gui\":\"shop\"}");
         ItemBindingStore store = new ItemBindingStore(itemDir, Logger.getAnonymousLogger());
 
@@ -2966,5 +2968,158 @@ class SmallStoresTest {
             assertEquals(List.of(), identity.load(), content);
             assertEquals(id, identity.id(), content);
         }
+    }
+
+    @Test
+    void anOversizedAccessFileIsBrokenBySizeAloneAndLoadsOnceUnpadded() throws Exception {
+        String valid = "{\"schema\":1,\"open\":{\"mode\":\"permission\",\"permission\":\"mygui.shop\"}}";
+        // A valid file padded past the bound with trailing spaces: only the size check can refuse it.
+        String padded = valid + " ".repeat((int) GuiMetaStore.MAX_FILE_BYTES + 1 - valid.length());
+        Path file = dir.resolve("shop.meta.json");
+        Files.writeString(file, padded);
+        Files.writeString(dir.resolve("good.meta.json"), "{\"schema\":1,\"open\":{\"mode\":\"all\"}}");
+        GuiMetaStore store = new GuiMetaStore(dir, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("shop.meta.json"), store.loadAll());
+        assertTrue(store.isBroken("shop"));
+        assertTrue(store.has("shop"), "the oversized file still counts as a stored rule");
+        assertEquals(GuiAccess.ADMIN, store.access("shop"), "the oversized file keeps its GUI closed");
+        assertThrows(IOException.class, () -> store.save("shop", GuiAccess.ALL), "the oversized file is not overwritten");
+        assertEquals(padded, Files.readString(file), "the oversized file stays for the admin");
+        assertEquals(GuiMetaStore.MAX_FILE_BYTES + 1, Files.size(file));
+        assertFalse(store.isBroken("good"));
+        assertEquals(GuiAccess.ALL, store.access("good"), "a sibling file still loads");
+
+        Files.writeString(file, valid);
+        assertEquals(List.of(), store.loadAll());
+        assertFalse(store.isBroken("shop"));
+        assertEquals("mygui.shop", store.access("shop").permission());
+    }
+
+    @Test
+    void anOversizedLookFileIsBrokenBySizeAloneAndLoadsOnceUnpadded() throws Exception {
+        Path lookDir = dir.resolve("look");
+        Files.createDirectories(lookDir);
+        String valid = "{\"schema\":1,\"alias\":\"buy\",\"group\":\"economy\",\"skin\":\"oak\"}";
+        String padded = valid + " ".repeat((int) LookStore.MAX_FILE_BYTES + 1 - valid.length());
+        Path file = lookDir.resolve("shop.json");
+        Files.writeString(file, padded);
+        Files.writeString(lookDir.resolve("good.json"), "{\"schema\":1,\"alias\":\"goodbuy\"}");
+        LookStore store = new LookStore(lookDir, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("shop.json"), store.loadAll());
+        assertTrue(store.isBroken("shop"));
+        assertTrue(store.get("shop").empty(), "the oversized file reads as an empty look");
+        assertNull(store.aliasOwner("buy"));
+        assertNull(store.brokenAliasOwner("buy"), "refused before parsing, so the file claims no alias");
+        assertThrows(IOException.class, () -> store.save("shop", LookStore.Look.EMPTY), "the oversized file is not overwritten");
+        assertEquals(padded, Files.readString(file), "the oversized file stays for the admin");
+        assertEquals(LookStore.MAX_FILE_BYTES + 1, Files.size(file));
+        assertFalse(store.isBroken("good"));
+        assertEquals("goodbuy", store.get("good").alias(), "a sibling file still loads");
+
+        Files.writeString(file, valid);
+        assertEquals(List.of(), store.loadAll());
+        assertFalse(store.isBroken("shop"));
+        assertEquals(new LookStore.Look("buy", "economy", "oak"), store.get("shop"));
+        assertEquals("shop", store.aliasOwner("buy"));
+    }
+
+    @Test
+    void anOversizedItemBindingFileIsBrokenBySizeAloneAndLoadsOnceUnpadded() throws Exception {
+        Path itemDir = dir.resolve("items");
+        Files.createDirectories(itemDir);
+        String valid = "{\"schema\":1,\"gui\":\"shop\"}";
+        String padded = valid + " ".repeat((int) ItemBindingStore.MAX_FILE_BYTES + 1 - valid.length());
+        Path file = itemDir.resolve("stone.json");
+        Files.writeString(file, padded);
+        Files.writeString(itemDir.resolve("dirt.json"), "{\"schema\":1,\"gui\":\"bank\"}");
+        ItemBindingStore store = new ItemBindingStore(itemDir, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("stone.json"), store.loadAll());
+        assertTrue(store.isBroken("stone"));
+        assertNull(store.guiOf("stone"), "the oversized file gives no binding");
+        assertThrows(IOException.class, () -> store.bind("stone", "shop"), "the oversized file is not overwritten");
+        assertEquals(padded, Files.readString(file), "the oversized file stays for the admin");
+        assertEquals(ItemBindingStore.MAX_FILE_BYTES + 1, Files.size(file));
+        assertFalse(store.isBroken("dirt"));
+        assertEquals("bank", store.guiOf("dirt"), "a sibling file still loads");
+
+        Files.writeString(file, valid);
+        assertEquals(List.of(), store.loadAll());
+        assertFalse(store.isBroken("stone"));
+        assertEquals("shop", store.guiOf("stone"));
+    }
+
+    @Test
+    void anOversizedMenuKeyFileIsBrokenBySizeAloneAndLoadsOnceUnpadded() throws Exception {
+        Path guiDir = dir.resolve("keys").resolve("gui");
+        Files.createDirectories(guiDir);
+        String valid = "{\"schema\":1,\"key\":\"key.keyboard.r\",\"modifiers\":[]}";
+        String padded = valid + " ".repeat((int) KeyBindingStore.MAX_FILE_BYTES + 1 - valid.length());
+        Path file = guiDir.resolve("shop.json");
+        Files.writeString(file, padded);
+        Files.writeString(guiDir.resolve("good.json"),
+                "{\"schema\":1,\"key\":\"key.keyboard.g\",\"modifiers\":[]}");
+        KeyBindingStore store = new KeyBindingStore(dir.resolve("keys"), Logger.getAnonymousLogger());
+
+        assertEquals(List.of("gui/shop.json"), store.loadAll());
+        assertTrue(store.isBroken(MenuKey.GUI, "shop"));
+        assertNull(store.get(MenuKey.GUI, "shop"), "the oversized file gives no binding");
+        KeyBindingStore.Refusal refusal = store.bind(MenuKey.GUI, "shop",
+                MenuKey.chord("key.keyboard.b", List.of(), false));
+        assertNotNull(refusal, "the oversized file is not overwritten");
+        assertEquals("broken", refusal.problem());
+        assertEquals(padded, Files.readString(file), "the oversized file stays for the admin");
+        assertEquals(KeyBindingStore.MAX_FILE_BYTES + 1, Files.size(file));
+        assertFalse(store.isBroken(MenuKey.GUI, "good"));
+        assertEquals("key.keyboard.g", store.get(MenuKey.GUI, "good").chord().key(), "a sibling file still loads");
+
+        Files.writeString(file, valid);
+        assertEquals(List.of(), store.loadAll());
+        assertFalse(store.isBroken(MenuKey.GUI, "shop"));
+        assertEquals("key.keyboard.r", store.get(MenuKey.GUI, "shop").chord().key());
+    }
+
+    @Test
+    void anOversizedGroupFileIsBrokenBySizeAloneAndLoadsOnceUnpadded() throws Exception {
+        Path file = dir.resolve("groups.json");
+        String valid = "{\"schema\":1,\"groups\":{\"economy\":\"Shop\"}}";
+        String padded = valid + " ".repeat((int) GroupStore.MAX_FILE_BYTES + 1 - valid.length());
+        Files.writeString(file, padded);
+        GroupStore store = new GroupStore(file, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("groups.json"), store.loadAll());
+        assertTrue(store.isBroken());
+        assertFalse(store.known("economy"));
+        assertEquals("economy", store.title("economy"), "headings fall back to the id");
+        assertThrows(IOException.class, () -> store.create("other", "Other"), "the oversized file is not overwritten");
+        assertEquals(padded, Files.readString(file), "the oversized file stays for the admin");
+        assertEquals(GroupStore.MAX_FILE_BYTES + 1, Files.size(file));
+
+        Files.writeString(file, valid);
+        assertEquals(List.of(), store.loadAll());
+        assertFalse(store.isBroken());
+        assertTrue(store.known("economy"));
+        assertEquals("Shop", store.title("economy"));
+    }
+
+    @Test
+    void anOversizedServerFileKeepsMenuKeysOffAndLoadsOnceUnpadded() throws Exception {
+        Path file = dir.resolve("server.json");
+        String id = UUID.randomUUID().toString();
+        String valid = "{\"schema\":1,\"id\":\"" + id + "\"}";
+        String padded = valid + " ".repeat((int) ServerIdentity.MAX_FILE_BYTES + 1 - valid.length());
+        Files.writeString(file, padded);
+        ServerIdentity identity = new ServerIdentity(file, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("server.json"), identity.load());
+        assertNull(identity.id(), "menu keys stay off while the server file is oversized");
+        assertEquals(padded, Files.readString(file), "the oversized file stays for the admin");
+        assertEquals(ServerIdentity.MAX_FILE_BYTES + 1, Files.size(file));
+
+        Files.writeString(file, valid);
+        assertEquals(List.of(), identity.load());
+        assertEquals(id, identity.id(), "the unpadded file loads clean again");
     }
 }

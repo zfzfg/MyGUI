@@ -23,6 +23,14 @@ import java.util.stream.Stream;
 public final class GuiMetaStore {
     public static final int SCHEMA = 1;
 
+    /**
+     * Largest meta file refused on load. This store writes only the schema, a mode of at
+     * most ten characters ("permission") and a permission node of at most 128 characters:
+     * well under 256 bytes compact. 4 KiB leaves room for hand formatting, while a planted
+     * file past it is refused by size alone, before it is read or parsed.
+     */
+    static final long MAX_FILE_BYTES = 4 * 1024L;
+
     private final Path dir;
     private final Logger log;
     private final Map<String, GuiAccess> cache = new HashMap<>();
@@ -49,7 +57,7 @@ public final class GuiMetaStore {
                     continue;
                 }
                 try {
-                    cache.put(id, parse(AtomicFiles.readString(file)));
+                    cache.put(id, parse(AtomicFiles.readString(file, MAX_FILE_BYTES)));
                 } catch (RuntimeException | IOException | StackOverflowError e) {
                     broken.add(id);
                     cache.put(id, GuiAccess.ADMIN);

@@ -27,6 +27,14 @@ import java.util.stream.Stream;
  */
 public final class ItemBindingStore {
     public static final int SCHEMA = 1;
+
+    /**
+     * Largest binding file refused on load. This store writes only the schema and a GUI id
+     * of at most 32 characters: well under 256 bytes compact. 4 KiB leaves room for hand
+     * formatting, while a planted file past it is refused by size alone, before it is read
+     * or parsed.
+     */
+    static final long MAX_FILE_BYTES = 4 * 1024L;
     private static final Pattern MATERIAL = Pattern.compile("[a-z0-9_]{1,64}");
     private static final Pattern GUI_FIELD = Pattern.compile("\"gui\"\\s*:\\s*\"([^\"]*)\"");
 
@@ -63,7 +71,7 @@ public final class ItemBindingStore {
                 }
                 String json = null;
                 try {
-                    json = AtomicFiles.readString(file);
+                    json = AtomicFiles.readString(file, MAX_FILE_BYTES);
                     guiOf.put(material, parseGui(json));
                 } catch (RuntimeException | IOException | StackOverflowError e) {
                     broken.add(material);

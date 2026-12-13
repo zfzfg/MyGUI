@@ -20,8 +20,25 @@ final class AtomicFiles {
      * {@code NoSuchFileException} the callers rely on to tell "absent" from "broken".
      */
     static String readString(Path file) throws IOException {
-        if (!Files.isRegularFile(file) && Files.exists(file)) {
+        return readString(file, Long.MAX_VALUE);
+    }
+
+    /**
+     * Reads a whole file, refusing one larger than {@code maxBytes} by size alone, before
+     * it is read or parsed. Stores whose legitimate content is tiny pass a bound well above
+     * anything they write, so a replaced or planted oversized file fails as a broken file
+     * instead of exhausting memory at startup or login. Only a regular file gets the size
+     * check: a path that is not there falls through to the read, whose exception kind tells
+     * a missing file ({@code NoSuchFileException}) from a parent that is a regular file
+     * ({@code NotDirectoryException}), which {@code Files.size} would report alike.
+     */
+    static String readString(Path file, long maxBytes) throws IOException {
+        boolean regular = Files.isRegularFile(file);
+        if (!regular && Files.exists(file)) {
             throw new IOException("Refusing to read file that is not a regular file: " + file);
+        }
+        if (regular && Files.size(file) > maxBytes) {
+            throw new IOException("Refusing to read file larger than " + maxBytes + " bytes: " + file);
         }
         return Files.readString(file, StandardCharsets.UTF_8);
     }

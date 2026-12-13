@@ -26,6 +26,15 @@ import java.util.logging.Logger;
 public final class GroupStore {
     public static final int SCHEMA = 1;
 
+    /**
+     * Largest group file refused on load. This store writes at most {@link Limits#MAX_GROUPS}
+     * entries of a 32-character id and a 48-character title; even with every title character
+     * escaped or multi-byte, the compact file stays below 24 KiB. 64 KiB leaves room for hand
+     * formatting, while a planted file past it is refused by size alone, before it is read or
+     * parsed.
+     */
+    static final long MAX_FILE_BYTES = 64 * 1024L;
+
     private final Path file;
     private final Logger log;
     private final Map<String, String> titles = new LinkedHashMap<>();
@@ -40,7 +49,7 @@ public final class GroupStore {
         titles.clear();
         broken = false;
         try {
-            JsonObject root = JsonParser.parseString(AtomicFiles.readString(file)).getAsJsonObject();
+            JsonObject root = JsonParser.parseString(AtomicFiles.readString(file, MAX_FILE_BYTES)).getAsJsonObject();
             if (!schemaIsCurrent(root)) throw new IllegalStateException("schema");
             JsonObject groups = root.getAsJsonObject("groups");
             if (groups == null) throw new IllegalStateException("groups");

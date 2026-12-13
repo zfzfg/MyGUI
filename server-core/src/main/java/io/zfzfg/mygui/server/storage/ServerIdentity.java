@@ -20,6 +20,13 @@ import java.util.logging.Logger;
 public final class ServerIdentity {
     public static final int SCHEMA = 1;
 
+    /**
+     * Largest server file refused on load. This store writes only the schema and a UUID of
+     * 36 characters: well under 256 bytes compact. 4 KiB leaves room for hand formatting,
+     * while a planted file past it is refused by size alone, before it is read or parsed.
+     */
+    static final long MAX_FILE_BYTES = 4 * 1024L;
+
     private final Path file;
     private final Logger log;
     private String id;
@@ -48,7 +55,7 @@ public final class ServerIdentity {
             }
         }
         try {
-            String text = AtomicFiles.readString(file);
+            String text = AtomicFiles.readString(file, MAX_FILE_BYTES);
             JsonObject root = JsonParser.parseString(text).getAsJsonObject();
             if (!schemaIsCurrent(root)) throw new IllegalStateException("schema");
             if (!root.has("id") || !root.get("id").isJsonPrimitive()) throw new IllegalStateException("id");

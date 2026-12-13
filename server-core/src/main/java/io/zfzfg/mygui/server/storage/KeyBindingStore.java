@@ -26,6 +26,14 @@ import java.util.logging.Logger;
 public final class KeyBindingStore {
     public static final int SCHEMA = 1;
 
+    /**
+     * Largest key file refused on load. This store writes only the schema, one key token
+     * (the longest allowed is 28 characters) and at most three modifiers: well under
+     * 256 bytes compact. 4 KiB leaves room for hand formatting, while a planted file past
+     * it is refused by size alone, before it is read or parsed.
+     */
+    static final long MAX_FILE_BYTES = 4 * 1024L;
+
     /** Why a bind was refused. {@code other} is the menu that already uses the chord. */
     public record Refusal(String problem, String other) {}
 
@@ -145,7 +153,7 @@ public final class KeyBindingStore {
             return;
         }
         try {
-            JsonObject root = JsonParser.parseString(AtomicFiles.readString(file)).getAsJsonObject();
+            JsonObject root = JsonParser.parseString(AtomicFiles.readString(file, MAX_FILE_BYTES)).getAsJsonObject();
             if (!schemaIsCurrent(root)) throw new IllegalStateException("schema");
             MenuKey.Chord chord = MenuKey.fromJson(root);
             if (chord == null || chord.off()) throw new IllegalStateException("key");
