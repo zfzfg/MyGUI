@@ -43,12 +43,15 @@ public final class GuiCodec {
     public static GuiDefinition fromTree(JsonElement tree) throws CodecException {
         if (tree == null || !tree.isJsonObject()) throw new CodecException("mygui.error.json_invalid", "no object");
         JsonObject obj = tree.getAsJsonObject().deepCopy();
+        boolean hasSchema = obj.has("schema");
         int schema;
         try {
-            schema = obj.has("schema") ? obj.get("schema").getAsInt() : 0;
+            schema = hasSchema ? obj.get("schema").getAsInt() : 0;
         } catch (RuntimeException e) {
             throw new CodecException("mygui.error.json_invalid", "schema");
         }
+        // Only a missing field means a schema 0 draft. An explicit 0 or below is a broken file, like in the sibling stores.
+        if (hasSchema && schema < 1) throw new CodecException("mygui.error.json_invalid", "schema");
         if (schema > GuiDefinition.SCHEMA) throw new CodecException("mygui.error.schema_newer", String.valueOf(schema));
         obj = SchemaMigrator.migrate(obj, schema);
         try {

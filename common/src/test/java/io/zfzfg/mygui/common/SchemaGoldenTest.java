@@ -94,6 +94,19 @@ class SchemaGoldenTest {
     }
 
     @Test
+    void explicitSchemaZeroOrBelowIsRejectedButAMissingSchemaLoads() throws Exception {
+        String draft = resource("v0.json");
+        assertFalse(draft.contains("\"schema\""), "drafts of schema 0 have no such field");
+        // A missing schema field is a schema 0 draft and migrates as before.
+        assertEquals(GuiDefinition.SCHEMA, GuiCodec.fromJson(draft).schema);
+        for (int bogus : new int[]{0, -1}) {
+            String explicit = draft.replaceFirst("\\{", "{ \"schema\": " + bogus + ",");
+            GuiCodec.CodecException error = assertThrows(GuiCodec.CodecException.class, () -> GuiCodec.fromJson(explicit), "schema " + bogus);
+            assertEquals("mygui.error.json_invalid", error.key, "schema " + bogus);
+        }
+    }
+
+    @Test
     void oldBackgroundsKeepTheirLook() throws Exception {
         // Without a design a missing colour meant the default
         GuiDefinition.Background draft = GuiCodec.fromJson(resource("v0.json")).background;
