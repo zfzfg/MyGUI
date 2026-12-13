@@ -67,6 +67,30 @@ class NullSafetyTest {
     }
 
     @Test
+    void scrollMaxStaysNonNegativeForExtremeRects() {
+        // Hand-edited released files can carry rects the validator would reject at save time.
+        // int bottoms wrap near Integer.MAX_VALUE and used to make scrollMax negative,
+        // which breaks the client's Math.clamp(value, 0, scrollMax).
+        GuiDefinition gui = new GuiDefinition();
+        Element scroll = new Element("s", ElementType.SCROLL, new Rect(0, Integer.MAX_VALUE - 10, 10, 100));
+        Element low = new Element("c", ElementType.LABEL, new Rect(0, 0, 10, 10));
+        low.parent = "s";
+        gui.elements = new ArrayList<>(List.of(scroll, low));
+        assertEquals(0, gui.scrollMax(scroll));
+
+        Element tall = new Element("d", ElementType.LABEL, new Rect(0, Integer.MAX_VALUE - 10, 10, 200));
+        tall.parent = "s";
+        gui.elements.add(tall);
+        assertEquals(100, gui.scrollMax(scroll));
+
+        Element farScroll = new Element("f", ElementType.SCROLL, new Rect(0, 0, 10, 10));
+        Element far = new Element("e", ElementType.LABEL, new Rect(0, Integer.MAX_VALUE - 10, 10, 100));
+        far.parent = "f";
+        gui.elements = new ArrayList<>(List.of(farScroll, far));
+        assertEquals(Integer.MAX_VALUE, gui.scrollMax(farScroll));
+    }
+
+    @Test
     void expanderSkipsTemplateChildWithoutRectAndListWithoutId() {
         Element list = new Element("s", ElementType.SCROLL, new Rect(0, 0, 10, 10));
         list.list = new Element.ListConfig();

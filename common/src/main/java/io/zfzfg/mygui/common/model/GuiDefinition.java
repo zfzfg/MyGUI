@@ -27,10 +27,17 @@ public class GuiDefinition {
 
     /** How far a scroll element can scroll: from its own bottom to the lowest child. */
     public int scrollMax(Element scroll) {
-        int bottom = scroll.rect.bottom();
+        if (scroll == null || scroll.rect == null) return 0;
+        // Long arithmetic: hand-edited rects near Integer.MAX_VALUE wrap int bottoms negative,
+        // which would break the client's Math.clamp(value, 0, scrollMax).
+        long scrollBottom = (long) scroll.rect.y + scroll.rect.h;
+        long bottom = scrollBottom;
         if (elements != null) for (Element e : elements)
-            if (e != null && e.rect != null && scroll.id.equals(e.parent)) bottom = Math.max(bottom, e.rect.bottom());
-        return bottom - scroll.rect.bottom();
+            if (e != null && e.rect != null && scroll.id != null && scroll.id.equals(e.parent))
+                bottom = Math.max(bottom, (long) e.rect.y + e.rect.h);
+        long result = bottom - scrollBottom;
+        if (result <= 0) return 0;
+        return result > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) result;
     }
 
     public static class Size {
