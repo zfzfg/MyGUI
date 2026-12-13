@@ -177,6 +177,26 @@ class LookTest {
     }
 
     @Test
+    void aBrokenLookFileStillClaimsItsAlias() throws Exception {
+        TestServer t = ready();
+        save(t, shop("nether"));
+        save(t, named("market"));
+        Files.createDirectories(t.dir.resolve("look"));
+        Path broken = t.dir.resolve("look").resolve("shop.json");
+        Files.writeString(broken, "{\"alias\":\"buy\",\"skin\":\"nope\"}");
+        t.server.reload(Map.of());
+        var refused = t.server.assignAlias(TestServer.PLAYER, false, "market", "buy");
+        assertNotNull(refused);
+        assertEquals("mygui.look.alias_taken", refused.key());
+        assertFalse(Files.exists(t.dir.resolve("look").resolve("market.json")));
+        assertEquals("{\"alias\":\"buy\",\"skin\":\"nope\"}", Files.readString(broken));
+        assertNull(t.server.resolveGuiId("buy"), "a broken look does not resolve, it only reserves");
+        Files.writeString(broken, "{\"alias\":\"buy\",\"skin\":\"oak\"}");
+        t.server.reload(Map.of());
+        assertEquals("shop", t.server.resolveGuiId("buy"));
+    }
+
+    @Test
     void personalSkinSurvivesColoursAndIsNotACustomField() throws Exception {
         TestServer t = ready();
         GuiDefinition gui = shop("nether");

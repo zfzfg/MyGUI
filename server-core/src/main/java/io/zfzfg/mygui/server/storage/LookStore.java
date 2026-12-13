@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -50,9 +51,13 @@ public final class LookStore {
 
     private final Path dir;
     private final Logger log;
+    private static final Pattern ALIAS_FIELD = Pattern.compile("\"alias\"\\s*:\\s*\"([^\"]*)\"");
+
     private final Map<String, Look> cache = new HashMap<>();
     private final Map<String, String> aliasOf = new HashMap<>();
     private final Set<String> broken = new HashSet<>();
+    /** The alias a broken file still claims (id to alias), when it still reads as a valid id. */
+    private final Map<String, String> brokenAliasOf = new HashMap<>();
 
     public LookStore(Path dir, Logger log) {
         this.dir = dir;
@@ -67,6 +72,7 @@ public final class LookStore {
             cache.clear();
             aliasOf.clear();
             broken.clear();
+            brokenAliasOf.clear();
             for (Path file : files) {
                 String name = file.getFileName().toString();
                 String id = name.substring(0, name.length() - ".json".length());
@@ -74,10 +80,14 @@ public final class LookStore {
                     problems.add(name);
                     continue;
                 }
+                String json = null;
                 try {
-                    cache.put(id, parse(Files.readString(file, StandardCharsets.UTF_8)));
+                    json = Files.readString(file, StandardCharsets.UTF_8);
+                    cache.put(id, parse(json));
                 } catch (RuntimeException | IOException | StackOverflowError e) {
                     broken.add(id);
+                    String alias = json == null ? null : readableAlias(json);
+                    if (alias != null) brokenAliasOf.put(id, alias);
                     problems.add(name);
                     log.warning("Look file " + name + " is broken and stays as it is: " + e.getMessage());
                 }
@@ -99,6 +109,20 @@ public final class LookStore {
     /** The GUI this alias points at, or null. When two files claim it, the first id in order wins. */
     public synchronized String aliasOwner(String alias) {
         return alias == null ? null : aliasOf.get(alias);
+    }
+
+    /**
+     * The GUI whose broken look file still claims this alias, or null. Such an alias does not
+     * resolve, but it is not free either: once the file is repaired it belongs to this GUI again.
+     * When several broken files claim it, the first id in order wins, as in {@link #reindex()}.
+     */
+    public synchronized String brokenAliasOwner(String alias) {
+        if (alias == null) return null;
+        String owner = null;
+        for (var entry : brokenAliasOf.entrySet()) {
+            if (alias.equals(entry.getValue()) && (owner == null || entry.getKey().compareTo(owner) < 0)) owner = entry.getKey();
+        }
+        return owner;
     }
 
     public synchronized List<String> aliases() {
@@ -134,6 +158,7 @@ public final class LookStore {
             AtomicFiles.write(dir.resolve(id + ".json"), GuiCodec.GSON.toJson(root));
             cache.put(id, look);
         }
+        brokenAliasOf.remove(id);
         reindex();
     }
 
@@ -143,6 +168,7 @@ public final class LookStore {
         Files.deleteIfExists(dir.resolve(id + ".json"));
         cache.remove(id);
         broken.remove(id);
+        brokenAliasOf.remove(id);
         reindex();
     }
 
@@ -171,6 +197,21 @@ public final class LookStore {
         for (String id : ids) {
             String alias = cache.get(id).alias();
             if (alias != null) aliasOf.putIfAbsent(alias, id);
+        }
+    }
+
+    /** The alias field as far as it still reads, or null. Only a claim reservation, never an active alias. */
+    private static String readableAlias(String json) {
+        try {
+            JsonObject root = JsonParser.parseString(json).getAsJsonObject();
+            if (!root.has("alias") || root.get("alias").isJsonNull() || !root.get("alias").isJsonPrimitive()) return null;
+            String alias = root.get("alias").getAsString();
+            return Ids.isValid(alias) ? alias : null;
+        } catch (RuntimeException | StackOverflowError e) {
+            // A truncated file can still carry its alias value intact.
+            var matcher = ALIAS_FIELD.matcher(json);
+            String field = matcher.find() ? matcher.group(1) : null;
+            return field != null && Ids.isValid(field) ? field : null;
         }
     }
 

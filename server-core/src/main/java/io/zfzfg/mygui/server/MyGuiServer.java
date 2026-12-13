@@ -2591,7 +2591,9 @@ public final class MyGuiServer {
     private boolean aliasFree(String guiId, String alias) {
         if (!Ids.isValid(alias) || exists(alias)) return false;
         String owner = looks.aliasOwner(alias);
-        return owner == null || owner.equals(guiId);
+        if (owner != null) return owner.equals(guiId);
+        String brokenOwner = looks.brokenAliasOwner(alias);
+        return brokenOwner == null || brokenOwner.equals(guiId);
     }
 
     JsonArray groupList() {
