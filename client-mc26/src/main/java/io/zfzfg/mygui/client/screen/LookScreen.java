@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import io.zfzfg.mygui.client.core.BottomBarLayout;
 import io.zfzfg.mygui.client.core.GuiSkinChoice;
 import io.zfzfg.mygui.client.core.Skin;
 import io.zfzfg.mygui.client.core.Theme;
@@ -92,8 +93,11 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
             search.setResponder(v -> scroll = 0);
             addRenderableWidget(search);
         }
-        if (bar != null) createExtraField(8, height - 30, 200, Component.literal(bar),
-                "alias".equals(bar) ? 32 : Limits.MAX_GROUP_TITLE, extraText);
+        if (bar != null) {
+            var field = BottomBarLayout.look(width, height).field();
+            createExtraField(field.x(), field.y(), field.w(), Component.literal(bar),
+                    "alias".equals(bar) ? 32 : Limits.MAX_GROUP_TITLE, extraText);
+        }
         if (rows.isEmpty()) ClientSession.request(Protocol.LOOK_LIST, new JsonObject());
     }
 
@@ -124,7 +128,7 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
         ui.text(title, 8, 6, Theme.TEXT);
         ui.button(width - 70, 4, 62, 14, Tr.c("mygui.look.back"), Ui.Kind.GHOST, true, null, this::onClose);
         int top = focus == null ? 42 : 24;
-        int bottom = bar == null ? 8 : 52;
+        int bottom = bar == null ? 8 : BottomBarLayout.lookReserve(width);
         int view = Math.max(0, height - top - bottom);
         // A shorter list (filter text, larger window) must not stay scrolled past its end.
         // contentHeight is from the previous frame; typing already reset scroll in the search responder.
@@ -339,7 +343,8 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
     }
 
     private void drawBar() {
-        int y = height - 44;
+        var layout = BottomBarLayout.look(width, height);
+        int y = layout.top();
         ui.g.fill(0, y - 6, width, height, Theme.SURFACE);
         String label = switch (bar) {
             case "alias" -> Tr.s("mygui.look.alias.prompt", barId);
@@ -347,9 +352,12 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
             default -> Tr.s("mygui.look.group.create.prompt");
         };
         ui.text(ui.clip(label, 200), 8, y, Theme.TEXT);
-        ui.button(220, y + 14, 80, 14, Tr.c("mygui.look.save"), Ui.Kind.PRIMARY, true, null, this::commitBar);
-        ui.button(304, y + 14, 80, 14, Tr.c("mygui.look.cancel"), Ui.Kind.GHOST, true, null, this::clearBar);
-        if ("alias".equals(bar)) ui.button(388, y + 14, 80, 14, Tr.c("mygui.look.alias.clear"), Ui.Kind.DANGER, true, null, () -> {
+        var save = layout.save();
+        var cancel = layout.cancel();
+        var clear = layout.clear();
+        ui.button(save.x(), save.y(), save.w(), save.h(), Tr.c("mygui.look.save"), Ui.Kind.PRIMARY, true, null, this::commitBar);
+        ui.button(cancel.x(), cancel.y(), cancel.w(), cancel.h(), Tr.c("mygui.look.cancel"), Ui.Kind.GHOST, true, null, this::clearBar);
+        if ("alias".equals(bar)) ui.button(clear.x(), clear.y(), clear.w(), clear.h(), Tr.c("mygui.look.alias.clear"), Ui.Kind.DANGER, true, null, () -> {
             sendAlias(barId, null);
             clearBar();
         });
@@ -414,7 +422,8 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
     private void startBar(String kind, String id, String value) {
         bar = kind;
         barId = id;
-        createExtraField(8, height - 30, 200, Component.literal(kind),
+        var field = BottomBarLayout.look(width, height).field();
+        createExtraField(field.x(), field.y(), field.w(), Component.literal(kind),
                 "alias".equals(kind) ? 32 : Limits.MAX_GROUP_TITLE, value == null ? "" : value);
         setFocused(extra);
     }
@@ -506,7 +515,7 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
     @Override
     public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
         if (popup != null) return popup.scrolled(scrollY);
-        int view = Math.max(0, height - (focus == null ? 42 : 24) - (bar == null ? 8 : 52));
+        int view = Math.max(0, height - (focus == null ? 42 : 24) - (bar == null ? 8 : BottomBarLayout.lookReserve(width)));
         int max = Math.max(0, contentHeight - view);
         scroll = Math.max(0, Math.min(max, scroll - (int) Math.round(scrollY * 18)));
         return true;

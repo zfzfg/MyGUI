@@ -5,6 +5,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.client.core.AccessBarLayout;
+import io.zfzfg.mygui.client.core.BottomBarLayout;
 import io.zfzfg.mygui.client.core.EditLocks;
 import io.zfzfg.mygui.client.core.GuiListLayout;
 import io.zfzfg.mygui.client.core.Theme;
@@ -78,7 +79,10 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         search.setResponder(v -> scroll = 0);
         addRenderableWidget(search);
         if (accessGui != null) createAccessField(extraText);
-        else if (duplicateFrom != null) createExtraField(8, height - 36, 160, Tr.c("mygui.prop.gui_id"), 32, extraText);
+        else if (duplicateFrom != null) {
+            var field = BottomBarLayout.duplicate(width, height).field();
+            createExtraField(field.x(), field.y(), field.w(), Tr.c("mygui.prop.gui_id"), 32, extraText);
+        }
         if (rows.isEmpty()) ClientSession.request(Protocol.EDITOR_LIST, new JsonObject());
     }
 
@@ -99,7 +103,8 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         ui.checkbox(header.secondX(), 22, header.secondW(), Tr.c("mygui.list.warnings_only"), warningsOnly, () -> { warningsOnly = !warningsOnly; scroll = 0; });
         List<JsonObject> shown = filtered();
         if (shown.isEmpty()) ui.text(Tr.c("mygui.list.empty"), 8, y, Theme.TEXT_DISABLED);
-        int view = height - y - (accessGui != null || duplicateFrom != null ? 70 : 8);
+        int view = height - y - (accessGui != null ? BottomBarLayout.accessReserve(width)
+                : duplicateFrom != null ? BottomBarLayout.duplicateReserve() : 8);
         stackedButtons = buttonsStacked();
         int rowStep = stackedButtons ? 52 : 36;
         int rowHeight = stackedButtons ? 50 : 34;
@@ -281,22 +286,31 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
     }
 
     private void drawAccess() {
-        int y = height - 64;
+        var bar = BottomBarLayout.access(width, height);
+        int y = bar.top();
         ui.g.fill(0, y - 4, width, height, Theme.SURFACE);
-        ui.text(Tr.c("mygui.access.title", accessGui), 8, y, Theme.TEXT);
-        ui.button(8, y + 14, 90, 14, Tr.c("mygui.access.all"), "all".equals(accessMode) ? Ui.Kind.SELECTED : Ui.Kind.NORMAL, true, null, () -> accessMode = "all");
-        ui.button(102, y + 14, 120, 14, Tr.c("mygui.access.admin"), "admin".equals(accessMode) ? Ui.Kind.SELECTED : Ui.Kind.NORMAL, true, null, () -> accessMode = "admin");
-        ui.button(226, y + 14, 140, 14, Tr.c("mygui.prop.click_permission"), "permission".equals(accessMode) ? Ui.Kind.SELECTED : Ui.Kind.NORMAL, true, null, () -> accessMode = "permission");
-        ui.button(width - 180, y + 32, 80, 14, Tr.c("mygui.access.save"), Ui.Kind.PRIMARY, true, null, this::saveAccess);
-        ui.button(width - 96, y + 32, 80, 14, Tr.c("mygui.access.cancel"), Ui.Kind.GHOST, true, null, this::cancelAccess);
+        ui.text(ui.clip(Tr.c("mygui.access.title", accessGui).getString(), width - 16), 8, y, Theme.TEXT);
+        var all = bar.all();
+        var admin = bar.admin();
+        var permission = bar.permission();
+        var save = bar.save();
+        var cancel = bar.cancel();
+        ui.button(all.x(), all.y(), all.w(), all.h(), Tr.c("mygui.access.all"), "all".equals(accessMode) ? Ui.Kind.SELECTED : Ui.Kind.NORMAL, true, null, () -> accessMode = "all");
+        ui.button(admin.x(), admin.y(), admin.w(), admin.h(), Tr.c("mygui.access.admin"), "admin".equals(accessMode) ? Ui.Kind.SELECTED : Ui.Kind.NORMAL, true, null, () -> accessMode = "admin");
+        ui.button(permission.x(), permission.y(), permission.w(), permission.h(), Tr.c("mygui.prop.click_permission"), "permission".equals(accessMode) ? Ui.Kind.SELECTED : Ui.Kind.NORMAL, true, null, () -> accessMode = "permission");
+        ui.button(save.x(), save.y(), save.w(), save.h(), Tr.c("mygui.access.save"), Ui.Kind.PRIMARY, true, null, this::saveAccess);
+        ui.button(cancel.x(), cancel.y(), cancel.w(), cancel.h(), Tr.c("mygui.access.cancel"), Ui.Kind.GHOST, true, null, this::cancelAccess);
     }
 
     private void drawDuplicate() {
-        int y = height - 48;
+        var bar = BottomBarLayout.duplicate(width, height);
+        int y = bar.top();
         ui.g.fill(0, y - 4, width, height, Theme.SURFACE);
         ui.text(Tr.c("mygui.list.duplicate.title"), 8, y, Theme.TEXT);
-        ui.button(220, y + 12, 80, 14, Tr.c("mygui.list.duplicate.yes"), Ui.Kind.PRIMARY, true, null, this::sendDuplicate);
-        ui.button(304, y + 12, 80, 14, Tr.c("mygui.access.cancel"), Ui.Kind.GHOST, true, null, this::cancelDuplicate);
+        var duplicate = bar.duplicate();
+        var cancel = bar.cancel();
+        ui.button(duplicate.x(), duplicate.y(), duplicate.w(), duplicate.h(), Tr.c("mygui.list.duplicate.yes"), Ui.Kind.PRIMARY, true, null, this::sendDuplicate);
+        ui.button(cancel.x(), cancel.y(), cancel.w(), cancel.h(), Tr.c("mygui.access.cancel"), Ui.Kind.GHOST, true, null, this::cancelDuplicate);
     }
 
     private void open(String id) {
@@ -355,7 +369,8 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
     private void startDuplicate(String id) {
         duplicateFrom = id;
         accessGui = null;
-        createExtraField(8, height - 36, 160, Tr.c("mygui.prop.gui_id"), 32, id + "_copy");
+        var field = BottomBarLayout.duplicate(width, height).field();
+        createExtraField(field.x(), field.y(), field.w(), Tr.c("mygui.prop.gui_id"), 32, id + "_copy");
     }
 
     /** At narrow widths the field drops beside Save instead of running off screen (see AccessBarLayout). */
@@ -505,7 +520,8 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
     @Override
     public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
         if (popup != null) return popup.scrolled(scrollY);
-        int view = Math.max(0, height - 42 - (accessGui != null || duplicateFrom != null ? 70 : 8));
+        int view = Math.max(0, height - 42 - (accessGui != null ? BottomBarLayout.accessReserve(width)
+                : duplicateFrom != null ? BottomBarLayout.duplicateReserve() : 8));
         int max = Math.max(0, contentHeight - view);
         scroll = Math.max(0, Math.min(max, scroll - (int) Math.round(scrollY * 18)));
         return true;
