@@ -4,6 +4,7 @@ import io.zfzfg.mygui.client.ui.EditorLook;
 import com.mojang.blaze3d.platform.NativeImage;
 import io.zfzfg.mygui.client.core.ConverterPreviewFit;
 import io.zfzfg.mygui.client.core.ConverterScroll;
+import io.zfzfg.mygui.client.core.ImageLibrary;
 import io.zfzfg.mygui.client.core.RowScroll;
 import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.client.core.image.ImageConverter;
@@ -35,7 +36,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
-import java.util.stream.Stream;
 
 /**
  * Bild-Konverter im Spiel (Port des Item Texture Studio). Bilder kommen per Drag & Drop aufs Fenster
@@ -94,12 +94,7 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
         Path dir = libraryDir();
         try {
             Files.createDirectories(dir);
-            try (Stream<Path> files = Files.list(dir)) {
-                library = files.filter(p -> {
-                    String n = p.getFileName().toString().toLowerCase(Locale.ROOT);
-                    return n.endsWith(".png") || n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".gif") || n.endsWith(".bmp");
-                }).sorted().limit(200).toList();
-            }
+            library = new ImageLibrary(dir).files();
         } catch (IOException e) {
             library = List.of();
         }
