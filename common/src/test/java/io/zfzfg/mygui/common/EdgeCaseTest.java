@@ -208,6 +208,11 @@ class EdgeCaseTest {
                 "http://127.1/", "http://127.0.1/", "http://0x7f000001./", "http://0x/", "http://0X/", "http://0x./",
                 "http://0X./", "http://0x.0.0.1/"})
             assertFalse(CommandText.isWebUrl(bad), bad);
+        // Bracketed IP literals stay out too, even with a canonical IPv4 tail or a port.
+        for (String bad : new String[]{"http://[::1]/", "http://[::ffff:127.0.0.1]/", "https://[2001:db8::1]/",
+                "http://[::1]:8080/"})
+            assertFalse(CommandText.isWebUrl(bad), bad);
+        assertTrue(CommandText.isWebUrl("https://example.com:8080/a:b"), "a port and a colon in the path stay allowed");
         assertTrue(CommandText.isWebUrl("https://example.com/"));
         assertTrue(CommandText.isWebUrl("http://127.0.0.1/"));
         assertTrue(CommandText.isWebUrl("http://123.example.com/"));
