@@ -637,6 +637,20 @@ class ValidatorRulesTest {
         rejected("mygui.validation.input_unknown", reading("give a").andThen(g -> g.elements.getLast().action.confirm = "{input.nothing}"));
     }
 
+    @Test
+    void confirmYesAndConfirmNoCheckTheFieldsTheyShow() {
+        accepted(SLIDER.andThen(reading("give a")).andThen(g -> g.elements.getLast().action.confirmYes = "Sure, {input.e}?"));
+        accepted(SLIDER.andThen(reading("give a")).andThen(g -> g.elements.getLast().action.confirmNo = "Keep {input.e}"));
+        rejected("mygui.validation.input_unknown", reading("give a").andThen(g -> g.elements.getLast().action.confirmYes = "{input.nothing}"));
+        rejected("mygui.validation.input_unknown", reading("give a").andThen(g -> g.elements.getLast().action.confirmNo = "{input.nothing}"));
+        accepted(g -> {
+            first(g).id = "amt";
+            SLIDER.andThen(reading("give a")).accept(g);
+            g.elements.getLast().action.confirmYes = "Sure, {input.amt}?";
+            g.elements.getLast().action.confirmNo = "Keep {input.amt}";
+        });
+    }
+
     private static Consumer<GuiDefinition> rowButton(String command) {
         return g -> {
             Element list = new Element("s", ElementType.SCROLL, new Rect(0, 0, 50, 50));
@@ -662,6 +676,8 @@ class ValidatorRulesTest {
         rejected(outside, reading("give a").andThen(g -> g.elements.getLast().action.more = List.of("give {row.rank}")));
         rejected(outside, reading("give a").andThen(g -> g.elements.getLast().action.feedback = "Hi {row.name}"));
         rejected(outside, reading("give a").andThen(g -> g.elements.getLast().action.confirm = "{row.rank}?"));
+        rejected(outside, reading("give a").andThen(g -> g.elements.getLast().action.confirmYes = "{row.rank}?"));
+        rejected(outside, reading("give a").andThen(g -> g.elements.getLast().action.confirmNo = "{row.rank}?"));
 
         GuiDefinition standalone = gui();
         reading("give {row.name}").accept(standalone);
@@ -684,6 +700,8 @@ class ValidatorRulesTest {
         // Dialog texts only show a row value, so inside a list any row field is fine there
         accepted(rowButton("give {row.name}").andThen(g -> g.elements.getLast().action.feedback = "Hi {row.name}, {row.value}"));
         accepted(rowButton("give {row.rank}").andThen(g -> g.elements.getLast().action.confirm = "Give to {row.name}?"));
+        accepted(rowButton("give {row.name}").andThen(g -> g.elements.getLast().action.confirmYes = "Give to {row.name}?"));
+        accepted(rowButton("give {row.name}").andThen(g -> g.elements.getLast().action.confirmNo = "Keep {row.value}"));
     }
 
     @Test

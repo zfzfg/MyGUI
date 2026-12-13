@@ -272,7 +272,11 @@ public final class GuiValidator {
         if (ids.size() > Limits.MAX_INPUTS_PER_ACTION) out.add(new ValidationIssue(id, "mygui.validation.input_too_many", Limits.MAX_INPUTS_PER_ACTION));
         for (String ref : ids) inputRef(out, id, ref, gui, !call);
         // Only shown, so it may read any field. Other placeholders were never resolved here and stay plain text.
-        for (String ref : new LinkedHashSet<>(Placeholders.inputIds(a.confirm))) inputRef(out, id, ref, gui, false);
+        Set<String> shown = new LinkedHashSet<>();
+        shown.addAll(Placeholders.inputIds(a.confirm));
+        shown.addAll(Placeholders.inputIds(a.confirmYes));
+        shown.addAll(Placeholders.inputIds(a.confirmNo));
+        for (String ref : shown) inputRef(out, id, ref, gui, false);
     }
 
     private static void inputRef(List<ValidationIssue> out, String id, String ref, GuiDefinition gui, boolean inCommand) {
@@ -412,7 +416,7 @@ public final class GuiValidator {
     /**
      * A row value only fills on a list template click, and a command there only ever reads the name and the rank.
      * Anything else would be saved but could never run, because the server drops such a click, so it is reported here.
-     * Feedback and confirm only show a value, so there any row field is fine inside a list.
+     * Feedback and the confirm texts only show a value, so there any row field is fine inside a list.
      */
     private static void rowPlaceholders(List<ValidationIssue> out, String id, Element e, GuiDefinition gui, Action a) {
         boolean inList = inList(e, gui);
@@ -423,7 +427,7 @@ public final class GuiValidator {
             }
         }
         if (!inList) {
-            for (String text : new String[]{a.feedback, a.confirm}) {
+            for (String text : new String[]{a.feedback, a.confirm, a.confirmYes, a.confirmNo}) {
                 String bad = badRow(text, false);
                 if (bad != null) out.add(new ValidationIssue(id, "mygui.validation.placeholder_row_outside", bad));
             }
