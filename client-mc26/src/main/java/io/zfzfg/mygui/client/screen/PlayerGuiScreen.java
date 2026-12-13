@@ -232,7 +232,7 @@ public final class PlayerGuiScreen extends Screen {
                 keyHint = null;
             }
         }
-        if (mayCustomize && previewParent == null && !versionPreview) {
+        if (mayCustomize && previewParent == null && !versionPreview && (hov == null || !overDesignButton(mouseX, mouseY))) {
             ui.button(width - 74, 4, 66, 14, Tr.c("mygui.look.design"), Ui.Kind.NORMAL, true, Tr.c("mygui.look.design.tip"),
                     () -> {
                         // Comes back here, and the server's open GUI stays valid so a new design arrives right away
@@ -285,6 +285,11 @@ public final class PlayerGuiScreen extends Screen {
         return null;
     }
 
+    /** The Design button in the top-right corner. An interactive GUI element under it keeps clicks and its tooltip. */
+    private boolean overDesignButton(double x, double y) {
+        return x >= width - 74 && x < width - 74 + 66 && y >= 4 && y < 4 + 14;
+    }
+
     private Element interactiveAt(double x, double y) {
         for (int i = gui.elements.size() - 1; i >= 0; i--) {
             Element e = gui.elements.get(i);
@@ -300,9 +305,10 @@ public final class PlayerGuiScreen extends Screen {
             if (!ui.click(event)) popup = null;
             return true;
         }
-        if (ui.click(event)) return true;
         double gx = (event.x() - ox) / scale, gy = (event.y() - oy) / scale;
         Element e = interactiveAt(gx, gy);
+        // An interactive element under the Design button keeps the click, also for right-clicks.
+        if ((e == null || !overDesignButton(event.x(), event.y())) && ui.click(event)) return true;
         state.focusedInput = null;
         if (e == null) return super.mouseClicked(event, doubleClick);
         if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
