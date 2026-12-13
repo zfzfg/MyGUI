@@ -904,7 +904,7 @@ public final class MyGuiServer {
         } catch (IOException e) {
             platform.logger().warning("Storage error: " + e.getMessage());
             error(player, env, "mygui.error.storage");
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | StackOverflowError e) {
             // Whatever a packet triggers stays here: the sender gets an answer and the next packet works
             platform.logger().log(Level.SEVERE, "Failed to handle " + env.type() + " from " + platform.name(player), e);
             error(player, env, "mygui.error.internal");
@@ -1103,7 +1103,7 @@ public final class MyGuiServer {
         long start = System.nanoTime();
         try {
             result = target.handler().handle(context);
-        } catch (RuntimeException | LinkageError e) {
+        } catch (RuntimeException | LinkageError | StackOverflowError e) {
             // Plugin code: it must not take the packet handling down with it
             platform.logger().log(Level.WARNING, "Action " + ref + " of " + target.owner() + " failed on " + gui.id + "/" + element.id + " for " + platform.name(session.player), e);
             logClick(session, element, "call", ref, "error");
@@ -1149,7 +1149,7 @@ public final class MyGuiServer {
         long start = System.nanoTime();
         try {
             future = target.async().handle(context);
-        } catch (RuntimeException | LinkageError e) {
+        } catch (RuntimeException | LinkageError | StackOverflowError e) {
             callFailed(session, env, gui, element, ref, target, e);
             return;
         } finally {
@@ -1643,7 +1643,7 @@ public final class MyGuiServer {
             dataSources.get(name).ifPresent(source -> {
                 try {
                     source.columns().stream().filter(Placeholders::isValidSyntax).forEach(columns::add);
-                } catch (RuntimeException | LinkageError e) {
+                } catch (RuntimeException | LinkageError | StackOverflowError e) {
                     // A foreign source must not take the editor down
                     platform.logger().warning("Data source " + name + " failed to list its columns: " + e);
                 }
@@ -1693,7 +1693,7 @@ public final class MyGuiServer {
                     if (info.sample() != null) row.addProperty("sample", info.sample());
                     out.add(row);
                 }
-            } catch (RuntimeException | LinkageError e) {
+            } catch (RuntimeException | LinkageError | StackOverflowError e) {
                 // A foreign source must not take the editor down
                 platform.logger().warning("Value source of " + extension.owner() + " failed to list its values: " + e);
             }
@@ -2317,7 +2317,7 @@ public final class MyGuiServer {
             // One broken GUI or data source must not stop the refresh for every other player
             try {
                 refreshSession(session);
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | StackOverflowError e) {
                 platform.logger().warning("Live refresh failed for " + session.openGui + ": " + e);
             }
         }
@@ -2425,7 +2425,7 @@ public final class MyGuiServer {
                 } else {
                     sendOpen(session, live, true, session.openedByServer, false, 0, session.params);
                 }
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | StackOverflowError e) {
                 platform.logger().warning("Refresh failed for " + guiId + " player " + session.player + ": " + e);
             }
         }

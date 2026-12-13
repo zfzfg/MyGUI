@@ -264,7 +264,7 @@ public final class PlayerView {
             return ListExpander.inSlots(copy, scroll.list.slots, slot -> {
                 if (bridge != null) bridge.logger().warning("Data source " + scroll.list.source + " returned a row without a free slot: " + slot);
             });
-        } catch (RuntimeException | LinkageError e) {
+        } catch (RuntimeException | LinkageError | StackOverflowError e) {
             if (bridge != null) bridge.logger().warning("Data source " + scroll.list.source + " failed: " + e);
             return List.of();
         } finally {

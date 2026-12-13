@@ -31,6 +31,8 @@ final class FakePlatform implements PlatformBridge {
     boolean explode, failRunnableCommands;
     /** Players whose sends fail, to prove one broken session does not stop the others. */
     final Set<UUID> failSendFor = new HashSet<>();
+    /** Players whose sends overflow the stack, for the same isolation proof with an {@code Error}. */
+    final Set<UUID> overflowSendFor = new HashSet<>();
     boolean mainThread = true;
     /** Everything logged at warning or above. */
     final List<String> warnings = new ArrayList<>();
@@ -71,6 +73,7 @@ final class FakePlatform implements PlatformBridge {
     public String serverType() { return "test-platform"; }
     public void send(UUID player, byte[] payload) {
         if (failSendFor.contains(player)) throw new IllegalStateException("boom");
+        if (overflowSendFor.contains(player)) throw new StackOverflowError("boom");
         sent.add(payload);
         sentTo.computeIfAbsent(player, id -> new ArrayList<>()).add(payload);
     }

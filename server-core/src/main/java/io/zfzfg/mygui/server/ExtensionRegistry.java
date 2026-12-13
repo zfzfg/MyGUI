@@ -184,7 +184,7 @@ public final class ExtensionRegistry {
         try {
             String value = extension.values.value(Placeholders.extKey(key), context);
             return Placeholders.clip(value, Limits.MAX_TEXT_LENGTH);
-        } catch (RuntimeException | LinkageError e) {
+        } catch (RuntimeException | LinkageError | StackOverflowError e) {
             if (mayLog("fail " + extension.namespace)) logger.warning("Value source of " + extension.owner + " failed on " + key + ": " + e);
             return null;
         } finally {

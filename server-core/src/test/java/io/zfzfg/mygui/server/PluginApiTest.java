@@ -657,6 +657,17 @@ class PluginApiTest {
     }
 
     @Test
+    void aStackOverflowingValueSourceDoesNotBreakTheView() throws Exception {
+        ext.values((key, context) -> {
+            throw new StackOverflowError("boom");
+        });
+        open(gui("shop", label("a {ext:demo.x} b"), go()), null);
+        assertEquals("a {ext:demo.x} b", lastView().find("label").orElseThrow().text);
+        open(gui("shop", label("{ext:demo.y}"), go()), null);
+        assertEquals(1, t.platform.warnings.stream().filter(w -> w.contains("Demo")).count(), "one line, not one per view");
+    }
+
+    @Test
     void aSlowValueSourceIsLogged() throws Exception {
         ext.values((key, context) -> {
             sleep(ExtensionRegistry.SLOW_MS + 20);
@@ -701,6 +712,20 @@ class PluginApiTest {
         assertTrue(lastView().find(ListExpander.rowId("pick", 0)).isEmpty());
         assertEquals(OpenResult.OK, api.open(P, "shop", Map.of("slow", "1")));
         assertTrue(t.platform.warnings.stream().anyMatch(w -> w.contains("demo-rows") && w.contains(" ms")), t.platform.warnings.toString());
+    }
+
+    @Test
+    void aStackOverflowingDataSourceShowsAnEmptyList() throws Exception {
+        ext.list(new DataSource() {
+            @Override
+            public String name() { return "demo-rows"; }
+            @Override
+            public List<Map<String, String>> fetch(UUID player, int limit) { throw new StackOverflowError("boom"); }
+        });
+        assertDoesNotThrow(() -> open(listGui(Map.of("a", "{row.name}")), null));
+        assertTrue(lastView().find("box").isPresent());
+        assertTrue(lastView().find(ListExpander.rowId("pick", 0)).isEmpty());
+        assertTrue(t.platform.warnings.stream().anyMatch(w -> w.contains("demo-rows") && w.contains("failed")), t.platform.warnings.toString());
     }
 
     // ---- Registry
@@ -836,6 +861,47 @@ class PluginApiTest {
     }
 
     @Test
+    void aStackOverflowingCatalogStaysLocal() throws Exception {
+        ext.values(new ValueSource() {
+            @Override
+            public String value(String key, ValueContext context) {
+                return null;
+            }
+
+            @Override
+            public List<io.zfzfg.mygui.api.ValueInfo> catalog() {
+                return List.of(new io.zfzfg.mygui.api.ValueInfo("health", "Health", "20"));
+            }
+        });
+        api.register("Bad", "bad").values(new ValueSource() {
+            @Override
+            public String value(String key, ValueContext context) {
+                return null;
+            }
+
+            @Override
+            public List<io.zfzfg.mygui.api.ValueInfo> catalog() {
+                throw new StackOverflowError("boom");
+            }
+        });
+        ext.list(new DataSource() {
+            @Override
+            public String name() { return "demo-columns"; }
+            @Override
+            public List<Map<String, String>> fetch(UUID player, int limit) { return List.of(); }
+            @Override
+            public List<String> columns() { throw new StackOverflowError("boom"); }
+        });
+        t.platform.perms.add(Permissions.CREATOR);
+        assertDoesNotThrow(() -> t.receive(Protocol.EDITOR_LIST, new JsonObject()));
+        assertEquals(Protocol.EDITOR_LIST_RESULT, t.last().type());
+        JsonObject catalog = t.last().obj("catalog");
+        assertTrue(catalog.getAsJsonObject("sources").has("demo-columns"));
+        assertEquals(0, catalog.getAsJsonObject("sources").getAsJsonArray("demo-columns").size());
+        assertEquals("[{\"key\":\"ext:demo.health\",\"label\":\"Health\",\"sample\":\"20\"}]", catalog.get("values").toString());
+    }
+
+    @Test
     void refreshIsOncePerTickAndOnlyForMarkedSessions() throws Exception {
         AtomicInteger builds = new AtomicInteger();
         ext.values(new ValueSource() {
@@ -883,6 +949,56 @@ class PluginApiTest {
         click("shop", "nothing", null);
         assertEquals("one", lastView().find("label").orElseThrow().text);
         assertTrue(sent(Protocol.GUI_UPDATE).isEmpty(), "same value, nothing to send");
+    }
+
+    @Test
+    void aStackOverflowingSourceDoesNotStopTheRefreshOfOthers() throws Exception {
+        ext.list(new DataSource() {
+            @Override
+            public String name() { return "demo-rows"; }
+            @Override
+            public List<Map<String, String>> fetch(UUID player, int limit) { throw new StackOverflowError("boom"); }
+        });
+        UUID other = TestServer.OTHER;
+        t.helloAs(other);
+        store(listGui(Map.of("a", "{row.name}")), gui("other", label("Online: {online}")));
+        assertEquals(OpenResult.OK, api.open(P, "shop", null));
+        assertEquals(OpenResult.OK, api.open(other, "other", null));
+
+        t.platform.online = 9;
+        api.refresh(P);
+        api.refresh(other);
+        assertDoesNotThrow(() -> t.server.tick());
+
+        Envelope update = t.lastTo(other);
+        assertEquals(Protocol.GUI_UPDATE, update.type());
+        assertEquals("Online: 9", update.body().getAsJsonObject("values").getAsJsonObject("label").get("text").getAsString());
+    }
+
+    @Test
+    void aStackOverflowInOneRefreshStaysInThatSession() throws Exception {
+        open(gui("shop", label("Online: {online}")), null);
+        t.platform.online = 9;
+        t.platform.overflowSendFor.add(P);
+        api.refresh(P);
+        assertDoesNotThrow(() -> t.server.tick());
+        assertTrue(t.platform.warnings().stream().anyMatch(w -> w.contains("Live refresh failed for shop")), t.platform.warnings().toString());
+        assertEquals(List.of(), t.platform.severe);
+    }
+
+    @Test
+    void refreshOpenContinuesWhenOneSendOverflows() throws Exception {
+        UUID other = TestServer.OTHER;
+        t.helloAs(other);
+        store(gui("shop", label("x")));
+        assertEquals(OpenResult.OK, api.open(P, "shop", null));
+        assertEquals(OpenResult.OK, api.open(other, "shop", null));
+
+        t.platform.overflowSendFor.add(P);
+        assertDoesNotThrow(() -> t.server.refreshOpen("shop"));
+        assertEquals(Protocol.GUI_OPEN, t.lastTo(other).type());
+        assertTrue(t.platform.warnings().stream().anyMatch(w -> w.contains("Refresh failed for shop")), t.platform.warnings().toString());
+        assertEquals(List.of(), t.platform.severe);
     }
 
     @Test
