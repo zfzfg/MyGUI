@@ -234,7 +234,7 @@ class EdgeCaseTest {
         assertNull(env.str("list"));
         assertNull(env.str("missing"));
         assertNull(env.str("nothing"));
-        assertEquals("12", env.str("num"));
+        assertNull(env.str("num"));
         assertEquals(12, env.integer("num", -1));
         assertEquals(-1, env.integer("text", -1));
         assertEquals(-1, env.integer("list", -1));

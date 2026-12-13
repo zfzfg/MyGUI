@@ -3,6 +3,7 @@ package io.zfzfg.mygui.common.protocol;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Limits;
 
@@ -10,6 +11,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -61,16 +63,28 @@ public final class EnvelopeCodec {
         if (!tree.isJsonObject()) throw new ProtocolException("not an object");
         if (depth(tree, 0) > MAX_DEPTH) throw new ProtocolException("json too deep");
         JsonObject root = tree.getAsJsonObject();
+        if (!(root.get("p") instanceof JsonPrimitive pField) || !pField.isNumber())
+            throw new ProtocolException("invalid header");
+        int p;
         try {
-            int p = root.get("p").getAsInt();
-            String t = root.get("t").getAsString();
-            String id = root.has("id") && root.get("id").isJsonPrimitive() ? root.get("id").getAsString() : null;
-            JsonObject body = root.has("body") && root.get("body").isJsonObject() ? root.getAsJsonObject("body") : new JsonObject();
-            if (t.length() > 64 || (id != null && id.length() > 64)) throw new ProtocolException("header too long");
-            return new Envelope(p, t, id, body);
-        } catch (RuntimeException e) {
+            var value = new BigDecimal(pField.getAsNumber().toString());
+            if (value.stripTrailingZeros().scale() > 0) throw new ProtocolException("invalid header");
+            p = value.intValueExact();
+        } catch (NumberFormatException | ArithmeticException e) {
             throw new ProtocolException("invalid header");
         }
+        if (!(root.get("t") instanceof JsonPrimitive tField) || !tField.isString())
+            throw new ProtocolException("invalid header");
+        String t = tField.getAsString();
+        String id = null;
+        if (root.has("id")) {
+            if (!(root.get("id") instanceof JsonPrimitive idField) || !idField.isString())
+                throw new ProtocolException("invalid header");
+            id = idField.getAsString();
+        }
+        JsonObject body = root.has("body") && root.get("body").isJsonObject() ? root.getAsJsonObject("body") : new JsonObject();
+        if (t.length() > 64 || (id != null && id.length() > 64)) throw new ProtocolException("header too long");
+        return new Envelope(p, t, id, body);
     }
 
     private static int depth(JsonElement e, int d) {

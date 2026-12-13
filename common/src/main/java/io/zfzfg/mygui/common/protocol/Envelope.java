@@ -3,6 +3,9 @@ package io.zfzfg.mygui.common.protocol;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+
+import java.math.BigDecimal;
 
 /**
  * Umschlag jeder Nachricht: {@code {"p":1,"t":"gui.open","id":"…","body":{…}}}.
@@ -34,14 +37,17 @@ public record Envelope(int protocol, String type, String id, JsonObject body) {
 
     public String str(String key) {
         JsonElement e = body.get(key);
-        return e != null && e.isJsonPrimitive() ? e.getAsString() : null;
+        return e instanceof JsonPrimitive p && p.isString() ? p.getAsString() : null;
     }
 
     public int integer(String key, int fallback) {
         JsonElement e = body.get(key);
+        if (!(e instanceof JsonPrimitive p) || !p.isNumber()) return fallback;
         try {
-            return e != null && e.isJsonPrimitive() ? e.getAsInt() : fallback;
-        } catch (NumberFormatException ex) {
+            var value = new BigDecimal(p.getAsNumber().toString());
+            if (value.stripTrailingZeros().scale() > 0) return fallback;
+            return value.intValueExact();
+        } catch (NumberFormatException | ArithmeticException ex) {
             return fallback;
         }
     }

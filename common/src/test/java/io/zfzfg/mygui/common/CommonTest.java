@@ -234,6 +234,39 @@ class CommonTest {
     }
 
     @Test
+    void envelopeReadersRefuseWrongTypes() {
+        JsonObject body = new JsonObject();
+        body.addProperty("name", "shop");
+        body.addProperty("num", 123);
+        body.addProperty("flag", true);
+        body.addProperty("textnum", "5");
+        body.addProperty("frac", 1.9);
+        body.addProperty("whole", 12.0);
+        body.addProperty("huge", 9_999_999_999L);
+        body.add("list", new com.google.gson.JsonArray());
+        body.add("nothing", com.google.gson.JsonNull.INSTANCE);
+        Envelope env = new Envelope(1, "t", null, body);
+        assertEquals("shop", env.str("name"));
+        assertNull(env.str("num"));
+        assertNull(env.str("flag"));
+        assertNull(env.str("list"));
+        assertNull(env.str("nothing"));
+        assertNull(env.str("missing"));
+        assertEquals(123, env.integer("num", -1));
+        assertEquals(12, env.integer("whole", -1));
+        assertEquals(-1, env.integer("textnum", -1));
+        assertEquals(-1, env.integer("frac", -1));
+        assertEquals(-1, env.integer("flag", -1));
+        assertEquals(-1, env.integer("name", -1));
+        assertEquals(-1, env.integer("huge", -1));
+        assertEquals(-1, env.integer("list", -1));
+        assertEquals(-1, env.integer("nothing", -1));
+        assertEquals(-1, env.integer("missing", -1));
+        assertEquals("r9", Envelope.reply(env.withId("r9"), "t2", body).id());
+        assertEquals("t2", Envelope.reply(env.withId("r9"), "t2", body).type());
+    }
+
+    @Test
     void envelopeRejectsBadPackets() {
         assertThrows(EnvelopeCodec.ProtocolException.class, () -> EnvelopeCodec.decode(new byte[]{0}, 100));
         assertThrows(EnvelopeCodec.ProtocolException.class, () -> EnvelopeCodec.decode(new byte[]{4, '{', '}'}, 100));

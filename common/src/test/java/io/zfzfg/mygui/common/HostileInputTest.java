@@ -94,7 +94,11 @@ class HostileInputTest {
 
     @Test
     void headerFieldsWithTheWrongTypeAreRefused() {
-        for (String json : new String[]{"{}", "[]", "1", "null", "\"x\"", "{\"p\":[],\"t\":\"x\"}", "{\"p\":1}", "{\"p\":1,\"t\":{}}", "{\"p\":\"a\",\"t\":\"x\"}", "{\"p\":1,\"t\":null}"})
+        for (String json : new String[]{"{}", "[]", "1", "null", "\"x\"", "{\"p\":[],\"t\":\"x\"}", "{\"p\":1}", "{\"p\":1,\"t\":{}}", "{\"p\":\"a\",\"t\":\"x\"}", "{\"p\":1,\"t\":null}",
+                "{\"p\":\"7\",\"t\":\"x\"}", "{\"p\":7.9,\"t\":\"x\"}", "{\"p\":true,\"t\":\"x\"}", "{\"p\":null,\"t\":\"x\"}",
+                "{\"p\":9999999999,\"t\":\"x\"}", "{\"p\":1e999,\"t\":\"x\"}",
+                "{\"p\":7,\"t\":7}", "{\"p\":7,\"t\":true}", "{\"p\":7,\"t\":[]}",
+                "{\"p\":7,\"t\":\"x\",\"id\":7}", "{\"p\":7,\"t\":\"x\",\"id\":true}", "{\"p\":7,\"t\":\"x\",\"id\":null}", "{\"p\":7,\"t\":\"x\",\"id\":[]}"})
             assertThrows(EnvelopeCodec.ProtocolException.class, () -> EnvelopeCodec.decode(plainPacket(json), Limits.MAX_SERVERBOUND_PACKET), json);
     }
 
