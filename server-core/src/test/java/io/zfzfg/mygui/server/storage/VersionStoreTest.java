@@ -15,9 +15,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
@@ -123,6 +125,105 @@ class VersionStoreTest {
         assertEquals(2, versions.latestNumber("shop"), "the next save does not reuse the oversized number");
         assertEquals("two", versions.get("shop", 2).orElseThrow().title);
         assertEquals(GuiStore.MAX_STORED_BYTES + 1L, Files.size(oversized), "the oversized file is never overwritten");
+    }
+
+    /** The same unchanged broken file warns once per store, however often and from wherever it is read. */
+    @Test
+    void anUnreadableVersionFileWarnsOnceUntilItChanges() throws Exception {
+        release("one");
+
+        Logger log = Logger.getLogger("test-unreadable-version-warns-once");
+        log.setUseParentHandlers(false);
+        List<String> warnings = Collections.synchronizedList(new ArrayList<>());
+        Handler handler = new Handler() {
+            @Override public void publish(LogRecord record) { warnings.add(record.getMessage()); }
+            @Override public void flush() {}
+            @Override public void close() {}
+        };
+        log.addHandler(handler);
+        try {
+            GuiStore freshGuis = new GuiStore(root.resolve("guis"), log);
+            freshGuis.loadAll();
+            VersionStore store = new VersionStore(root.resolve("versions"), log);
+            store.loadAndAdopt(freshGuis);
+
+            Path file = folder().resolve("1.json");
+            FileTime first = FileTime.from(Instant.parse("2020-01-01T00:00:00Z"));
+            Files.writeString(file, "{ broken");
+            Files.setLastModifiedTime(file, first);
+
+            assertTrue(store.get("shop", 1).isEmpty());
+            assertTrue(store.latest("shop").isEmpty());
+            assertTrue(store.released("shop").isEmpty());
+            assertTrue(store.knownTuples("shop").isEmpty(), "knownTuples reads the same file as latest and released");
+            assertEquals(VersionStore.Status.SAVED,
+                    store.save(gui("two"), null, "u", "n", false, null, freshGuis::save).status(),
+                    "the save reads the latest version again as its diff baseline");
+            assertEquals("{ broken", Files.readString(file), "repeated reads leave the file untouched");
+            assertEquals(1, unreadableWarnings(warnings), warnings.toString());
+
+            Files.writeString(file, "{ broken, changed");
+            Files.setLastModifiedTime(file, FileTime.from(Instant.parse("2020-01-02T00:00:00Z")));
+            assertTrue(store.get("shop", 1).isEmpty());
+            assertEquals(2, unreadableWarnings(warnings), warnings.toString());
+
+            Files.writeString(file, GuiCodec.toPrettyJson(gui("one")));
+            Files.setLastModifiedTime(file, FileTime.from(Instant.parse("2020-01-03T00:00:00Z")));
+            assertEquals("one", store.get("shop", 1).orElseThrow().title, "a repaired file reads normally");
+            assertEquals(2, unreadableWarnings(warnings), warnings.toString());
+
+            Files.writeString(file, "{ broken");
+            Files.setLastModifiedTime(file, first);
+            assertTrue(store.get("shop", 1).isEmpty());
+            assertEquals(3, unreadableWarnings(warnings), warnings.toString());
+        } finally {
+            log.removeHandler(handler);
+        }
+    }
+
+    /** An oversized file warns once per unchanged fingerprint; a new mtime alone is a changed file. */
+    @Test
+    void anOversizedVersionFileWarnsOnceUntilItChanges() throws Exception {
+        release("one");
+
+        Logger log = Logger.getLogger("test-oversized-version-warns-once");
+        log.setUseParentHandlers(false);
+        List<String> warnings = Collections.synchronizedList(new ArrayList<>());
+        Handler handler = new Handler() {
+            @Override public void publish(LogRecord record) { warnings.add(record.getMessage()); }
+            @Override public void flush() {}
+            @Override public void close() {}
+        };
+        log.addHandler(handler);
+        try {
+            GuiStore freshGuis = new GuiStore(root.resolve("guis"), log);
+            freshGuis.loadAll();
+            VersionStore store = new VersionStore(root.resolve("versions"), log);
+            store.loadAndAdopt(freshGuis);
+
+            Path file = folder().resolve("1.json");
+            String valid = GuiCodec.toPrettyJson(gui("one"));
+            String oversized = valid + " ".repeat(GuiStore.MAX_STORED_BYTES + 1 - valid.length());
+            Files.writeString(file, oversized);
+            Files.setLastModifiedTime(file, FileTime.from(Instant.parse("2020-01-01T00:00:00Z")));
+
+            assertTrue(store.get("shop", 1).isEmpty());
+            assertTrue(store.latest("shop").isEmpty());
+            assertTrue(store.released("shop").isEmpty());
+            assertTrue(store.knownTuples("shop").isEmpty());
+            assertEquals(1, unreadableWarnings(warnings), warnings.toString());
+            assertEquals(GuiStore.MAX_STORED_BYTES + 1L, Files.size(file), "the oversized file is never overwritten");
+
+            Files.setLastModifiedTime(file, FileTime.from(Instant.parse("2020-01-02T00:00:00Z")));
+            assertTrue(store.get("shop", 1).isEmpty());
+            assertEquals(2, unreadableWarnings(warnings), warnings.toString());
+        } finally {
+            log.removeHandler(handler);
+        }
+    }
+
+    private static long unreadableWarnings(List<String> warnings) {
+        return warnings.stream().filter(w -> w != null && w.startsWith("Version shop/1 unreadable")).count();
     }
 
     @Test

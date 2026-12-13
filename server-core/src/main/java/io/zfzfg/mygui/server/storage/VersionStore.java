@@ -21,10 +21,12 @@ import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -85,6 +87,10 @@ public final class VersionStore {
     private final Path dir;
     private final Logger log;
     private final Map<String, Index> indexes = new TreeMap<>();
+    /** Fingerprint of each version file already reported unreadable, keyed by {@code id/version}. */
+    private final Map<String, ReportedUnreadable> reportedUnreadable = new HashMap<>();
+
+    private record ReportedUnreadable(long size, FileTime modified) {}
 
     public VersionStore(Path dir, Logger log) {
         this.dir = dir;
@@ -516,6 +522,7 @@ public final class VersionStore {
         }
         // Only after the folder is gone: a failed delete must keep the history in memory, matching the files.
         indexes.remove(id);
+        reportedUnreadable.keySet().removeIf(key -> key.startsWith(id + "/"));
         return had;
     }
 
@@ -660,18 +667,41 @@ public final class VersionStore {
 
     private Optional<GuiDefinition> read(String id, int version) {
         Path file = file(id, version);
-        if (!Files.exists(file)) return Optional.empty();
+        String key = id + "/" + version;
+        if (!Files.exists(file)) {
+            reportedUnreadable.remove(key);
+            return Optional.empty();
+        }
+        // Captured before the read, so a file changed while reading is not mistaken for the reported one.
+        ReportedUnreadable current = fingerprint(file);
         try {
             // Same stored-file bound as GuiStore: refuse by size before reading whole.
             // The file and its number stay; an oversized version simply reads empty.
             if (Files.size(file) > GuiStore.MAX_STORED_BYTES) {
-                log.warning("Version " + id + "/" + version + " unreadable: larger than " + GuiStore.MAX_STORED_BYTES + " bytes");
+                warnUnreadable(key, id, version, current, "larger than " + GuiStore.MAX_STORED_BYTES + " bytes");
                 return Optional.empty();
             }
-            return Optional.of(GuiCodec.fromJson(AtomicFiles.readString(file)));
+            Optional<GuiDefinition> gui = Optional.of(GuiCodec.fromJson(AtomicFiles.readString(file)));
+            reportedUnreadable.remove(key);
+            return gui;
         } catch (IOException | GuiCodec.CodecException e) {
-            log.warning("Version " + id + "/" + version + " unreadable: " + e.getMessage());
+            warnUnreadable(key, id, version, current, e.getMessage());
             return Optional.empty();
+        }
+    }
+
+    /** Warns once per unchanged unreadable file; a changed size or mtime is a new file and warns again. */
+    private void warnUnreadable(String key, String id, int version, ReportedUnreadable current, String detail) {
+        if (current != null && current.equals(reportedUnreadable.get(key))) return;
+        log.warning("Version " + id + "/" + version + " unreadable: " + detail);
+        if (current != null) reportedUnreadable.put(key, current);
+    }
+
+    private static ReportedUnreadable fingerprint(Path file) {
+        try {
+            return new ReportedUnreadable(Files.size(file), Files.getLastModifiedTime(file));
+        } catch (IOException | RuntimeException e) {
+            return null;
         }
     }
 
