@@ -36,6 +36,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -834,6 +835,71 @@ class MyGuiServerTest {
         server.tick();
 
         assertEquals(List.of(Protocol.GUI_UPDATE), sentTypesSince(mark));
+    }
+
+    @Test
+    void oversizedLiveRefreshClosesGuiInsteadOfAdoptingUndeliveredView() throws Exception {
+        // The list grows past the clientbound packet limit. The refresh must not adopt the new
+        // view the client never received: it closes the GUI, so a click on the row the client
+        // still shows cannot run the new row's command.
+        platform.perms.add(Permissions.CREATOR);
+        platform.perms.add(Permissions.COMMAND_CONSOLE);
+        platform.perms.add(Permissions.PUBLIC);
+        hello();
+        AtomicReference<List<Map<String, String>>> rows = new AtomicReference<>(
+                List.of(Map.of("rank", "1", "name", "Alice", "value", "500")));
+        server.registerDataSource(new DataSource() {
+            @Override
+            public String name() { return "volatile_rows"; }
+            @Override
+            public List<Map<String, String>> fetch(UUID player, int limit) { return rows.get(); }
+        });
+
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = "volatile_list";
+        Element scroll = new Element("volatile_scroll", ElementType.SCROLL, new Rect(10, 10, 120, 80));
+        scroll.list = new Element.ListConfig("volatile_rows", 100, 15);
+        gui.elements.add(scroll);
+        Element btn = new Element("r_btn", ElementType.BUTTON, new Rect(45, 12, 60, 12));
+        btn.parent = "volatile_scroll";
+        btn.text = "{row.name}";
+        btn.action = new Action(ActionType.RUN_CONSOLE, null);
+        btn.action.command = "say {row.name}";
+        btn.action.permission = Permissions.PUBLIC;
+        gui.elements.add(btn);
+        // Nine value labels with tooltips: with 100 rows of 256-char values the structural
+        // gui.update passes the inflated packet limit, as in the reported probe.
+        for (int i = 0; i < 9; i++) {
+            Element lbl = new Element("r_v" + i, ElementType.LABEL, new Rect(12, 12, 30, 10));
+            lbl.parent = "volatile_scroll";
+            lbl.text = "{row.value}";
+            lbl.tooltip = "{row.value}";
+            gui.elements.add(lbl);
+        }
+        // Hand-save bypasses upload validation, like an admin editing the released file.
+        server.guis().save(gui);
+        assertEquals(OpenResult.OK, server.openGui(P, "volatile_list", false));
+        assertEquals("Alice", GuiCodec.fromTree(last().body().getAsJsonObject("gui")).find("r_btn~0").orElseThrow().text);
+
+        String big = "x".repeat(Limits.MAX_TEXT_LENGTH);
+        List<Map<String, String>> grown = new ArrayList<>();
+        grown.add(Map.of("rank", "1", "name", "Erin", "value", big));
+        for (int i = 1; i < 100; i++) grown.add(Map.of("rank", String.valueOf(i + 1), "name", "Bob" + i, "value", big));
+        rows.set(grown);
+
+        int mark = platform.sent.size();
+        server.markRefresh(P);
+        server.tick();
+
+        assertEquals(List.of(Protocol.GUI_CLOSE), sentTypesSince(mark));
+        assertTrue(platform.warnings().stream().anyMatch(w -> w.contains("too large to send")), platform.warnings().toString());
+
+        JsonObject click = new JsonObject();
+        click.addProperty("gui", "volatile_list");
+        click.addProperty("element", "r_btn~0");
+        receive(Protocol.GUI_CLICK, click);
+        assertEquals(List.of(), platform.console);
+        assertEquals(List.of(), platform.severe);
     }
 
     @Test

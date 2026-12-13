@@ -2461,6 +2461,33 @@ public final class MyGuiServer {
         boolean titleChanged = !title.equals(session.lastSentTitle);
         boolean structureChanged = session.currentView == null || !sameIds(session.currentView, newView);
 
+        if (values.size() == 0 && !titleChanged && !structureChanged) {
+            adoptRefreshedView(session, newView, title, bindDisabled, newListData);
+            return;
+        }
+        JsonObject body = new JsonObject();
+        body.addProperty("gui", session.openGui);
+        body.addProperty("skinFrom", skinFrom);
+        body.add("values", values);
+        if (titleChanged) body.addProperty("title", title);
+        if (structureChanged) body.add("elements", GuiCodec.GSON.toJsonTree(newView.elements));
+        // Encode before adopting the new view, like sendOpen: a dropped update must not leave
+        // the session on a view and row data the client never received, or a click on the row
+        // the client shows would run the new row's command. Close, so both sides agree.
+        byte[] wire;
+        try {
+            wire = EnvelopeCodec.encode(Envelope.of(Protocol.GUI_UPDATE, body), Limits.MAX_INFLATED_BYTES, Limits.MAX_CLIENTBOUND_PACKET);
+        } catch (EnvelopeCodec.ProtocolException e) {
+            platform.logger().warning("GUI update for " + platform.name(session.player) + " (" + session.openGui
+                    + ") is too large to send (" + e.getMessage() + "), closing");
+            closeGui(session.player);
+            return;
+        }
+        platform.send(session.player, wire);
+        adoptRefreshedView(session, newView, title, bindDisabled, newListData);
+    }
+
+    private static void adoptRefreshedView(Session session, GuiDefinition newView, String title, Set<String> bindDisabled, Map<String, List<Map<String, String>>> newListData) {
         session.lastSent = signatures(newView);
         session.lastSentTitle = title;
         session.currentView = newView;
@@ -2468,15 +2495,6 @@ public final class MyGuiServer {
         session.bindDisabled.addAll(bindDisabled);
         session.lastListData.clear();
         session.lastListData.putAll(newListData);
-
-        if (values.size() == 0 && !titleChanged && !structureChanged) return;
-        JsonObject body = new JsonObject();
-        body.addProperty("gui", session.openGui);
-        body.addProperty("skinFrom", skinFrom);
-        body.add("values", values);
-        if (titleChanged) body.addProperty("title", title);
-        if (structureChanged) body.add("elements", GuiCodec.GSON.toJsonTree(newView.elements));
-        send(session.player, Envelope.of(Protocol.GUI_UPDATE, body));
     }
 
     /** Only bound fields: anything else on a slider or toggle is the player's own input, and an update must not reset it. */
