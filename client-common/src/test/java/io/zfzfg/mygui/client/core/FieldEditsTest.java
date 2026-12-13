@@ -53,6 +53,19 @@ class FieldEditsTest {
         assertTrue(edits.isUnsaved("f", "5"));
     }
 
+    /** A persist field is sent from the inputs loop and again from addPersisted; a refusal must still restore it. */
+    @Test
+    void aRepeatedSendOfTheSameValueStillRestoresOnRefusal() {
+        FieldEdits edits = new FieldEdits();
+        edits.remember("f", "1");
+        edits.sent("f", "5");
+        edits.sent("f", "5");
+        edits.refused("f");
+        assertTrue(edits.isUnsaved("f", "5"));
+        assertFalse(edits.incoming("f", "7", "5"));
+        assertTrue(edits.isUnsaved("f", "5"));
+    }
+
     @Test
     void aFieldComingBackKeepsWhatWasKnown() {
         FieldEdits edits = new FieldEdits();

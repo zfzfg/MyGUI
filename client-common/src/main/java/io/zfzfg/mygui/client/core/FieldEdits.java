@@ -31,11 +31,14 @@ public final class FieldEdits {
         return !unsaved;
     }
 
-    /** The value went out with a click, so from now on the server's answer counts again. */
+    /**
+     * The value went out with a click, so from now on the server's answer counts again.
+     * Sending the same value again (a persist field that is also a click input) keeps the
+     * value a refusal must restore, instead of clearing it.
+     */
     public void sent(String id, String value) {
         String before = known.put(id, value);
         if (before != null && !before.equals(value)) beforeSend.put(id, before);
-        else beforeSend.remove(id);
     }
 
     /** The server named this field as the reason for refusing the click, so its value was not saved. */
