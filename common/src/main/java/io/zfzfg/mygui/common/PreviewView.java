@@ -77,7 +77,7 @@ public final class PreviewView {
         if (bind.count != null) element.count = Element.Bindings.shownCount(bound.apply(bind.count));
         if (bind.value != null && real.containsKey(bind.value)) previewValue(element, real.get(bind.value));
         if (bind.selected != null && bind.selects(bound.apply(bind.selected))) element.selected = true;
-        if (bind.enabled != null && enabledKnown(bind.enabled, element, gui, real)
+        if (bind.enabled != null && known(bind.enabled, element, gui, real)
                 && !"true".equalsIgnoreCase(bound.apply(bind.enabled))) element.disabled = true;
         if (bind.variant != null && real.containsKey(bind.variant)) element.style().variant = Style.VARIANTS.contains(real.get(bind.variant)) ? real.get(bind.variant) : null;
         // Like the player view: a missing or invalid icon keeps the authored one, an invalid item is cleared to the stone placeholder.
@@ -88,7 +88,7 @@ public final class PreviewView {
     }
 
     /** A real value, or a field the sample row actually holds. A missing sample field says nothing. */
-    private static boolean enabledKnown(String key, Element element, GuiDefinition gui, Map<String, String> real) {
+    private static boolean known(String key, Element element, GuiDefinition gui, Map<String, String> real) {
         return real.containsKey(key) || (Placeholders.isRow(key) && sampleRow(element, gui).containsKey(key.substring(4)));
     }
 
@@ -143,7 +143,8 @@ public final class PreviewView {
         List<Element> kept = new ArrayList<>();
         for (Element element : expanded) {
             if (element == null || element.id == null || Boolean.TRUE.equals(element.hidden)) continue;
-            if (element.bind != null && element.bind.visible != null && real.containsKey(element.bind.visible) && !"true".equalsIgnoreCase(real.get(element.bind.visible))) continue;
+            if (element.bind != null && element.bind.visible != null && known(element.bind.visible, element, copy, real)
+                    && !"true".equalsIgnoreCase(previewValues(element, copy, value).apply(element.bind.visible))) continue;
             element.group = null;
             // The live value is unknown here, and a bound item often has no authored id
             if (element.bind != null && element.bind.item != null && !Ids.isResource(element.item)) element.item = "minecraft:stone";

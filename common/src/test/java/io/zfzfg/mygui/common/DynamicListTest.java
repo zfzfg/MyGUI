@@ -229,6 +229,42 @@ class DynamicListTest {
     }
 
     @Test
+    void thePreviewAppliesSampleRowBindVisible() {
+        Element held = child("c", ElementType.LABEL, null);
+        held.bind = new Element.Bindings();
+        held.bind.visible = "row.name";
+        GuiDefinition hidden = PreviewView.sample(gui(list(null, null), held));
+        assertTrue(hidden.find("c~0").isEmpty(), "row.name is Notch, not true");
+        assertTrue(hidden.find("c~1").isEmpty());
+        assertTrue(hidden.find("c~2").isEmpty());
+        assertTrue(hidden.find("list").isPresent());
+
+        Element unknown = child("c", ElementType.LABEL, null);
+        unknown.bind = new Element.Bindings();
+        unknown.bind.visible = "row.missing";
+        GuiDefinition shown = PreviewView.sample(gui(list(null, null), unknown));
+        assertTrue(shown.find("c~0").isPresent(), "a field the sample rows do not hold stays shown");
+        assertTrue(shown.find("c~2").isPresent());
+
+        Element slots = list(null, null);
+        slots.list.slots = 5;
+        Element slotChild = child("c", ElementType.LABEL, null);
+        slotChild.bind = new Element.Bindings();
+        slotChild.bind.visible = "row.name";
+        GuiDefinition slotted = PreviewView.sample(gui(slots, slotChild));
+        assertTrue(slotted.find("c~0").isEmpty());
+        assertTrue(slotted.find("c~3").isPresent(), "an empty sample row holds no field");
+        assertTrue(slotted.find("c~4").isPresent());
+
+        Element scalar = child("c", ElementType.LABEL, null);
+        scalar.bind = new Element.Bindings();
+        scalar.bind.visible = "ext:demo.on";
+        GuiDefinition g = gui(list(null, null), scalar);
+        assertTrue(PreviewView.sample(g, Map.of("ext:demo.on", "false")).find("c~0").isEmpty());
+        assertTrue(PreviewView.sample(g, Map.of("ext:demo.on", "true")).find("c~0").isPresent());
+    }
+
+    @Test
     void columnRules() {
         assertEquals(List.of(), keys(gui(list(null, null))));
         assertEquals(List.of(), keys(gui(list(1, null))));
