@@ -134,8 +134,13 @@ public final class PlayerDataStore {
 
     private void write(UUID player, JsonObject all) throws IOException {
         Path f = dir.resolve(player + ".json");
+        if (broken.contains(player)) {
+            // The caller already mutated the cached object: restore the empty placeholder instead
+            // of dropping the cache, so the broken file is not re-read and re-logged on next access.
+            cache.put(player, new JsonObject());
+            throw new IOException("Not overwriting the broken file " + f);
+        }
         try {
-            if (broken.contains(player)) throw new IOException("Not overwriting the broken file " + f);
             Files.createDirectories(dir);
             if (all.isEmpty()) Files.deleteIfExists(f);
             else AtomicFiles.write(f, GuiCodec.GSON.toJson(all));

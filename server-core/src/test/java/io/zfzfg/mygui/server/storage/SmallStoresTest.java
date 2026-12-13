@@ -460,6 +460,79 @@ class SmallStoresTest {
     }
 
     @Test
+    void aBrokenPlayerFileIsLoggedOnceUntilUnloadEvenWhenRepairedOnDisk() throws Exception {
+        UUID player = UUID.randomUUID();
+        Path file = dir.resolve(player + ".json");
+        Files.writeString(file, "{ nope");
+        Logger log = Logger.getLogger("test-player-data-broken-once");
+        List<String> warnings = new ArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                warnings.add(record.getMessage());
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        log.addHandler(handler);
+        log.setUseParentHandlers(false);
+        try {
+            PlayerDataStore store = new PlayerDataStore(dir, log);
+            assertTrue(store.forGui(player, "shop").isEmpty());
+            assertEquals(1, warnings.size(), warnings.toString());
+
+            assertTrue(store.forGui(player, "shop").isEmpty());
+            assertNull(store.skin(player, "shop"));
+            IOException setFailure = assertThrows(IOException.class,
+                    () -> store.set(player, "shop", "buy", "style.color", "#FF000000"));
+            assertTrue(setFailure.getMessage().contains("Not overwriting the broken file"),
+                    setFailure.getMessage());
+            IOException valueFailure = assertThrows(IOException.class,
+                    () -> store.setValue(player, "shop", "volume", "5"));
+            assertTrue(valueFailure.getMessage().contains("Not overwriting the broken file"),
+                    valueFailure.getMessage());
+            IOException skinFailure = assertThrows(IOException.class,
+                    () -> store.setSkin(player, "shop", "oak"));
+            assertTrue(skinFailure.getMessage().contains("Not overwriting the broken file"),
+                    skinFailure.getMessage());
+            assertThrows(IOException.class, () -> store.reset(player, null));
+            assertTrue(store.forGui(player, "shop").isEmpty(),
+                    "a refused write must not leave its change in the cache");
+            assertNull(store.skin(player, "shop"));
+            assertEquals(1, warnings.size(), "one load warning until unload: " + warnings);
+            assertEquals("{ nope", Files.readString(file), "the broken file stays byte-identical");
+
+            // Repaired on disk while the player is loaded: still not re-read, still not overwritten.
+            String repaired = "{\"shop\":{\"buy\":{\"style.color\":\"#FF000000\"}}}";
+            Files.writeString(file, repaired);
+            assertTrue(store.forGui(player, "shop").isEmpty(),
+                    "a repaired file is not re-read until unload");
+            assertNull(store.skin(player, "shop"));
+            assertThrows(IOException.class,
+                    () -> store.set(player, "shop", "buy", "style.color", "#FFFFFFFF"));
+            assertEquals(repaired, Files.readString(file), "the repaired file stays byte-identical");
+            assertEquals(1, warnings.size(), "one load warning until unload: " + warnings);
+
+            // Unload clears the broken state, so the repaired file works after rejoin.
+            store.unload(player);
+            assertEquals("#FF000000",
+                    store.forGui(player, "shop").getAsJsonObject("buy").get("style.color").getAsString());
+            store.set(player, "shop", "buy", "style.color", "#FFFFFFFF");
+            assertEquals("#FFFFFFFF",
+                    store.forGui(player, "shop").getAsJsonObject("buy").get("style.color").getAsString());
+            assertEquals(1, warnings.size(), "no new warning for the repaired file: " + warnings);
+        } finally {
+            log.removeHandler(handler);
+        }
+    }
+
+    @Test
     void aWrongShapeInsideAReadableFileIsReplaced() throws Exception {
         UUID player = UUID.randomUUID();
         Files.writeString(dir.resolve(player + ".json"), "{\"shop\":5}");
