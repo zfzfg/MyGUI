@@ -155,6 +155,6 @@ public final class MenuKeyFile {
     private static String text(JsonObject root, String key) {
         if (!root.has(key) || root.get(key).isJsonNull()) return "";
         JsonElement value = root.get(key);
-        return value.isJsonPrimitive() ? value.getAsString() : null;
+        return value instanceof JsonPrimitive field && field.isString() ? field.getAsString() : null;
     }
 }

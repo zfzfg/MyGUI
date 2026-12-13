@@ -257,6 +257,38 @@ class MenuKeyPlanTest {
         assertTrue(MenuKeyFile.read(fractionalSchemaFile).broken());
         assertFalse(MenuKeyFile.write(dir, fractionalSchema, "Other", "x", Map.of(), Set.of()));
         assertEquals(fractionalSchemaJson, Files.readString(fractionalSchemaFile));
+        Files.writeString(other, "{\"name\":123,\"hintHash\":\"\",\"overrides\":{}}");
+        assertTrue(MenuKeyFile.read(other).broken());
+        Files.writeString(other, "{\"name\":\"A\",\"hintHash\":true,\"overrides\":{}}");
+        assertTrue(MenuKeyFile.read(other).broken());
+        Files.writeString(other, "{\"name\":true,\"hintHash\":123,\"overrides\":{}}");
+        assertTrue(MenuKeyFile.read(other).broken());
+        Files.writeString(other, "{\"name\":null,\"hintHash\":null,\"overrides\":{}}");
+        MenuKeyFile.Data nullText = MenuKeyFile.read(other);
+        assertFalse(nullText.broken());
+        assertEquals("", nullText.name());
+        assertEquals("", nullText.hintHash());
+        Files.writeString(other, "{\"overrides\":{}}");
+        MenuKeyFile.Data missingText = MenuKeyFile.read(other);
+        assertFalse(missingText.broken());
+        assertEquals("", missingText.name());
+        assertEquals("", missingText.hintHash());
+
+        String numericName = "6f1c0e3a-7b14-4d2a-9c31-0a6e5d8b4f25";
+        Path numericNameFile = MenuKeyFile.file(dir, numericName);
+        String numericNameJson = "{\"name\":123,\"hintHash\":\"\",\"overrides\":{}}";
+        Files.writeString(numericNameFile, numericNameJson);
+        assertTrue(MenuKeyFile.read(numericNameFile).broken());
+        assertFalse(MenuKeyFile.write(dir, numericName, "Other", "x", Map.of(), Set.of()));
+        assertEquals(numericNameJson, Files.readString(numericNameFile));
+
+        String booleanHint = "6f1c0e3a-7b14-4d2a-9c31-0a6e5d8b4f26";
+        Path booleanHintFile = MenuKeyFile.file(dir, booleanHint);
+        String booleanHintJson = "{\"name\":\"A\",\"hintHash\":true,\"overrides\":{}}";
+        Files.writeString(booleanHintFile, booleanHintJson);
+        assertTrue(MenuKeyFile.read(booleanHintFile).broken());
+        assertFalse(MenuKeyFile.write(dir, booleanHint, "Other", "x", Map.of(), Set.of()));
+        assertEquals(booleanHintJson, Files.readString(booleanHintFile));
         String fresh = "6f1c0e3a-7b14-4d2a-9c31-0a6e5d8b4f22";
         assertTrue(MenuKeyFile.write(dir, fresh, null, null, null, null));
         assertEquals("", MenuKeyFile.read(MenuKeyFile.file(dir, fresh)).hintHash());
