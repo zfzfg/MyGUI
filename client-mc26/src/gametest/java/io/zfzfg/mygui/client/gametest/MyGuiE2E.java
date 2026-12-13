@@ -116,6 +116,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         listPopupStartsOnTheSelectedOption(ctx);
         suggestPopupStaysOnScreen(ctx);
         fieldEditsUndoApart(ctx);
+        undoRedoWhileFieldFocused(ctx);
         invalidFieldEditLeavesNoUndoStep(ctx);
         edgeNudgeLeavesNoUndoStep(ctx);
         stackDragAlongAxisLeavesNoUndoStep(ctx);
@@ -1149,6 +1150,126 @@ public class MyGuiE2E implements FabricClientGameTest {
         });
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(5);
+    }
+
+    /**
+     * Ctrl+Z/Y and Ctrl+Shift+Z undo and redo while an inspector field has focus. Regression: the
+     * focused-field gate handed every key except Esc, Enter and Ctrl+S to the EditBox, and EditBox
+     * has no undo of its own, so the editor shortcuts did nothing while typing although the help
+     * lists them unconditionally. The neighbouring field keys keep their field behaviour over that
+     * gate: arrows move the cursor instead of the element, Ctrl+A selects the field text instead of
+     * all elements, Backspace deletes in the field and Tab does not cycle the element selection.
+     */
+    @SuppressWarnings("unchecked")
+    private void undoRedoWhileFieldFocused(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> mc.gui.setScreen(new EditorScreen(GUI)));
+        ctx.waitFor(mc -> mc.gui.screen() instanceof EditorScreen && read(mc.gui.screen(), "doc") != null, 200);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            GuiDefinition g = new GuiDefinition();
+            g.id = "e2e_undo_focused";
+            g.title = "Undo focused";
+            g.size = new GuiDefinition.Size(220, 150);
+            Element first = new Element("first", ElementType.LABEL, new Rect(4, 4, 100, 12));
+            first.text = "A";
+            g.elements.add(first);
+            Element second = new Element("second", ElementType.LABEL, new Rect(4, 20, 100, 12));
+            second.text = "B";
+            g.elements.add(second);
+            doc.load(g);
+            doc.select("first", false);
+            try {
+                Field dirty = EditorScreen.class.getDeclaredField("inspectorDirty");
+                dirty.setAccessible(true);
+                dirty.setBoolean(mc.gui.screen(), true);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.waitTicks(5);
+        focusTextField(ctx, "A");
+        ctx.runOnClient(mc -> ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.text").insertText("1"));
+        assertFirstText(ctx, "A1");
+        // Ctrl+Z with the field focused undoes the edit, Ctrl+Shift+Z redoes it.
+        focusedKey(ctx, "Ctrl+Z", InputConstants.KEY_Z, 'z', InputConstants.MOD_CONTROL);
+        assertFirstText(ctx, "A");
+        focusTextField(ctx, "A");
+        focusedKey(ctx, "Ctrl+Shift+Z", InputConstants.KEY_Z, 'z', InputConstants.MOD_CONTROL | InputConstants.MOD_SHIFT);
+        assertFirstText(ctx, "A1");
+        // Ctrl+Z once more, then Ctrl+Y redoes it.
+        focusTextField(ctx, "A1");
+        focusedKey(ctx, "Ctrl+Z", InputConstants.KEY_Z, 'z', InputConstants.MOD_CONTROL);
+        assertFirstText(ctx, "A");
+        focusTextField(ctx, "A");
+        focusedKey(ctx, "Ctrl+Y", InputConstants.KEY_Y, 'y', InputConstants.MOD_CONTROL);
+        assertFirstText(ctx, "A1");
+        ctx.takeScreenshot("undo_redo_focused_field");
+        // Arrows move the field cursor, not the element.
+        focusTextField(ctx, "A1");
+        focusedKey(ctx, "Left", InputConstants.KEY_LEFT, InputConstants.KEYCODE_LEFT, 0);
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.text");
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("first").orElseThrow();
+            if (box == null || box.getCursorPosition() != 1 || e.rect.x != 4 || !"A1".equals(e.text))
+                throw new AssertionError("Left in the field did not just move the cursor: cursor=" + (box == null ? null : box.getCursorPosition()) + ", x=" + e.rect.x + ", text=" + e.text);
+        });
+        focusedKey(ctx, "Right", InputConstants.KEY_RIGHT, InputConstants.KEYCODE_RIGHT, 0);
+        // Ctrl+A selects the field text, not all elements.
+        focusedKey(ctx, "Ctrl+A", InputConstants.KEY_A, 'a', InputConstants.MOD_CONTROL);
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.text");
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            if (box == null || !"A1".equals(box.getHighlighted()))
+                throw new AssertionError("Ctrl+A in the field did not select the field text: highlighted=" + (box == null ? null : box.getHighlighted()));
+            if (doc.selection().size() != 1 || !doc.selection().contains("first"))
+                throw new AssertionError("Ctrl+A in the field changed the element selection: " + doc.selection());
+        });
+        // Backspace deletes in the field, not the selected element.
+        focusedKey(ctx, "Right", InputConstants.KEY_RIGHT, InputConstants.KEYCODE_RIGHT, 0);
+        focusedKey(ctx, "Backspace", InputConstants.KEY_BACKSPACE, InputConstants.KEYCODE_BACKSPACE, 0);
+        assertFirstText(ctx, "A");
+        // Tab stays with the field and does not cycle the element selection.
+        focusedKey(ctx, "Tab", InputConstants.KEY_TAB, 9, 0);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            if (doc.selection().size() != 1 || !doc.selection().contains("first"))
+                throw new AssertionError("Tab in the field cycled the element selection: " + doc.selection());
+        });
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(5);
+    }
+
+    /** Focuses the text field of the selected label and checks the value it shows. */
+    @SuppressWarnings("unchecked")
+    private void focusTextField(ClientGameTestContext ctx, String expected) {
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.text");
+            if (box == null || !expected.equals(box.getValue()))
+                throw new AssertionError("no text field showing \"" + expected + "\": " + (box == null ? null : box.getValue()));
+            mc.gui.screen().setFocused(box);
+            box.setFocused(true);
+            box.moveCursorToEnd(false);
+        });
+    }
+
+    /** Sends one key event through the screen and demands a focused EditBox at that moment. */
+    private void focusedKey(ClientGameTestContext ctx, String what, int scancode, int keycode, int modifiers) {
+        ctx.runOnClient(mc -> {
+            if (!(mc.gui.screen().getFocused() instanceof EditBox box && box.isFocused()))
+                throw new AssertionError(what + " was pressed without a focused field: " + mc.gui.screen().getFocused());
+            mc.gui.screen().keyPressed(new KeyEvent(scancode, keycode, modifiers));
+        });
+        ctx.waitTicks(5);
+    }
+
+    private void assertFirstText(ClientGameTestContext ctx, String expected) {
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            String text = doc.gui().find("first").orElseThrow().text;
+            if (!expected.equals(text))
+                throw new AssertionError("expected the first text at \"" + expected + "\" but was \"" + text + "\"");
+        });
     }
 
     /**

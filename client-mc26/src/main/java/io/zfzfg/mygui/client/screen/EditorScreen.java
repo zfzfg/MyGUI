@@ -3367,6 +3367,17 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             save();
             return true;
         }
+        // Undo/redo belong to the editor, also while a field has focus: EditBox has no text undo,
+        // and the help promises Ctrl+Z/Y unconditionally. Copy, paste and select-all stay with the
+        // field below, because EditBox handles them itself.
+        if (ctrl && (k == 'y' || (k == 'z' && event.hasShiftDown()))) {
+            redo();
+            return true;
+        }
+        if (ctrl && k == 'z') {
+            undo();
+            return true;
+        }
         // Tippen in einem Feld hat Vorrang; Esc verlässt das Feld
         if (getFocused() instanceof EditBox box && box.isFocused()) {
             if (box == fields.get("el.command") && event.key() == InputConstants.KEY_TAB) {
@@ -3425,14 +3436,6 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         }
         if (ctrl && event.hasAltDown() && k == 'v') {
             pasteStyle();
-            return true;
-        }
-        if (ctrl && (k == 'y' || (k == 'z' && event.hasShiftDown()))) {
-            redo();
-            return true;
-        }
-        if (ctrl && k == 'z') {
-            undo();
             return true;
         }
         if (ctrl && k == 'd') {
