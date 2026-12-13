@@ -1489,10 +1489,19 @@ class SmallStoresTest {
         Path providerDir = dir.resolve("providers");
         ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
         store.loadAll();
-        var note = ProvidedGuiMerge.Note.of("mygui.update.test", "dropped", "header");
+        var mutableArgs = new ArrayList<>(List.of("header"));
+        var note = new ProvidedGuiMerge.Note("mygui.update.test", mutableArgs, "dropped");
         store.save("shop", providerRaw("shop", "Shop"), "Demo", "1", List.of(note));
+        mutableArgs.add("INJECTED");
+        assertEquals(List.of("header"), store.get("shop").orElseThrow().notes().getFirst().args(),
+                "mutating the caller's args after save() leaves the stored entry unchanged");
         assertThrows(UnsupportedOperationException.class,
                 () -> store.get("shop").orElseThrow().notes().add(note), "the save path already hands out an immutable list");
+        assertThrows(UnsupportedOperationException.class,
+                () -> store.get("shop").orElseThrow().notes().getFirst().args().add("INJECTED"),
+                "args handed out after save() must not be mutable through get()");
+        assertEquals(List.of("header"), store.get("shop").orElseThrow().notes().getFirst().args(),
+                "a rejected args add leaves the stored args unchanged");
 
         ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
         assertEquals(List.of(), again.loadAll());
@@ -1503,6 +1512,10 @@ class SmallStoresTest {
         assertThrows(UnsupportedOperationException.class, () -> entry.notes().add(note),
                 "a list loaded from disk must not be mutable through get()");
         assertEquals(1, again.get("shop").orElseThrow().notes().size(), "a rejected add leaves the stored notes unchanged");
+        assertThrows(UnsupportedOperationException.class, () -> entry.notes().getFirst().args().add("INJECTED"),
+                "args loaded from disk must not be mutable through get()");
+        assertEquals(List.of("header"), again.get("shop").orElseThrow().notes().getFirst().args(),
+                "a rejected args add leaves the stored args unchanged");
     }
 
     @Test

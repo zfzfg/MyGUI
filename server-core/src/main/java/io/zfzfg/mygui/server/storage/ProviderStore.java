@@ -134,9 +134,17 @@ public final class ProviderStore {
             List<String> args = new ArrayList<>();
             if (note.get("args") instanceof JsonArray values)
                 for (JsonElement value : values) if (value instanceof JsonPrimitive text) args.add(text.getAsString());
-            out.add(new ProvidedGuiMerge.Note(key.getAsString(), args, ""));
+            out.add(new ProvidedGuiMerge.Note(key.getAsString(), List.copyOf(args), ""));
         }
-        return out;
+        return List.copyOf(out);
+    }
+
+    /** A deep copy with immutable args, so neither the caller nor a get() result can change the stored entry. */
+    private static List<ProvidedGuiMerge.Note> immutableNotes(List<ProvidedGuiMerge.Note> notes) {
+        List<ProvidedGuiMerge.Note> out = new ArrayList<>(notes.size());
+        for (ProvidedGuiMerge.Note note : notes)
+            out.add(new ProvidedGuiMerge.Note(note.key(), List.copyOf(note.args()), note.text()));
+        return List.copyOf(out);
     }
 
     public static JsonObject noteTree(ProvidedGuiMerge.Note note) {
@@ -151,7 +159,7 @@ public final class ProviderStore {
     public synchronized Optional<Entry> get(String id) {
         Entry entry = id == null ? null : entries.get(id);
         if (entry == null) return Optional.empty();
-        return Optional.of(new Entry(entry.owner, entry.sha256, entry.pluginVersion, GuiCodec.copy(entry.base), List.copyOf(entry.notes)));
+        return Optional.of(new Entry(entry.owner, entry.sha256, entry.pluginVersion, GuiCodec.copy(entry.base), immutableNotes(entry.notes)));
     }
 
     public synchronized boolean isBroken(String id) {
@@ -186,15 +194,16 @@ public final class ProviderStore {
             for (String arg : note.args())
                 if (arg == null) throw new IllegalArgumentException("invalid note arg");
         }
+        List<ProvidedGuiMerge.Note> storedNotes = immutableNotes(notes);
         GuiDefinition base = decodeFor(raw, id);
         String hash = Chunks.sha256(raw);
         JsonObject meta = new JsonObject();
         meta.addProperty("owner", owner);
         meta.addProperty("sha256", hash);
         meta.addProperty("pluginVersion", pluginVersion);
-        if (!notes.isEmpty()) {
+        if (!storedNotes.isEmpty()) {
             JsonArray rows = new JsonArray();
-            notes.forEach(note -> rows.add(noteTree(note)));
+            storedNotes.forEach(note -> rows.add(noteTree(note)));
             meta.add("notes", rows);
         }
         String metaJson = GuiCodec.GSON.toJson(meta);
@@ -205,7 +214,7 @@ public final class ProviderStore {
             noteMetaFailure(id, hash, base, e);
             throw e;
         }
-        entries.put(id, new Entry(owner, hash, pluginVersion, base, List.copyOf(notes)));
+        entries.put(id, new Entry(owner, hash, pluginVersion, base, storedNotes));
         broken.remove(id);
     }
 
