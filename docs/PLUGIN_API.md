@@ -63,7 +63,7 @@ InstallResult result = extension.installGui(json, plugin.getPluginMeta().getVers
 `installGui` validates the file against what is registered at that moment. A GUI that uses `demo:bump` or `{ext:demo.clicks}` is rejected if the action or values aren't registered yet. Only links to other GUIs in your namespace may point at pages you install afterwards.
 
 - **Owner:** pass your plugin's exact name. MyGUI removes the registrations when the plugin with that name is disabled, and `providers.skip-install` matches it too.
-- **Namespace:** `[a-z0-9_]{1,16}`, and another owner can't take it. Registering the same namespace again with the same owner replaces the earlier registration, and the old handle then throws `IllegalStateException`.
+- **Namespace:** `[a-z0-9_]{1,16}`, and another owner can't take it. Registering the same namespace again with the same owner replaces the earlier registration. On the stale (replaced or closed) handle, `namespace()` still returns the namespace from any thread, and `close()` on the main thread is a no-op that can't remove its successor; the other handle methods (`action`, `asyncAction`, `values`, `list`, `texture`, `fragment` and `installGui`) throw `IllegalStateException`.
 - **Disabling:** you don't have to clean up. Installed GUIs stay. Plugin values show as their placeholder again, lists are empty, and `call` buttons report that the action is missing until the plugin is back. Players without `mygui.creator` see a generic error.
 
 ### Actions
@@ -281,7 +281,7 @@ When your plugin is gone, the locks end: admins can delete the GUI, and the serv
 
 ## Rules for handlers and sources
 
-- **Main thread:** every API method except `apiVersion` must run on the server's main thread and throws `IllegalStateException` elsewhere. Handlers, values and lists are called there too. Do long work on another thread, in an `asyncAction` or by coming back through the scheduler to call `refresh` or `toast`. Anything over 50 ms is logged with your plugin's name.
+- **Main thread:** every API method except `apiVersion` and `GuiExtension.namespace()` must run on the server's main thread and throws `IllegalStateException` elsewhere. `namespace()` is callable on any thread and on a stale handle (one whose registration was closed or replaced). `close()` on a stale handle is a no-op on the main thread, but still throws `IllegalStateException` off the main thread; the other handle methods throw `IllegalStateException` when the handle is stale or the call is off the main thread. Handlers, values and lists are called there too. Do long work on another thread, in an `asyncAction` or by coming back through the scheduler to call `refresh` or `toast`. Anything over 50 ms is logged: handlers and values with your plugin's name, list sources by source name only.
 - **Check your own objects:** MyGUI checks that the GUI is open, the access rule, `ActionInfo.permission`, the button's own `permission` from the file, the time between clicks and the cooldown. Only you know whether this player may touch the object in `params` or `args`, so check that in every handler. Values and lists must not reveal another player's objects.
 - **Free text is untrusted:** `inputs` and `args` may hold anything a player typed into a text field. The field's rules have been checked, but treat the text as data, and never build a command or file name from it.
 - **Hand-edited files:** an admin can change `guis/<id>.json` directly and such a GUI still loads, so `args` may differ from what your file says.
