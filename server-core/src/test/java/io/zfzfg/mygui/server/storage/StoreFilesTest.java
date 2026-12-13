@@ -3,6 +3,8 @@ package io.zfzfg.mygui.server.storage;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.protocol.Chunks;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.imageio.ImageIO;
@@ -10,7 +12,9 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.logging.Logger;
@@ -289,6 +293,27 @@ class StoreFilesTest {
         assertTrue(Files.isDirectory(target), "the directory at the target path stays in place");
         assertEquals("keep", Files.readString(child), "the directory contents stay untouched");
         assertFalse(Files.exists(tmp), "a failed move must not leave the temp file behind");
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aFifoAtTheTempPathFailsPromptlyAndStays() throws Exception {
+        Path target = dir.resolve("shop.json");
+        Files.writeString(target, "before");
+        Path tmp = dir.resolve("shop.json.tmp");
+        assertEquals(0, new ProcessBuilder("mkfifo", tmp.toString()).start().waitFor());
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () ->
+                    assertThrows(IOException.class, () -> AtomicFiles.write(target, "after")));
+            assertTrue(Files.exists(tmp, LinkOption.NOFOLLOW_LINKS), "the fifo stays in place");
+            assertFalse(Files.isRegularFile(tmp, LinkOption.NOFOLLOW_LINKS));
+            assertEquals("before", Files.readString(target), "the target stays untouched");
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+        AtomicFiles.write(target, "after");
+        assertEquals("after", Files.readString(target), "once the fifo is gone, saving works again");
+        assertFalse(Files.exists(tmp));
     }
 
     @Test

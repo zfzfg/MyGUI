@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
@@ -19,6 +20,11 @@ final class AtomicFiles {
         Path parent = target.getParent();
         if (parent != null) Files.createDirectories(parent);
         Path tmp = target.resolveSibling(target.getFileName().toString() + ".tmp");
+        // A fifo at the temp path would block forever opening it for writing, so refuse
+        // any existing non-regular temp file instead of writing to it.
+        if (Files.exists(tmp, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(tmp)) {
+            throw new IOException("Refusing to write temp file that is not a regular file: " + tmp);
+        }
         Files.write(tmp, content);
         try {
             try {
