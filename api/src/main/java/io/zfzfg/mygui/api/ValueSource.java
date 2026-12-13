@@ -7,6 +7,8 @@ public interface ValueSource {
     /**
      * The value for the bare {@code key}, or null to keep the placeholder visible. The key is the bare key
      * without the {@code ext:<namespace>.} prefix, so the full placeholder is {@code {ext:<namespace>.<key>}}.
+     * {@code context.player()} may be null when the server resolves a GUI title without a viewer, for example
+     * in the console menu-key summary, so the source must tolerate a null player.
      * Must not reveal anything this player may not see.
      * Throwing a {@code RuntimeException}, failing with a {@code LinkageError} or throwing a
      * {@code StackOverflowError} keeps the placeholder visible and is logged at most once a minute.
