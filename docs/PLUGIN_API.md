@@ -199,7 +199,7 @@ Everything else can't be released: `action`, `bind`, `list`, `stack`, `stackIn`,
 | `enabled` | clickable elements | Greyed out unless the value is exactly `true`. The server refuses the click too. |
 | `variant` | `button`, `panel`, `label`, `progress` | `danger`, `warning` or `success`, over `style.variant`. It colours the fill, a label's text and a bar. Anything else removes the variant. |
 
-`visible` and `enabled` fail closed: anything other than `true`, also empty or a failed source, removes or greys out the element, and it can't be clicked either. The other fields keep what the file says when no usable value arrives.
+`visible` and `enabled` fail closed: anything other than `true`, also empty or a failed source, removes or greys out the element, and it can't be clicked either. With no answer, the other fields keep what the file says. A present but invalid answer differs by field: `bind.item` is cleared when it is not a valid item id, and `bind.variant` is removed when it is not `danger`, `warning` or `success`. `bind.value` and `bind.icon` keep the authored state in that case. `bind.count` shows nothing for an invalid or missing answer; a count written in the file is never shown.
 
 One value can drive every mode button, and `gui.id` tells a tab the page it is on:
 
