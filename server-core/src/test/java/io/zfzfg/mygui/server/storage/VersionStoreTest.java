@@ -250,6 +250,66 @@ class VersionStoreTest {
         assertEquals(GuiStore.MAX_STORED_BYTES + 1L, Files.size(oversized), "the oversized file stays for the admin");
     }
 
+    /** A version file copied from another GUI must not release that GUI under this folder's id. */
+    @Test
+    void aVersionFileWithAnotherGuisIdReadsEmptyAndCannotBeReleased() throws Exception {
+        GuiDefinition bankOld = gui("BankOld");
+        bankOld.id = "bank";
+        assertEquals(VersionStore.Status.SAVED, versions.save(bankOld, null, "u", "n", true, null, guis::save).status());
+        GuiDefinition bankNew = gui("BankNew");
+        bankNew.id = "bank";
+        assertEquals(VersionStore.Status.SAVED, versions.save(bankNew, null, "u", "n", true, null, guis::save).status());
+        release("ShopLive");
+        draft("ShopDraft");
+
+        Path shopDraft = folder().resolve("2.json");
+        String bankVersion = Files.readString(root.resolve("versions").resolve("bank").resolve("1.json"));
+        Files.writeString(shopDraft, bankVersion);
+
+        Logger log = Logger.getLogger("test-version-id-mismatch");
+        log.setUseParentHandlers(false);
+        List<String> warnings = Collections.synchronizedList(new ArrayList<>());
+        Handler handler = new Handler() {
+            @Override public void publish(LogRecord record) { warnings.add(record.getMessage()); }
+            @Override public void flush() {}
+            @Override public void close() {}
+        };
+        log.addHandler(handler);
+        try {
+            GuiStore freshGuis = new GuiStore(root.resolve("guis"), log);
+            freshGuis.loadAll();
+            VersionStore store = new VersionStore(root.resolve("versions"), log);
+            store.loadAndAdopt(freshGuis);
+
+            assertTrue(store.get("shop", 2).isEmpty(), "a version naming another GUI reads empty");
+            assertEquals(1, warnings.stream().filter(w -> w != null && w.startsWith("Version shop/2 unreadable")).count(), warnings.toString());
+            assertEquals(VersionStore.Status.NOT_FOUND, store.release("shop", 2, freshGuis::save).status());
+            assertEquals(1, warnings.stream().filter(w -> w != null && w.startsWith("Version shop/2 unreadable")).count(), warnings.toString());
+            assertEquals("BankNew", freshGuis.get("bank").orElseThrow().title, "release must not roll back the other GUI");
+            assertEquals("ShopLive", freshGuis.get("shop").orElseThrow().title);
+            assertEquals(Integer.valueOf(1), store.releasedNumber("shop"), "nothing was marked released");
+            assertEquals(bankVersion, Files.readString(shopDraft), "the mismatched file is never overwritten");
+        } finally {
+            log.removeHandler(handler);
+        }
+
+        Files.delete(folder().resolve("index.json"));
+        List<String> problems = restart();
+
+        assertTrue(problems.contains("shop/index.json"), problems.toString());
+        assertEquals(1, versions.versionCount("shop"), "the rebuild skips the mismatched row");
+        assertTrue(versions.get("shop", 2).isEmpty());
+        assertEquals(1, versions.latestNumber("shop"));
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertEquals("BankNew", guis.get("bank").orElseThrow().title);
+
+        draft("three");
+        assertEquals(3, versions.latestNumber("shop"), "the rebuild kept number 2 reserved");
+        assertEquals("three", versions.get("shop", 3).orElseThrow().title);
+        assertEquals(bankVersion, Files.readString(shopDraft), "the mismatched file stays for the admin");
+        assertEquals("BankNew", guis.get("bank").orElseThrow().title);
+    }
+
     /** A valid index padded past the bound with trailing spaces: only the size check can refuse it. */
     @Test
     void anOversizedIndexIsRebuiltBySizeAloneAndPreserved() throws Exception {

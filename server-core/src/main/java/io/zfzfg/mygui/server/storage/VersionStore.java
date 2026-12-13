@@ -682,6 +682,13 @@ public final class VersionStore {
                 return Optional.empty();
             }
             Optional<GuiDefinition> gui = Optional.of(GuiCodec.fromJson(AtomicFiles.readString(file)));
+            if (!id.equals(gui.get().id)) {
+                // Release publishes by gui.id, so a file copied from another GUI must read
+                // empty here instead of publishing that GUI under this folder's id.
+                warnUnreadable(key, id, version, current,
+                        "gui id " + gui.get().id + " does not match folder " + id);
+                return Optional.empty();
+            }
             reportedUnreadable.remove(key);
             return gui;
         } catch (IOException | GuiCodec.CodecException e) {
