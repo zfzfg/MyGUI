@@ -326,6 +326,9 @@ When your plugin is gone, the locks end: admins can delete the GUI, and the serv
 | Fragment `dx` and `dy` | Whole numbers within plus or minus 1024 |
 | Fields one button reads | 8 |
 | Text input `maxLength` | 1 to 256 |
+| Input `step` (slider, progress, integer `text_input`) | At least 1 and at most `max` − `min` |
+| Integer `text_input` range | `min` and `max` are both required in the file |
+| Authored slider `value` | Within its `min` and `max` |
 | Fragments one GUI includes | 16 |
 | `stack` gap and padding | 0 to 64 |
 | `anim` duration and delay | 0 to 2000 ms |
@@ -338,6 +341,8 @@ When your plugin is gone, the locks end: admins can delete the GUI, and the serv
 | GUIs on a server | 512 |
 | Versions per GUI | 50 |
 | PNG | 16 to 256 px, square, power of two, up to 256 KiB. It's decoded and re-encoded. |
+
+The three authored-value rules above are checked like the other file limits: a violation makes `installGui` return `REJECTED`, and `GuiCheck` names it (`mygui.validation.input_step`, `mygui.validation.input_range_required` or `mygui.validation.input_value`). For a slider (and a progress bar), an omitted `min` counts as 0 and an omitted `max` as 100, so the step and value checks use that range; an integer `text_input` has no such fallback and needs both bounds in the file.
 
 ## Building a GUI
 
