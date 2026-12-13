@@ -180,6 +180,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     private String editingField;
     private final Map<String, EditBox> fields = new HashMap<>();
     private EditBox newIdField;
+    /** Typed start-screen id, null while untouched so the field follows the suggestion on rebuilds. */
+    private String newIdText;
     private GuiDefinition draft;
     private int draftTicks;
 
@@ -621,8 +623,9 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             if (!ClientSession.isCreator()) return;
             newIdField = new EditBox(font, width / 2 - 70, startCardY() + 30, 140, 16, Tr.c("mygui.start.id"));
             newIdField.setMaxLength(32);
-            newIdField.setValue(suggestNewId());
+            newIdField.setValue(newIdText != null ? newIdText : suggestNewId());
             newIdField.setHint(Tr.c("mygui.start.id.hint"));
+            newIdField.setResponder(v -> newIdText = v);
             addRenderableWidget(newIdField);
             return;
         }
@@ -832,6 +835,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         Runnable go = () -> {
             doc = null;
             draft = null;
+            newIdText = null;
             inspectorDirty = true;
         };
         if (doc != null && doc.isDirty()) {
