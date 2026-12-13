@@ -11,6 +11,7 @@ import io.zfzfg.mygui.common.model.Style;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -138,8 +139,12 @@ public final class PlayerDataStore {
             } catch (NoSuchFileException e) {
                 // Only a genuinely missing file is empty. Files.notExists also reports a path under a
                 // regular file as missing, so the read itself decides: a missing file or parent lands
-                // here, while a parent that is a file fails as a broken file below.
-                return new JsonObject();
+                // here, while a parent that is a file fails as a broken file below. A broken symlink
+                // lands here too, so check without following links before calling it missing: present
+                // without following links but absent through them is a broken file, not a missing one
+                // a write may silently replace.
+                if (!isBrokenSymlink(f)) return new JsonObject();
+                logger.warning("Player file " + f + " is broken and stays as it is: " + e.getMessage());
             } catch (IOException | RuntimeException | StackOverflowError e) {
                 logger.warning("Player file " + f + " is broken and stays as it is: " + e.getMessage());
             }
@@ -148,11 +153,24 @@ public final class PlayerDataStore {
         });
     }
 
+    /** Present without following links but absent through them: a dangling link, not a missing file. */
+    private static boolean isBrokenSymlink(Path f) {
+        return Files.exists(f, LinkOption.NOFOLLOW_LINKS) && !Files.exists(f);
+    }
+
     private void write(UUID player, JsonObject all) throws IOException {
         Path f = dir.resolve(player + ".json");
         if (broken.contains(player)) {
             // The caller already mutated the cached object: restore the empty placeholder instead
             // of dropping the cache, so the broken file is not re-read and re-logged on next access.
+            cache.put(player, new JsonObject());
+            throw new IOException("Not overwriting the broken file " + f);
+        }
+        if (isBrokenSymlink(f)) {
+            // The link appeared after the load that cached this player as missing: report it
+            // broken now, so the write neither replaces the link nor deletes it as an empty reset.
+            logger.warning("Player file " + f + " is broken and stays as it is: symbolic link to a missing target");
+            broken.add(player);
             cache.put(player, new JsonObject());
             throw new IOException("Not overwriting the broken file " + f);
         }

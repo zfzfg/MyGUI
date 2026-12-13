@@ -3021,6 +3021,79 @@ class SmallStoresTest {
 
     @Test
     @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aBrokenSymlinkAtAPlayerFileIsBrokenAndStaysInPlace() throws Exception {
+        UUID player = UUID.randomUUID();
+        Path file = dir.resolve(player + ".json");
+        Logger log = Logger.getLogger("test-player-data-broken-symlink");
+        List<String> warnings = new ArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                warnings.add(record.getMessage());
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        log.addHandler(handler);
+        log.setUseParentHandlers(false);
+        try {
+            PlayerDataStore missing = new PlayerDataStore(dir, log);
+            assertTrue(missing.forGui(player, "shop").isEmpty(), "a genuinely missing file loads empty");
+            assertTrue(warnings.isEmpty(), "a genuinely missing file is not reported: " + warnings);
+
+            PlayerDataStore missingParent = new PlayerDataStore(dir.resolve("missing-players"), log);
+            assertTrue(missingParent.forGui(player, "shop").isEmpty(), "a missing parent loads empty");
+            assertTrue(warnings.isEmpty(), "a missing parent is not reported: " + warnings);
+
+            Path target = dir.resolve("no-such-player-target.json");
+            Files.createSymbolicLink(file, target);
+            assertFalse(Files.exists(file), "the link dangles");
+            assertTrue(Files.exists(file, LinkOption.NOFOLLOW_LINKS));
+
+            PlayerDataStore store = new PlayerDataStore(dir, log);
+            assertTrue(store.forGui(player, "shop").isEmpty(), "a broken-symlink player file loads empty");
+            assertTrue(warnings.stream().anyMatch(message -> message.contains(file.toString()) && message.contains("broken")),
+                    warnings.toString());
+            assertEquals(1, warnings.size(), warnings.toString());
+
+            IOException setFailure = assertThrows(IOException.class,
+                    () -> store.set(player, "shop", "buy", "style.color", "#FF000000"));
+            assertTrue(setFailure.getMessage().contains("Not overwriting the broken file"),
+                    setFailure.getMessage());
+            IOException skinFailure = assertThrows(IOException.class,
+                    () -> store.setSkin(player, "shop", "oak"));
+            assertTrue(skinFailure.getMessage().contains("Not overwriting the broken file"),
+                    skinFailure.getMessage());
+            assertThrows(IOException.class, () -> store.setValue(player, "shop", "volume", "5"));
+            assertThrows(IOException.class, () -> store.reset(player, null));
+            assertTrue(Files.isSymbolicLink(file), "the broken symlink stays in place for the admin");
+            assertEquals(target, Files.readSymbolicLink(file));
+            assertFalse(Files.exists(file), "the link was not replaced by a regular file");
+            assertTrue(store.forGui(player, "shop").isEmpty());
+            assertNull(store.skin(player, "shop"));
+            assertEquals(1, warnings.size(), "one load warning until unload: " + warnings);
+
+            // Repaired while the player is away: the admin removes the link and the player rejoins.
+            store.unload(player);
+            Files.deleteIfExists(file);
+            store.set(player, "shop", "buy", "style.color", "#FF000000");
+            assertFalse(store.forGui(player, "shop").isEmpty(), "writes work again after the link is gone");
+            assertTrue(Files.isRegularFile(file));
+            store.setSkin(player, "shop", "oak");
+            assertEquals("oak", store.skin(player, "shop"));
+        } finally {
+            log.removeHandler(handler);
+        }
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
     void aFifoAtServerJsonKeepsMenuKeysOff() throws Exception {
         Path file = dir.resolve("server.json");
         Path fifo = fifo(file);
