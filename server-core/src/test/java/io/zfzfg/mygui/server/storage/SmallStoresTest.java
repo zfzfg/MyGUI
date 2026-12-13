@@ -790,6 +790,23 @@ class SmallStoresTest {
     }
 
     @Test
+    void providerLoadProblemsFollowFilenameOrderForInvalidIdsAndBrokenPairs() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        Files.createDirectories(providerDir);
+        // Late-sorting invalid names beside an early-sorting broken pair.
+        Files.writeString(providerDir.resolve("zzz!.base.json"), "{}");
+        Files.writeString(providerDir.resolve("mmm!.meta.json"), "{}");
+        Files.writeString(providerDir.resolve("aaa.base.json"), providerRaw("aaa", "Aaa"));
+        Files.writeString(providerDir.resolve("aaa.meta.json"), "{ nope");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("providers/aaa", "providers/mmm!.meta.json", "providers/zzz!.base.json"), store.loadAll());
+        assertTrue(store.isBroken("aaa"));
+        assertEquals(List.of("providers/aaa", "providers/mmm!.meta.json", "providers/zzz!.base.json"), store.loadAll(),
+                "a reload reports the same problems in the same order");
+    }
+
+    @Test
     void aFailedMetaWriteMarksTheProviderPairBroken() throws Exception {
         Path providerDir = dir.resolve("providers");
         ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());

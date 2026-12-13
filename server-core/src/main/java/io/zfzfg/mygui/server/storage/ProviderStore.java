@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
@@ -50,9 +51,11 @@ public final class ProviderStore {
     public synchronized List<String> loadAll() throws IOException {
         Files.createDirectories(dir);
         TreeSet<String> ids = new TreeSet<>();
-        List<String> problems = new ArrayList<>();
+        // Keyed by filename, so invalid names and broken pairs interleave in filename order.
+        Map<String, String> problems = new TreeMap<>();
+        Map<String, String> firstFileOf = new HashMap<>();
         try (Stream<Path> stream = Files.list(dir)) {
-            List<Path> files = stream.toList();
+            List<Path> files = stream.sorted().toList();
             entries.clear();
             broken.clear();
             for (Path file : files) {
@@ -60,8 +63,10 @@ public final class ProviderStore {
                 String suffix = name.endsWith(BASE) ? BASE : name.endsWith(META) ? META : null;
                 if (suffix == null) continue;
                 String id = name.substring(0, name.length() - suffix.length());
-                if (Ids.isValid(id)) ids.add(id);
-                else problems.add("providers/" + name);
+                if (Ids.isValid(id)) {
+                    ids.add(id);
+                    firstFileOf.putIfAbsent(id, name);
+                } else problems.put(name, "providers/" + name);
             }
         }
         for (String id : ids) {
@@ -76,11 +81,11 @@ public final class ProviderStore {
                 entries.put(id, new Entry(owner, hash, version, decode(raw), notes(meta)));
             } catch (IOException | RuntimeException | GuiCodec.CodecException | StackOverflowError e) {
                 broken.put(id, owner);
-                problems.add("providers/" + id);
+                problems.put(firstFileOf.getOrDefault(id, id + BASE), "providers/" + id);
                 log.warning("Provider files of " + id + " are broken, it gets no updates until they are fixed: " + e.getMessage());
             }
         }
-        return problems;
+        return new ArrayList<>(problems.values());
     }
 
     public static GuiDefinition decode(String raw) throws GuiCodec.CodecException {
