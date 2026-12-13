@@ -42,6 +42,8 @@ public final class EditorState {
     private final Set<String> selection = new LinkedHashSet<>();
     private final Deque<String> undo = new ArrayDeque<>();
     private final Deque<String> redo = new ArrayDeque<>();
+    // The redo branch cleared by the latest checkpoint, restored if that checkpoint is dropped as unchanged
+    private List<String> redoAtCheckpoint;
     private List<Element> clipboard = List.of();
     private Style styleClipboard;
     // Editor-only and per session, so a designer's working state never reaches the saved GUI
@@ -64,6 +66,7 @@ public final class EditorState {
         hidden.clear();
         undo.clear();
         redo.clear();
+        redoAtCheckpoint = null;
         savedSnapshot = GuiCodec.toJson(gui);
         revalidate();
     }
@@ -109,6 +112,9 @@ public final class EditorState {
     // ── Historie ────────────────────────────────────────────────────────────────
 
     public void checkpoint() {
+        // Tentatively drop the redo branch: a real change supersedes it, but a checkpoint
+        // dropped as unchanged by dropCheckpointIfUnchanged() puts it back.
+        redoAtCheckpoint = new ArrayList<>(redo);
         undo.push(GuiCodec.toJson(gui));
         if (undo.size() > MAX_HISTORY) undo.removeLast();
         redo.clear();
@@ -118,8 +124,14 @@ public final class EditorState {
     public boolean dropCheckpointIfUnchanged() {
         if (!undo.isEmpty() && undo.peek().equals(GuiCodec.toJson(gui))) {
             undo.pop();
+            if (redoAtCheckpoint != null) {
+                redo.clear();
+                redo.addAll(redoAtCheckpoint);
+                redoAtCheckpoint = null;
+            }
             return true;
         }
+        redoAtCheckpoint = null;
         return false;
     }
 
@@ -133,12 +145,14 @@ public final class EditorState {
 
     public void undo() {
         if (undo.isEmpty()) return;
+        redoAtCheckpoint = null;
         redo.push(GuiCodec.toJson(gui));
         restore(undo.pop());
     }
 
     public void redo() {
         if (redo.isEmpty()) return;
+        redoAtCheckpoint = null;
         undo.push(GuiCodec.toJson(gui));
         restore(redo.pop());
     }

@@ -187,6 +187,21 @@ class EditorStateModelTest {
     }
 
     @Test
+    void aNoChangeCheckpointAfterUndoKeepsTheRedoBranch() {
+        EditorState doc = new EditorState(start());
+        doc.checkpoint();
+        doc.add(ElementType.PANEL, 10, 10, null);
+        doc.undo();
+        assertTrue(doc.canRedo());
+        doc.checkpoint();
+        assertTrue(doc.dropCheckpointIfUnchanged());
+        assertTrue(doc.canRedo());
+        doc.redo();
+        assertEquals(1, doc.gui().elements.size());
+        assertEquals(ElementType.PANEL, doc.gui().elements.getFirst().type);
+    }
+
+    @Test
     void historyIsBoundedAndKeepsTheNewestSteps() {
         EditorState doc = new EditorState(start());
         for (int i = 0; i < 150; i++) {
