@@ -760,6 +760,76 @@ class VersionStoreTest {
         assertFalse(versions.deleteGui("shop"), "a successful delete reports true only once");
     }
 
+    /**
+     * A blocked entry that sorts after the version files must fail before any version file goes:
+     * deleting in path order would remove 1.json and 2.json first and then abort, leaving the
+     * index (and memory) naming versions that are gone.
+     */
+    @Test
+    void failedDeleteGuiKeepsVersionsWhenBlockedEntrySortsAfterThem() throws Exception {
+        assertEquals(VersionStore.Status.SAVED, versions.save(gui("one"), "first message", "alice", "Alice", true, null, guis::save).status());
+        assertEquals(VersionStore.Status.SAVED, versions.save(gui("two"), "second message", "bob", "Bob", false, null, guis::save).status());
+        Path folder = folder();
+        String indexBefore = Files.readString(folder.resolve("index.json"));
+        Path blocked = Files.createDirectories(folder.resolve("0blocked"));
+        Files.writeString(blocked.resolve("child"), "x");
+        PosixFileAttributeView view = Files.getFileAttributeView(blocked, PosixFileAttributeView.class);
+        Assumptions.assumeTrue(view != null, "POSIX permissions are needed to make a folder read-only");
+        Set<PosixFilePermission> writable = view.readAttributes().permissions();
+        Set<PosixFilePermission> readOnly = EnumSet.copyOf(writable);
+        readOnly.remove(PosixFilePermission.OWNER_WRITE);
+        readOnly.remove(PosixFilePermission.GROUP_WRITE);
+        readOnly.remove(PosixFilePermission.OTHERS_WRITE);
+        view.setPermissions(readOnly);
+        try {
+            // Root ignores the mode bits, so only keep the test where the folder really blocks deletes.
+            boolean isBlocked;
+            try {
+                Path probe = Files.createFile(blocked.resolve("probe"));
+                Files.delete(probe);
+                isBlocked = false;
+            } catch (IOException e) {
+                isBlocked = true;
+            }
+            Assumptions.assumeTrue(isBlocked, "a read-only folder does not block deletes here");
+
+            assertThrows(IOException.class, () -> versions.deleteGui("shop"));
+            assertTrue(versions.has("shop"), "a failed delete must keep the history in memory, matching the files");
+            assertEquals(2, versions.latestNumber("shop"));
+            assertEquals(2, versions.versionCount("shop"));
+            assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+            assertEquals("first message", versions.meta("shop", 1).message);
+            assertEquals("Alice", versions.meta("shop", 1).byName);
+            assertEquals("second message", versions.meta("shop", 2).message);
+            assertEquals("Bob", versions.meta("shop", 2).byName);
+            assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+            assertEquals("two", versions.get("shop", 2).orElseThrow().title);
+            assertTrue(Files.exists(folder.resolve("1.json")));
+            assertTrue(Files.exists(folder.resolve("2.json")));
+            assertEquals(indexBefore, Files.readString(folder.resolve("index.json")), "the index must survive a failed delete unchanged");
+
+            // A fresh store over the same folder (a restart) must see the same history, including messages.
+            restart();
+            assertTrue(versions.has("shop"));
+            assertEquals(2, versions.latestNumber("shop"));
+            assertEquals(2, versions.versionCount("shop"));
+            assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+            assertEquals("first message", versions.meta("shop", 1).message);
+            assertEquals("Alice", versions.meta("shop", 1).byName);
+            assertEquals("second message", versions.meta("shop", 2).message);
+            assertEquals("Bob", versions.meta("shop", 2).byName);
+            assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+            assertEquals("two", versions.get("shop", 2).orElseThrow().title);
+        } finally {
+            view.setPermissions(writable);
+        }
+
+        assertTrue(versions.deleteGui("shop"));
+        assertFalse(versions.has("shop"));
+        assertFalse(Files.exists(folder));
+        assertFalse(versions.deleteGui("shop"), "a successful delete reports true only once");
+    }
+
     @Test
     void releaseChecksItsInput() throws Exception {
         release("one");

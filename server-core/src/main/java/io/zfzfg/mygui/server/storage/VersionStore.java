@@ -11,6 +11,7 @@ import io.zfzfg.mygui.common.protocol.Chunks;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -389,18 +390,28 @@ public final class VersionStore {
             try (Stream<Path> walk = Files.walk(folder)) {
                 paths = walk.sorted(Comparator.reverseOrder()).toList();
             }
-            // The index goes last, just before the folder itself. Reverse path order would delete
-            // index.json before the version files and any later entry, so a blocked entry would
-            // abort the walk with the index already gone. A restart would then rebuild the history
-            // from the remaining version files and lose messages, authors and possibly the released
-            // number, while memory here still has the full index.
+            // Version files go only after every other entry, and the index last before the folder.
+            // Reverse path order alone deletes both before an entry that sorts after them, so a
+            // blocked entry there would abort with the version files gone while the index (here
+            // and on disk) still names them: ghost history that a restart keeps reporting.
+            // The writability check fails the whole delete before anything is removed when a
+            // parent directory cannot be written, whatever the entry is called.
             Path indexFile = folder.resolve("index.json");
             List<Path> ordered = new ArrayList<>();
+            List<Path> versionFiles = new ArrayList<>();
             for (Path path : paths) {
-                if (!path.equals(indexFile) && !path.equals(folder)) ordered.add(path);
+                if (path.equals(indexFile) || path.equals(folder)) continue;
+                if (folder.equals(path.getParent()) && VERSION_FILE.matcher(path.getFileName().toString()).matches())
+                    versionFiles.add(path);
+                else ordered.add(path);
             }
+            ordered.addAll(versionFiles);
             if (paths.contains(indexFile)) ordered.add(indexFile);
             if (paths.contains(folder)) ordered.add(folder);
+            for (Path path : ordered) {
+                Path parent = path.getParent();
+                if (parent != null && !Files.isWritable(parent)) throw new AccessDeniedException(parent.toString());
+            }
             for (Path path : ordered) Files.deleteIfExists(path);
         }
         // Only after the folder is gone: a failed delete must keep the history in memory, matching the files.
