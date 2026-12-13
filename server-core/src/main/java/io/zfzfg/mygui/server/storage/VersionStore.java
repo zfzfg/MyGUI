@@ -96,7 +96,9 @@ public final class VersionStore {
      */
     public synchronized List<String> loadAndAdopt(GuiStore guis) throws IOException {
         Files.createDirectories(dir);
-        List<String> problems = new ArrayList<>();
+        // Grouped by root entry name so adopt problems join the folder phase in folder order,
+        // not after it; problems of one entry keep their order (index before versions).
+        Map<String, List<String>> problems = new TreeMap<>();
         // Names of regular files in the root: already reported by name below, so adoption
         // must not report the same entry again when it fails on the file blocking its folder.
         Set<String> blockedByFile = new HashSet<>();
@@ -106,12 +108,12 @@ public final class VersionStore {
             for (Path folder : entries) {
                 String id = folder.getFileName().toString();
                 if (!Files.isDirectory(folder)) {
-                    problems.add(id);
+                    addProblem(problems, id, id);
                     blockedByFile.add(id);
                     continue;
                 }
                 if (!Ids.isValid(id)) {
-                    problems.add(id);
+                    addProblem(problems, id, id);
                     continue;
                 }
                 Path indexFile = folder.resolve("index.json");
@@ -119,12 +121,12 @@ public final class VersionStore {
                     if (Files.exists(indexFile)) {
                         indexes.put(id, readIndex(indexFile));
                     } else if (!versionNumbers(folder).isEmpty()) {
-                        problems.add(id + "/index.json");
+                        addProblem(problems, id, id + "/index.json");
                         log.warning("Version index " + id + " is missing and gets rebuilt");
                         rebuildOrSkip(id, folder, guis, problems);
                     }
                 } catch (RuntimeException | IOException e) {
-                    problems.add(id + "/index.json");
+                    addProblem(problems, id, id + "/index.json");
                     log.warning("Version index " + id + " is broken and gets rebuilt: " + e.getMessage());
                     rebuildOrSkip(id, folder, guis, problems);
                 }
@@ -136,14 +138,18 @@ public final class VersionStore {
                 adopt(id, guis, problems);
             } catch (IOException e) {
                 // One GUI that cannot be written does not stop the others from loading
-                problems.add(id + " versions");
+                addProblem(problems, id, id + " versions");
                 log.warning("GUI " + id + " could not join the version history: " + e.getMessage());
             }
         }
-        return problems;
+        return problems.values().stream().flatMap(List::stream).toList();
     }
 
-    private void adopt(String id, GuiStore guis, List<String> problems) throws IOException {
+    private static void addProblem(Map<String, List<String>> problems, String root, String problem) {
+        problems.computeIfAbsent(root, k -> new ArrayList<>()).add(problem);
+    }
+
+    private void adopt(String id, GuiStore guis, Map<String, List<String>> problems) throws IOException {
         Optional<GuiDefinition> disk = guis.get(id);
         if (disk.isEmpty()) return;
         String hash = hash(disk.get());
@@ -155,7 +161,7 @@ public final class VersionStore {
                     // The rebuild could not write its index, so the history on disk is unknown here.
                     // Storing now would have to guess a number; leave every file untouched instead
                     // and let the next start rebuild the index.
-                    if (!problems.contains(id + " versions")) problems.add(id + " versions");
+                    if (!problems.getOrDefault(id, List.of()).contains(id + " versions")) addProblem(problems, id, id + " versions");
                     log.warning("GUI " + id + " keeps its version files untouched until its index can be rebuilt");
                     return null;
                 }
@@ -177,7 +183,7 @@ public final class VersionStore {
                     writeIndex(id, index);
                 } else if (released == null || !hash.equals(released.sha256)) {
                     Outcome out = writeNew(disk.get(), HAND_MESSAGE, null, null, true, null, guis::save);
-                    if (out.status == Status.TOO_MANY) problems.add(id + " versions");
+                    if (out.status == Status.TOO_MANY) addProblem(problems, id, id + " versions");
                 }
             }
             return null;
@@ -258,11 +264,11 @@ public final class VersionStore {
         if (!(field instanceof JsonPrimitive primitive) || !primitive.isString()) throw new IOException("index");
     }
 
-    private void rebuildOrSkip(String id, Path folder, GuiStore guis, List<String> problems) {
+    private void rebuildOrSkip(String id, Path folder, GuiStore guis, Map<String, List<String>> problems) {
         try {
             rebuild(id, folder, guis);
         } catch (IOException | RuntimeException e) {
-            problems.add(id + " versions");
+            addProblem(problems, id, id + " versions");
             log.warning("Version index " + id + " could not be rebuilt: " + e.getMessage());
         }
     }

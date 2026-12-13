@@ -178,6 +178,47 @@ class VersionStoreTest {
         }
     }
 
+    /** Adopt problems follow folder-name order too, not the load phase; one folder keeps index before versions. */
+    @Test
+    void adoptProblemsFollowFolderNameOrder() throws Exception {
+        GuiDefinition alphaGui = gui("alpha title");
+        alphaGui.id = "alpha";
+        assertEquals(VersionStore.Status.SAVED, versions.save(alphaGui, null, "u", "n", true, null, guis::save).status());
+        Path versionsDir = root.resolve("versions");
+        Path alphaFolder = versionsDir.resolve("alpha");
+        // The released file is gone and its temp path is a directory, so restoring it in adopt fails.
+        Files.delete(alphaFolder.resolve("1.json"));
+        Files.createDirectory(alphaFolder.resolve("1.json.tmp"));
+
+        // Broken index whose rebuild is blocked: index problem, then versions problem, kept together.
+        Path midFolder = versionsDir.resolve("mid");
+        Files.createDirectory(midFolder);
+        GuiDefinition midGui = gui("mid title");
+        midGui.id = "mid";
+        Files.writeString(midFolder.resolve("1.json"), GuiCodec.toPrettyJson(midGui));
+        Files.writeString(midFolder.resolve("index.json"), "{ broken");
+        Files.createDirectory(midFolder.resolve("index.json.tmp"));
+
+        // Broken index that rebuilds cleanly: index problem only.
+        Path zetaFolder = versionsDir.resolve("zeta");
+        Files.createDirectory(zetaFolder);
+        GuiDefinition zetaGui = gui("zeta title");
+        zetaGui.id = "zeta";
+        Files.writeString(zetaFolder.resolve("1.json"), GuiCodec.toPrettyJson(zetaGui));
+        Files.writeString(zetaFolder.resolve("index.json"), "{ broken");
+
+        List<String> problems = restart();
+
+        assertEquals(List.of("alpha versions", "mid/index.json", "mid versions", "zeta/index.json"), problems);
+        assertTrue(Files.isDirectory(alphaFolder.resolve("1.json.tmp")), "the blocking directory stays untouched");
+        assertFalse(Files.exists(alphaFolder.resolve("1.json")), "the blocked restore writes nothing");
+        assertEquals("alpha title", guis.get("alpha").orElseThrow().title);
+        assertEquals(1, versions.versionCount("alpha"));
+        assertFalse(versions.has("mid"), "the failed rebuild leaves no index in memory");
+        assertEquals(1, versions.versionCount("zeta"));
+        assertEquals("zeta title", versions.get("zeta", 1).orElseThrow().title);
+    }
+
     /** A regular file in the versions root is reported by name on every start and never touched. */
     @Test
     void regularFilesInTheVersionsRootAreReportedByNameAndKept() throws Exception {
