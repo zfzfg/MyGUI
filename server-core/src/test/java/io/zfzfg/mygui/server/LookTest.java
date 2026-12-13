@@ -198,6 +198,40 @@ class LookTest {
     }
 
     @Test
+    void aBrokenMiddleLookDoesNotStopAPackDesign() throws Exception {
+        TestServer t = ready();
+        GuiDefinition alpha = named("alpha");
+        GuiDefinition middle = named("middle");
+        GuiDefinition zeta = named("zeta");
+        save(t, alpha);
+        save(t, middle);
+        save(t, zeta);
+        t.server.providers().save("alpha", GuiCodec.toJson(alpha), "Demo", "1");
+        t.server.providers().save("middle", GuiCodec.toJson(middle), "Demo", "1");
+        t.server.providers().save("zeta", GuiCodec.toJson(zeta), "Demo", "1");
+        Files.createDirectories(t.dir.resolve("look"));
+        Path broken = t.dir.resolve("look").resolve("middle.json");
+        Files.writeString(broken, "[");
+        t.server.reload(Map.of());
+        t.server.onJoin(TestServer.OTHER);
+        t.helloAs(TestServer.OTHER);
+        assertEquals(OpenResult.OK, t.server.openGui(TestServer.PLAYER, "alpha", true));
+        assertEquals(OpenResult.OK, t.server.openGui(TestServer.OTHER, "zeta", true));
+        int playerBefore = t.platform.sentTo.getOrDefault(TestServer.PLAYER, java.util.List.of()).size();
+        int otherBefore = t.platform.sentTo.getOrDefault(TestServer.OTHER, java.util.List.of()).size();
+        JsonObject body = skin("alpha", "oak", "all");
+        body.remove("gui");
+        body.addProperty("pack", "Demo");
+        t.receive(Protocol.LOOK_SET, body);
+        assertEquals("mygui.error.storage", t.last().str("key"));
+        assertEquals("oak", skinOf(t, "alpha"));
+        assertEquals("oak", skinOf(t, "zeta"));
+        assertEquals("[", Files.readString(broken));
+        assertTrue(refreshed(t, TestServer.PLAYER, playerBefore), "alpha reopened with the new design");
+        assertTrue(refreshed(t, TestServer.OTHER, otherBefore), "zeta reopened with the new design");
+    }
+
+    @Test
     void aBrokenLookFileStillClaimsItsAlias() throws Exception {
         TestServer t = ready();
         save(t, shop("nether"));
@@ -618,6 +652,16 @@ class LookTest {
         body.remove("gui");
         body.addProperty("group", group);
         t.receive(Protocol.LOOK_SET, body);
+    }
+
+    private static boolean refreshed(TestServer t, java.util.UUID player, int from) throws Exception {
+        var sent = t.platform.sentTo.getOrDefault(player, java.util.List.of());
+        for (int i = from; i < sent.size(); i++) {
+            Envelope sentEnv = EnvelopeCodec.decode(sent.get(i), Limits.MAX_CLIENTBOUND_PACKET);
+            if (Protocol.GUI_OPEN.equals(sentEnv.type())
+                    && "oak".equals(GuiCodec.fromTree(sentEnv.obj("gui")).background.skin)) return true;
+        }
+        return false;
     }
 
     private static String skinOf(TestServer t, String id) throws Exception {

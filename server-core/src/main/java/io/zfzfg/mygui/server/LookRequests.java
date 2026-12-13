@@ -118,8 +118,21 @@ final class LookRequests {
         if (ids == null) return;
         // A personal choice only makes sense for what this player can open
         if ("self".equals(scope)) ids = ids.stream().filter(id -> server.mayOpen(session.player, id)).toList();
-        for (String id : ids) applyLook(session.player, id, scope, skin);
-        for (String id : ids) server.refreshOpen(id);
+        // One blocked file must not stop the rest: finish every GUI, refresh the ones that took
+        // the new design, then report the first failure like a single failed save.
+        List<String> applied = new ArrayList<>();
+        IOException failure = null;
+        for (String id : ids) {
+            try {
+                applyLook(session.player, id, scope, skin);
+                applied.add(id);
+            } catch (IOException e) {
+                if (failure == null) failure = e;
+                else failure.addSuppressed(e);
+            }
+        }
+        for (String id : applied) server.refreshOpen(id);
+        if (failure != null) throw failure;
         server.toast(session.player, "mygui.look.saved");
         sendLookList(session, env);
     }
