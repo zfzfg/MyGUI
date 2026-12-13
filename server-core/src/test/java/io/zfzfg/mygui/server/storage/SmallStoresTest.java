@@ -1391,6 +1391,125 @@ class SmallStoresTest {
     }
 
     @Test
+    void aDirectoryAtAMetaFileIsBrokenClosedAndStaysInPlace() throws Exception {
+        Path file = dir.resolve("bad.meta.json");
+        Files.createDirectory(file);
+        Files.writeString(dir.resolve("good.meta.json"), "{\"schema\":1,\"open\":{\"mode\":\"all\"}}");
+        GuiMetaStore store = new GuiMetaStore(dir, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("bad.meta.json"), store.loadAll());
+        assertTrue(store.isBroken("bad"));
+        assertTrue(store.has("bad"));
+        assertEquals(GuiAccess.ADMIN, store.access("bad"), "a directory at the access file stays closed");
+        assertEquals(GuiAccess.ALL, store.access("good"), "the valid sibling still loads");
+        assertFalse(store.isBroken("good"));
+        assertThrows(IOException.class, () -> store.save("bad", GuiAccess.ALL),
+                "a broken access file is not overwritten");
+        assertTrue(Files.isDirectory(file), "the directory stays in place for the admin");
+        assertEquals(List.of("bad.meta.json"), store.loadAll(), "a reload completes the same way");
+        assertTrue(Files.isDirectory(file), "the directory stays in place for the admin");
+
+        Files.delete(file);
+        Files.writeString(file, "{\"schema\":1,\"open\":{\"mode\":\"all\"}}");
+        assertEquals(List.of(), store.loadAll(), "restoring the file clears the problem on reload");
+        assertFalse(store.isBroken("bad"));
+        assertEquals(GuiAccess.ALL, store.access("bad"));
+        store.save("bad", GuiAccess.ADMIN);
+        assertEquals(GuiAccess.ADMIN, store.access("bad"), "writes work again after the restore");
+    }
+
+    @Test
+    void aDirectoryAtALookFileIsBrokenAndStaysInPlace() throws Exception {
+        Path lookDir = dir.resolve("look");
+        Files.createDirectories(lookDir);
+        Path file = lookDir.resolve("bad.json");
+        Files.createDirectory(file);
+        Files.writeString(lookDir.resolve("good.json"), "{\"schema\":1,\"alias\":\"store\"}");
+        LookStore store = new LookStore(lookDir, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("bad.json"), store.loadAll());
+        assertTrue(store.isBroken("bad"));
+        assertTrue(store.get("bad").empty(), "a broken look reads as empty");
+        assertEquals("store", store.get("good").alias(), "the valid sibling still loads");
+        assertEquals("good", store.aliasOwner("store"));
+        assertFalse(store.isBroken("good"));
+        assertThrows(IOException.class, () -> store.save("bad", new LookStore.Look("bank", null, null)),
+                "a broken look file is not overwritten");
+        assertTrue(Files.isDirectory(file), "the directory stays in place for the admin");
+        assertEquals(List.of("bad.json"), store.loadAll(), "a reload completes the same way");
+
+        Files.delete(file);
+        Files.writeString(file, "{\"schema\":1,\"alias\":\"bankalias\"}");
+        assertEquals(List.of(), store.loadAll(), "restoring the file clears the problem on reload");
+        assertFalse(store.isBroken("bad"));
+        assertEquals("bankalias", store.get("bad").alias());
+        assertEquals("bad", store.aliasOwner("bankalias"));
+        store.save("bad", new LookStore.Look("bankalias", "economy", null));
+        assertEquals("economy", store.get("bad").group(), "writes work again after the restore");
+    }
+
+    @Test
+    void aDirectoryAtAnItemBindingFileIsBrokenAndStaysInPlace() throws Exception {
+        Path itemDir = dir.resolve("items");
+        Files.createDirectories(itemDir);
+        Path file = itemDir.resolve("stone.json");
+        Files.createDirectory(file);
+        Files.writeString(itemDir.resolve("dirt.json"), "{\"schema\":1,\"gui\":\"shop\"}");
+        ItemBindingStore store = new ItemBindingStore(itemDir, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("stone.json"), store.loadAll());
+        assertTrue(store.isBroken("stone"));
+        assertNull(store.guiOf("stone"), "a broken binding opens nothing");
+        assertEquals("shop", store.guiOf("dirt"), "the valid sibling still loads");
+        assertFalse(store.isBroken("dirt"));
+        assertEquals(List.of("dirt"), store.materials());
+        assertThrows(IOException.class, () -> store.bind("stone", "bank"),
+                "a broken binding file is not overwritten");
+        assertTrue(Files.isDirectory(file), "the directory stays in place for the admin");
+        assertEquals(List.of("stone.json"), store.loadAll(), "a reload completes the same way");
+
+        Files.delete(file);
+        Files.writeString(file, "{\"schema\":1,\"gui\":\"bank\"}");
+        assertEquals(List.of(), store.loadAll(), "restoring the file clears the problem on reload");
+        assertFalse(store.isBroken("stone"));
+        assertEquals("bank", store.guiOf("stone"));
+        store.bind("stone", "shop");
+        assertEquals("shop", store.guiOf("stone"), "writes work again after the restore");
+    }
+
+    @Test
+    void aDirectoryAtAMenuKeyFileIsBrokenAndStaysInPlace() throws Exception {
+        Path guiDir = dir.resolve("keys").resolve("gui");
+        Files.createDirectories(guiDir);
+        Path file = guiDir.resolve("shop.json");
+        Files.createDirectory(file);
+        Files.writeString(guiDir.resolve("bank.json"), "{\"schema\":1,\"key\":\"key.keyboard.t\",\"modifiers\":[]}");
+        KeyBindingStore store = new KeyBindingStore(dir.resolve("keys"), Logger.getAnonymousLogger());
+
+        assertEquals(List.of("gui/shop.json"), store.loadAll());
+        assertTrue(store.isBroken(MenuKey.GUI, "shop"));
+        assertNull(store.get(MenuKey.GUI, "shop"), "a broken menu key opens nothing");
+        assertNotNull(store.get(MenuKey.GUI, "bank"), "the valid sibling still loads");
+        assertEquals("key.keyboard.t", store.get(MenuKey.GUI, "bank").chord().key());
+        assertFalse(store.isBroken(MenuKey.GUI, "bank"));
+        var refusal = store.bind(MenuKey.GUI, "shop", MenuKey.chord("key.keyboard.r", List.of(), false));
+        assertNotNull(refusal, "a broken menu-key file is not overwritten");
+        assertEquals("broken", refusal.problem());
+        assertFalse(store.clear(MenuKey.GUI, "shop"), "a broken menu-key file is left in place");
+        assertTrue(Files.isDirectory(file), "the directory stays in place for the admin");
+        assertEquals(List.of("gui/shop.json"), store.loadAll(), "a reload completes the same way");
+
+        Files.delete(file);
+        Files.writeString(file, "{\"schema\":1,\"key\":\"key.keyboard.r\",\"modifiers\":[]}");
+        assertEquals(List.of(), store.loadAll(), "restoring the file clears the problem on reload");
+        assertFalse(store.isBroken(MenuKey.GUI, "shop"));
+        assertEquals("key.keyboard.r", store.get(MenuKey.GUI, "shop").chord().key());
+        assertNull(store.bind(MenuKey.GUI, "shop", MenuKey.chord("key.keyboard.f6", List.of(), false)));
+        assertEquals("key.keyboard.f6", store.get(MenuKey.GUI, "shop").chord().key(),
+                "writes work again after the restore");
+    }
+
+    @Test
     void aDeeplyNestedItemBindingIsBrokenAndDoesNotStopTheOthers() throws Exception {
         Path itemDir = dir.resolve("items");
         Files.createDirectories(itemDir);
