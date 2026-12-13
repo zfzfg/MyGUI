@@ -111,6 +111,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         brokenTexture(ctx);
         lookSurvivesPreview(ctx);
         lookUseServerButtonFitsItsLabel(ctx);
+        lookForAllAndGroupButtonsFitTheirLabels(ctx);
         playerDesignButtonFitsItsLabel(ctx);
         shortcuts(ctx);
         rightClickDoesNotPressUiButtons(ctx);
@@ -2610,6 +2611,122 @@ public class MyGuiE2E implements FabricClientGameTest {
         }
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(3);
+    }
+
+    /**
+     * The look screen's "set for everyone" and "set group" buttons must fit their
+     * whole labels in DE and EN, in the beside row, the stacked rows and the pack
+     * header. Regression: they were fixed at 86px (90px in the pack header) and
+     * 76px, so Ui.button clipped English "Set for everyone" and German
+     * "Gruppe setzen" below the text width, and the row "for all" button showed
+     * its tip instead of the full label on hover. The drawn hits of the last
+     * frame are measured against the font width of the current labels; both
+     * language literals are measured through the same buttonWidth helper the
+     * drawn buttons use, since the test client runs in one language.
+     */
+    private void lookForAllAndGroupButtonsFitTheirLabels(ClientGameTestContext ctx) {
+        for (int width : new int[] {320, 341, 480, 640}) {
+            int w = width;
+            ctx.runOnClient(mc -> {
+                try {
+                    LookScreen screen = new LookScreen(null, null);
+                    JsonObject row = new JsonObject();
+                    row.addProperty("id", "e2e_look");
+                    row.addProperty("title", "Look row");
+                    row.addProperty("skin", Skins.FLAT);
+                    row.addProperty("skinFrom", "personal");
+                    row.addProperty("provider", "e2e_pack");
+                    @SuppressWarnings("unchecked")
+                    List<JsonObject> lookRows = (List<JsonObject>) readField(screen, "rows");
+                    lookRows.add(row);
+                    Field creatorField = LookScreen.class.getDeclaredField("creator");
+                    creatorField.setAccessible(true);
+                    creatorField.setBoolean(screen, true);
+                    // Rows are preset, so init sends no look.list the server could answer over them.
+                    mc.gui.setScreen(screen);
+                    screen.width = w;
+                    screen.height = 300;
+                } catch (ReflectiveOperationException e) {
+                    throw new AssertionError(e);
+                }
+            });
+            ctx.waitTicks(3);
+            ctx.runOnClient(mc -> {
+                try {
+                    Screen current = mc.gui.screen();
+                    if (!(current instanceof LookScreen screen))
+                        throw new AssertionError("look screen not open at width=" + w + ": " + current);
+                    Object ui = readField(screen, "ui");
+                    @SuppressWarnings("unchecked")
+                    List<Object> hits = (List<Object>) readField(ui, "hits");
+                    // Hit order: back, row for-me/use-server/for-all/alias/group, pack for-me/for-all, group-create.
+                    if (hits.size() != 9)
+                        throw new AssertionError("unexpected look hits at width=" + w + ": " + hits.size() + " in " + hits);
+                    Method buttonWidth = LookScreen.class.getDeclaredMethod("buttonWidth", Component.class);
+                    buttonWidth.setAccessible(true);
+                    Object rowForAll = hits.get(3);
+                    Object rowGroup = hits.get(5);
+                    Object packForMe = hits.get(6);
+                    Object packForAll = hits.get(7);
+                    assertSizedToLabel(mc, screen, rowForAll, "forAllWidth", "mygui.look.for_all", 86,
+                            new String[] {"Für alle setzen", "Set for everyone"}, w, buttonWidth);
+                    assertSizedToLabel(mc, screen, rowGroup, "groupWidth", "mygui.look.group.add", 76,
+                            new String[] {"Gruppe setzen", "Set group"}, w, buttonWidth);
+                    assertSizedToLabel(mc, screen, packForAll, "packForAllWidth", "mygui.look.for_all", 90,
+                            new String[] {"Für alle setzen", "Set for everyone"}, w, buttonWidth);
+                    assertSizedToLabel(mc, screen, packForMe, "packForMeWidth", "mygui.look.for_me", 90,
+                            new String[] {"Für mich setzen", "Set for me"}, w, buttonWidth);
+                    int forMeX = ((Number) readField(hits.get(1), "x")).intValue();
+                    int groupRight = ((Number) readField(rowGroup, "x")).intValue()
+                            + ((Number) readField(rowGroup, "w")).intValue();
+                    if (w == 640 && (forMeX < 220 || groupRight != w - 8))
+                        throw new AssertionError("beside row does not end at the right margin at width=" + w
+                                + ": x=" + forMeX + " groupRight=" + groupRight);
+                    for (int i = 0; i < hits.size(); i++) {
+                        int ax = ((Number) readField(hits.get(i), "x")).intValue();
+                        int aw = ((Number) readField(hits.get(i), "w")).intValue();
+                        if (ax < 8 || ax + aw > w - 8)
+                            throw new AssertionError("look button off screen at width=" + w + ": hit " + i + " x=" + ax + " w=" + aw);
+                        for (int j = i + 1; j < hits.size(); j++) {
+                            int ay = ((Number) readField(hits.get(i), "y")).intValue();
+                            int ah = ((Number) readField(hits.get(i), "h")).intValue();
+                            int bx = ((Number) readField(hits.get(j), "x")).intValue();
+                            int by = ((Number) readField(hits.get(j), "y")).intValue();
+                            int bw = ((Number) readField(hits.get(j), "w")).intValue();
+                            int bh = ((Number) readField(hits.get(j), "h")).intValue();
+                            if (ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah)
+                                throw new AssertionError("look buttons overlap at width=" + w
+                                        + ": hit " + i + " (" + ax + "," + ay + "," + aw + "," + ah + ") and hit " + j + " (" + bx + "," + by + "," + bw + "," + bh + ")");
+                        }
+                    }
+                } catch (ReflectiveOperationException e) {
+                    throw new AssertionError(e);
+                }
+            });
+            ctx.waitTicks(1);
+        }
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(3);
+    }
+
+    /** The drawn hit must be sized by the named helper, fit the current label, and fit both language literals through buttonWidth. */
+    private void assertSizedToLabel(net.minecraft.client.Minecraft mc, LookScreen screen, Object hit, String helper,
+            String key, int classic, String[] literals, int w, Method buttonWidth) throws ReflectiveOperationException {
+        int drawnW = ((Number) readField(hit, "w")).intValue();
+        Method sized = LookScreen.class.getDeclaredMethod(helper);
+        sized.setAccessible(true);
+        if (drawnW != (Integer) sized.invoke(screen))
+            throw new AssertionError(helper + " button is not sized to its label at width=" + w + ": drawn=" + drawnW);
+        Component label = Tr.c(key);
+        int need = mc.font.width(label) + 12;
+        if (drawnW < need)
+            throw new AssertionError(helper + " button clips its label at width=" + w
+                    + ": drawn=" + drawnW + " need=" + need + " label=" + label.getString());
+        for (String literal : literals) {
+            int fit = Math.max(classic, (Integer) buttonWidth.invoke(screen, Component.literal(literal)));
+            if (fit < mc.font.width(literal) + 12)
+                throw new AssertionError(helper + " does not fit '" + literal + "': sized=" + fit + " font=" + mc.font.width(literal));
+        }
     }
 
     /**

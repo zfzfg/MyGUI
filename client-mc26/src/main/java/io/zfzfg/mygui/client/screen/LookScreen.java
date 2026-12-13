@@ -198,11 +198,12 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
         ui.g.fill(6, y, width - 6, y + height, Theme.SURFACE);
         ui.g.outline(6, y, width - 12, height, Theme.LINE);
         String mine = "personal".equals(from) ? skin : null;
-        int useServerW = mine != null ? useServerWidth() : 86;
+        int forMeW = forMeWidth();
+        int useServerW = mine != null ? useServerWidth() : forMeW;
         // Beside the texts the single player column ends at the right margin, so a wider
         // "use server" label moves its left edge left instead of running off screen;
         // the row texts are clipped to the space before it, as before.
-        int x = creator ? Math.max(220, width - 338) : Math.max(20, width - 12 - Math.max(86, useServerW));
+        int x = creator ? Math.max(220, width - 8 - creatorButtonsSpan()) : Math.max(20, width - 12 - Math.max(forMeW, useServerW));
         // The server can't know the mod-menu choice, and the row should say what the player really sees
         String global = EditorLook.settings().guiSkin;
         if (GuiSkinChoice.applyGlobal(from, global)) {
@@ -219,27 +220,38 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
             drawStackedButtons(row, id, y, mine);
             return;
         }
-        ui.button(x, y + 4, 86, 14, Tr.c(creator ? "mygui.look.for_me" : "mygui.look.for_me_only"), Ui.Kind.NORMAL, true, null,
+        ui.button(x, y + 4, forMeW, 14, Tr.c(creator ? "mygui.look.for_me" : "mygui.look.for_me_only"), Ui.Kind.NORMAL, true, null,
                 () -> chooseSkin("gui", id, "self", mine));
         if (mine != null) {
             ui.button(x, y + 22, useServerW, 14, Tr.c("mygui.look.use_server"), Ui.Kind.GHOST, true, Tr.c("mygui.look.use_server.tip"),
                     () -> sendSkin("gui", id, "self", null));
         }
         if (!creator) return;
-        ui.button(x + 90, y + 4, 86, 14, Tr.c("mygui.look.for_all"), Ui.Kind.PRIMARY, true, Tr.c("mygui.look.for_all.tip"),
+        int forAllW = forAllWidth();
+        int aliasW = aliasWidth();
+        int atX = x + forMeW + 4;
+        ui.button(atX, y + 4, forAllW, 14, Tr.c("mygui.look.for_all"), Ui.Kind.PRIMARY, true, Tr.c("mygui.look.for_all.tip"),
                 () -> chooseSkin("gui", id, "all", row.has("serverSkin") ? row.get("serverSkin").getAsString() : null));
-        ui.button(x + 180, y + 4, 70, 14, Tr.c("mygui.look.alias"), Ui.Kind.GHOST, true, null,
+        atX += forAllW + 4;
+        ui.button(atX, y + 4, aliasW, 14, Tr.c("mygui.look.alias"), Ui.Kind.GHOST, true, null,
                 () -> startBar("alias", id, row.has("alias") ? row.get("alias").getAsString() : ""));
-        ui.button(x + 254, y + 4, 76, 14, Tr.c("mygui.look.group.add"), Ui.Kind.GHOST, true, null, () -> chooseGroup(id));
+        ui.button(atX + aliasW + 4, y + 4, groupWidth(), 14, Tr.c("mygui.look.group.add"), Ui.Kind.GHOST, true, null, () -> chooseGroup(id));
     }
 
     /**
-     * The four creator buttons span 330px from x. Beside the text they only fit once that
-     * clamped start leaves them 8px from the right edge (scaled width 558 and up, so 640
+     * The four creator buttons span their label widths plus gaps from x. Beside the text
+     * they only fit once that clamped start leaves them 8px from the right edge (so 640
      * keeps the wide row); narrower widths such as 480 would push the last ones off screen.
      */
     private boolean buttonsStacked() {
-        return creator && Math.max(220, width - 338) + 330 > width - 8;
+        if (!creator) return false;
+        int span = creatorButtonsSpan();
+        return Math.max(220, width - 8 - span) + span > width - 8;
+    }
+
+    /** Total width of the four creator row buttons with their 4px gaps, at their label widths. */
+    private int creatorButtonsSpan() {
+        return forMeWidth() + 4 + forAllWidth() + 4 + aliasWidth() + 4 + groupWidth();
     }
 
     private int rowHeight(JsonObject row) {
@@ -263,10 +275,42 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
         return Math.max(86, buttonWidth(Tr.c("mygui.look.use_server")));
     }
 
+    /** Classic 86px, or the label's own width when that is wider. */
+    private int forMeWidth() {
+        return Math.max(86, buttonWidth(Tr.c("mygui.look.for_me")));
+    }
+
+    /** Classic 86px, or the label's own width when that is wider (English "Set for everyone"). */
+    private int forAllWidth() {
+        return Math.max(86, buttonWidth(Tr.c("mygui.look.for_all")));
+    }
+
+    /** Classic 70px, or the label's own width when that is wider. */
+    private int aliasWidth() {
+        return Math.max(70, buttonWidth(Tr.c("mygui.look.alias")));
+    }
+
+    /** Classic 76px, or the label's own width when that is wider (German "Gruppe setzen"). */
+    private int groupWidth() {
+        return Math.max(76, buttonWidth(Tr.c("mygui.look.group.add")));
+    }
+
+    /** Classic 90px pack button, or the label's own width when that is wider. */
+    private int packForMeWidth() {
+        return Math.max(90, buttonWidth(Tr.c("mygui.look.for_me")));
+    }
+
+    /** Classic 90px pack button, or the label's own width when that is wider (English "Set for everyone"). */
+    private int packForAllWidth() {
+        return Math.max(90, buttonWidth(Tr.c("mygui.look.for_all")));
+    }
+
     /** Button widths in stacked order; "use server" only joins in when a personal design is set. */
     private int[] stackedWidths(JsonObject row) {
         String from = row.has("skinFrom") ? row.get("skinFrom").getAsString() : "file";
-        return "personal".equals(from) ? new int[] {86, useServerWidth(), 86, 70, 76} : new int[] {86, 86, 70, 76};
+        return "personal".equals(from)
+                ? new int[] {forMeWidth(), useServerWidth(), forAllWidth(), aliasWidth(), groupWidth()}
+                : new int[] {forMeWidth(), forAllWidth(), aliasWidth(), groupWidth()};
     }
 
     private int stackedLines(JsonObject row) {
@@ -288,8 +332,9 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
 
     private void drawStackedButtons(JsonObject row, String id, int y, String mine) {
         int[] pos = {8, y + 38};
-        int[] at = nextButton(pos, 86);
-        ui.button(at[0], at[1], 86, 14, Tr.c("mygui.look.for_me"), Ui.Kind.NORMAL, true, null,
+        int forMeW = forMeWidth();
+        int[] at = nextButton(pos, forMeW);
+        ui.button(at[0], at[1], forMeW, 14, Tr.c("mygui.look.for_me"), Ui.Kind.NORMAL, true, null,
                 () -> chooseSkin("gui", id, "self", mine));
         if (mine != null) {
             int useServerW = useServerWidth();
@@ -297,14 +342,17 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
             ui.button(at[0], at[1], useServerW, 14, Tr.c("mygui.look.use_server"), Ui.Kind.GHOST, true, Tr.c("mygui.look.use_server.tip"),
                     () -> sendSkin("gui", id, "self", null));
         }
-        at = nextButton(pos, 86);
-        ui.button(at[0], at[1], 86, 14, Tr.c("mygui.look.for_all"), Ui.Kind.PRIMARY, true, Tr.c("mygui.look.for_all.tip"),
+        int forAllW = forAllWidth();
+        at = nextButton(pos, forAllW);
+        ui.button(at[0], at[1], forAllW, 14, Tr.c("mygui.look.for_all"), Ui.Kind.PRIMARY, true, Tr.c("mygui.look.for_all.tip"),
                 () -> chooseSkin("gui", id, "all", row.has("serverSkin") ? row.get("serverSkin").getAsString() : null));
-        at = nextButton(pos, 70);
-        ui.button(at[0], at[1], 70, 14, Tr.c("mygui.look.alias"), Ui.Kind.GHOST, true, null,
+        int aliasW = aliasWidth();
+        at = nextButton(pos, aliasW);
+        ui.button(at[0], at[1], aliasW, 14, Tr.c("mygui.look.alias"), Ui.Kind.GHOST, true, null,
                 () -> startBar("alias", id, row.has("alias") ? row.get("alias").getAsString() : ""));
-        at = nextButton(pos, 76);
-        ui.button(at[0], at[1], 76, 14, Tr.c("mygui.look.group.add"), Ui.Kind.GHOST, true, null, () -> chooseGroup(id));
+        int groupW = groupWidth();
+        at = nextButton(pos, groupW);
+        ui.button(at[0], at[1], groupW, 14, Tr.c("mygui.look.group.add"), Ui.Kind.GHOST, true, null, () -> chooseGroup(id));
     }
 
     /** Players only get the line as a heading. Acting on a whole plugin is for creators. */
@@ -316,10 +364,15 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
         y += HEAD + 2;
         for (String pack : packs) {
             if (y >= top && y + HEAD <= limit) {
-                ui.text(ui.clip(Tr.s("mygui.look.pack", pack), width - 220), 8, y + 3, Theme.TEXT);
+                int forMeW = packForMeWidth();
+                int forAllW = packForAllWidth();
+                int forAllX = width - 16 - forAllW;
+                int forMeX = creator ? forAllX - 4 - forMeW : width - 200;
+                int titleW = creator ? Math.max(1, forMeX - 4 - 8) : width - 220;
+                ui.text(ui.clip(Tr.s("mygui.look.pack", pack), titleW), 8, y + 3, Theme.TEXT);
                 if (creator) {
-                    ui.button(width - 200, y, 90, 14, Tr.c("mygui.look.for_me"), Ui.Kind.NORMAL, true, null, () -> chooseSkin("pack", pack, "self", null));
-                    ui.button(width - 106, y, 90, 14, Tr.c("mygui.look.for_all"), Ui.Kind.PRIMARY, true, null, () -> chooseSkin("pack", pack, "all", null));
+                    ui.button(forMeX, y, forMeW, 14, Tr.c("mygui.look.for_me"), Ui.Kind.NORMAL, true, null, () -> chooseSkin("pack", pack, "self", null));
+                    ui.button(forAllX, y, forAllW, 14, Tr.c("mygui.look.for_all"), Ui.Kind.PRIMARY, true, null, () -> chooseSkin("pack", pack, "all", null));
                 }
             }
             y += HEAD + 2;
