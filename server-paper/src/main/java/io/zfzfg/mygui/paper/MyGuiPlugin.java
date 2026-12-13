@@ -169,6 +169,51 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
         logger.warning("providers.skip-install in config.yml is not a list or a plugin name (found: " + found + "); ignoring it. Use a YAML list of plugin names or one plugin name.");
     }
 
+    /** The parsed {@code actions.yml}: usable entries plus one {@code actions: <name>} problem per skipped entry. */
+    record ParsedActions(Map<String, ActionWhitelist.Entry> entries, List<String> problems) {}
+
+    /**
+     * Reads {@code actions.yml} from the raw values, not via {@code getString}: Bukkit's
+     * {@code getString} stringifies any scalar or list, so {@code permission: 123} became
+     * the permission node "123", {@code command: [eco, give]} the command "[eco, give]" and
+     * {@code command: 42} the command "42", none of them reported. A field therefore only
+     * counts when its YAML value is a string; any non-string value among {@code command},
+     * {@code as}, {@code permission} and {@code description} skips the whole entry and
+     * reports it like other invalid entries. Missing fields keep their previous meaning.
+     */
+    static ParsedActions parseActions(ConfigurationSection actions) {
+        Map<String, ActionWhitelist.Entry> entries = new LinkedHashMap<>();
+        List<String> problems = new ArrayList<>();
+        if (actions == null) return new ParsedActions(entries, problems);
+        for (String key : actions.getKeys(false)) {
+            ConfigurationSection section = actions.getConfigurationSection(key);
+            if (section == null) {
+                problems.add("actions: " + key);
+                continue;
+            }
+            Object command = section.get("command");
+            Object as = section.get("as");
+            Object permission = section.get("permission");
+            Object description = section.get("description");
+            if (nonString(command) || nonString(as) || nonString(permission) || nonString(description)) {
+                problems.add("actions: " + key);
+                continue;
+            }
+            var built = ActionWhitelist.build(
+                    command instanceof String s ? s : null,
+                    as instanceof String s ? s : null,
+                    permission instanceof String s ? s : null,
+                    description instanceof String s ? s : null);
+            if (built.isEmpty()) problems.add("actions: " + key);
+            else entries.put(key, built.get());
+        }
+        return new ParsedActions(entries, problems);
+    }
+
+    private static boolean nonString(Object value) {
+        return value != null && !(value instanceof String);
+    }
+
     public boolean isPapiAllowed(String identifier) {
         if (identifier == null || papiDenyAll) return false;
         // By default, all placeholders are allowed if allowlist is empty or contains '*'
@@ -236,19 +281,9 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
         Bukkit.getScheduler().runTaskAsynchronously(this, () -> statsCache.refreshAsync());
 
         YamlConfiguration yml = YamlConfiguration.loadConfiguration(new File(getDataFolder(), "actions.yml"));
-        Map<String, ActionWhitelist.Entry> entries = new LinkedHashMap<>();
-        List<String> problems = new java.util.ArrayList<>();
-        for (String key : yml.getKeys(false)) {
-            ConfigurationSection s = yml.getConfigurationSection(key);
-            if (s == null) {
-                problems.add("actions: " + key);
-                continue;
-            }
-            var built = ActionWhitelist.build(s.getString("command"), s.getString("as"), s.getString("permission"), s.getString("description"));
-            if (built.isEmpty()) problems.add("actions: " + key);
-            else entries.put(key, built.get());
-        }
-        problems.addAll(core.reload(entries));
+        var parsed = parseActions(yml);
+        List<String> problems = new ArrayList<>(parsed.problems());
+        problems.addAll(core.reload(parsed.entries()));
         return problems;
     }
 

@@ -47,7 +47,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * and a non-empty list with no usable entry, must deny every placeholder instead of
  * reading as the allow-all empty list. A scalar {@code providers.skip-install} must
  * count as that one plugin instead of reading as no names, and a non-string entry
- * in scalar or list form must warn instead of becoming a plugin name.
+ * in scalar or list form must warn instead of becoming a plugin name. A non-string
+ * {@code actions.yml} template field ({@code command}, {@code as}, {@code permission}
+ * or {@code description}) must skip the whole entry and report it, instead of
+ * Bukkit's {@code getString} stringifying the value into an accepted template.
  */
 class MyGuiCommandTest {
     @TempDir
@@ -289,6 +292,76 @@ class MyGuiCommandTest {
                         "providers:\n  skip-install:\n    - 123\n    - Demo\n    - true\n    - Other\n"), logger));
         assertEquals(2, warnings.size(), warnings.toString());
         assertTrue(warnings.stream().allMatch(warning -> warning.contains("providers.skip-install")), warnings.toString());
+    }
+
+    @Test
+    void stringActionsKeepWorkingAsBefore() {
+        var parsed = MyGuiPlugin.parseActions(config("""
+                good:
+                  command: "eco give %player% 1"
+                  as: console
+                  permission: mygui.public
+                  description: "Give money"
+                quoted:
+                  command: "42"
+                  as: player
+                  permission: "123"
+                  description: "42"
+                minimal:
+                  command: "spawn"
+                  as: player
+                """));
+
+        assertEquals(List.of(), parsed.problems());
+        assertEquals(Set.of("good", "quoted", "minimal"), parsed.entries().keySet());
+        var good = parsed.entries().get("good");
+        assertEquals("eco give %player% 1", good.command());
+        assertTrue(good.asConsole());
+        assertEquals("mygui.public", good.permission());
+        assertEquals("Give money", good.description());
+        var quoted = parsed.entries().get("quoted");
+        assertEquals("42", quoted.command(), "a quoted number is a string and stays one");
+        assertFalse(quoted.asConsole());
+        assertEquals("123", quoted.permission(), "a quoted number is a string and stays one");
+        assertEquals("42", quoted.description(), "a quoted number is a string and stays one");
+        var minimal = parsed.entries().get("minimal");
+        assertEquals("spawn", minimal.command());
+        assertFalse(minimal.asConsole());
+        assertEquals(null, minimal.permission());
+        assertEquals(null, minimal.description());
+    }
+
+    @Test
+    void nonStringActionFieldSkipsEntryAndReportsIt() {
+        String good = "good:\n  command: \"spawn\"\n  as: player\n";
+        for (String badFields : List.of(
+                "  command: 42\n  as: player\n",
+                "  command: [eco, give]\n  as: player\n",
+                "  command:\n    nested: x\n  as: player\n",
+                "  command: \"spawn\"\n  as: 123\n",
+                "  command: \"spawn\"\n  as: true\n",
+                "  command: \"spawn\"\n  as: [player]\n",
+                "  command: \"spawn\"\n  as: player\n  permission: 123\n",
+                "  command: \"spawn\"\n  as: player\n  permission: true\n",
+                "  command: \"spawn\"\n  as: player\n  permission: 1.5\n",
+                "  command: \"spawn\"\n  as: player\n  permission: [mygui.public]\n",
+                "  command: \"spawn\"\n  as: player\n  description: 42\n",
+                "  command: \"spawn\"\n  as: player\n  description: true\n",
+                "  command: \"spawn\"\n  as: player\n  description: [Greet]\n")) {
+            var parsed = MyGuiPlugin.parseActions(config("bad:\n" + badFields + good));
+
+            assertEquals(Set.of("good"), parsed.entries().keySet(), badFields);
+            assertEquals(List.of("actions: bad"), parsed.problems(), badFields);
+        }
+    }
+
+    @Test
+    void nonSectionActionEntrySkipsEntryAndReportsIt() {
+        var parsed = MyGuiPlugin.parseActions(config(
+                "bad: hello\ngood:\n  command: \"spawn\"\n  as: player\n"));
+
+        assertEquals(Set.of("good"), parsed.entries().keySet());
+        assertEquals(List.of("actions: bad"), parsed.problems());
     }
 
     private static YamlConfiguration config(String yaml) {
