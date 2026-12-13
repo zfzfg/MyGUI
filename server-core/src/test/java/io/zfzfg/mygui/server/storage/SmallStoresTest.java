@@ -18,6 +18,7 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
@@ -45,6 +46,44 @@ class SmallStoresTest {
         assertEquals(5, problems.size(), problems.toString());
         for (String id : List.of("bad", "nomode", "badmode", "array")) assertEquals(GuiAccess.ADMIN, store.access(id), id);
         assertEquals("{ nope", Files.readString(dir.resolve("bad.meta.json")));
+    }
+
+    @Test
+    void nonStringAccessModeIsBrokenAndStaysClosed() throws Exception {
+        List<String> ids = List.of("modearrayall", "modearrayperm", "modenum", "modebool", "modeobject", "modenull");
+        Map<String, byte[]> contents = Map.of(
+                "modearrayall", "{\"open\":{\"mode\":[\"all\"]}}".getBytes(StandardCharsets.UTF_8),
+                "modearrayperm", "{\"open\":{\"mode\":[\"permission\"],\"permission\":\"mygui.shop\"}}".getBytes(StandardCharsets.UTF_8),
+                "modenum", "{\"open\":{\"mode\":5}}".getBytes(StandardCharsets.UTF_8),
+                "modebool", "{\"open\":{\"mode\":true}}".getBytes(StandardCharsets.UTF_8),
+                "modeobject", "{\"open\":{\"mode\":{}}}".getBytes(StandardCharsets.UTF_8),
+                "modenull", "{\"open\":{\"mode\":null}}".getBytes(StandardCharsets.UTF_8));
+        for (String id : ids) Files.write(dir.resolve(id + ".meta.json"), contents.get(id));
+        Files.writeString(dir.resolve("strall.meta.json"), "{\"schema\":1,\"open\":{\"mode\":\"all\"}}");
+        Files.writeString(dir.resolve("stradmin.meta.json"), "{\"schema\":1,\"open\":{\"mode\":\"admin\"}}");
+        Files.writeString(dir.resolve("strperm.meta.json"),
+                "{\"schema\":1,\"open\":{\"mode\":\"permission\",\"permission\":\"mygui.shop\"}}");
+        GuiMetaStore store = new GuiMetaStore(dir, Logger.getAnonymousLogger());
+
+        List<String> problems = store.loadAll();
+
+        assertEquals(ids.size(), problems.size(), problems.toString());
+        for (String id : ids) {
+            assertTrue(problems.contains(id + ".meta.json"), id + ": " + problems);
+            assertTrue(store.isBroken(id), id);
+            assertTrue(store.has(id), id);
+            assertEquals(GuiAccess.ADMIN, store.access(id), id);
+            assertArrayEquals(contents.get(id), Files.readAllBytes(dir.resolve(id + ".meta.json")),
+                    id + ": the broken file stays byte-identical");
+            assertThrows(IOException.class, () -> store.save(id, GuiAccess.ALL), id);
+        }
+        assertFalse(store.isBroken("strall"));
+        assertEquals(GuiAccess.ALL, store.access("strall"));
+        assertFalse(store.isBroken("stradmin"));
+        assertEquals(GuiAccess.ADMIN, store.access("stradmin"));
+        assertFalse(store.isBroken("strperm"));
+        assertEquals(GuiAccess.Mode.PERMISSION, store.access("strperm").mode());
+        assertEquals("mygui.shop", store.access("strperm").permission());
     }
 
     @Test

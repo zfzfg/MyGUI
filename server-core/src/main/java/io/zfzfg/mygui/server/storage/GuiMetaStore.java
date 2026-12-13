@@ -109,7 +109,9 @@ public final class GuiMetaStore {
                 throw new IllegalStateException("permission");
             permission = permissionField.getAsString();
         }
-        GuiAccess access = GuiAccess.parse(open.get("mode").getAsString(), permission);
+        if (!(open.get("mode") instanceof JsonPrimitive modeField) || !modeField.isString())
+            throw new IllegalStateException("mode");
+        GuiAccess access = GuiAccess.parse(modeField.getAsString(), permission);
         if (access == null) throw new IllegalStateException("mode");
         return access;
     }
