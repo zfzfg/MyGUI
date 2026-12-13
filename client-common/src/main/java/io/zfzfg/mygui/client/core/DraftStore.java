@@ -51,7 +51,8 @@ public final class DraftStore {
 
     /**
      * The draft for this id when it differs from {@code current}. A draft equal to {@code current} is
-     * deleted. Null when there is none, the id is invalid or the file cannot be read.
+     * deleted. Null when there is none, the id is invalid, its content belongs to another id or the
+     * file cannot be read.
      */
     public GuiDefinition read(String id, GuiDefinition current) {
         if (!Ids.isValid(id)) return null;
@@ -61,6 +62,8 @@ public final class DraftStore {
             // The copy fills in fields a damaged file has set to null, like a GUI that came from the server.
             // Null list entries stay through the copy, so the draft gets the same cleanup as a loaded GUI.
             GuiDefinition draft = GuiCodec.copy(GuiCodec.fromJson(Files.readString(f, StandardCharsets.UTF_8)));
+            // The file name is the draft's identity, so content for another GUI must not be offered here.
+            if (!id.equals(draft.id)) return null;
             EditorState.sanitize(draft);
             if (current != null && GuiCodec.toJson(draft).equals(GuiCodec.toJson(current))) {
                 Files.deleteIfExists(f);

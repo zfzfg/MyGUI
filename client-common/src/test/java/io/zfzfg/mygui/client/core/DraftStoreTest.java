@@ -46,6 +46,17 @@ class DraftStoreTest {
     }
 
     @Test
+    void aDraftForAnotherGuiGivesNullAndStays() throws Exception {
+        Files.writeString(temp.resolve("shop.json"), """
+                {"schema":9,"id":"other","title":"Other","size":{"w":176,"h":120},"elements":[]}
+                """);
+        DraftStore store = new DraftStore(temp);
+        assertNull(store.read("shop", null));
+        assertNull(store.read("shop", gui("B")));
+        assertTrue(Files.exists(temp.resolve("shop.json")));
+    }
+
+    @Test
     void anInvalidIdTouchesNothing() throws Exception {
         DraftStore store = new DraftStore(temp);
         GuiDefinition evil = new GuiDefinition();
