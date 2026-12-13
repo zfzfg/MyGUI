@@ -16,12 +16,14 @@ public final class CommandText {
 
     private CommandText() {}
 
-    /** Strips surrounding space and one or more leading slashes. */
+    /** Strips surrounding space and one or more leading slashes. One pass, so a slash-heavy text stays linear. */
     public static String normalize(String raw) {
         if (raw == null) return null;
-        String c = raw.strip();
-        while (c.startsWith("/")) c = c.substring(1).strip();
-        return c;
+        int end = raw.length();
+        while (end > 0 && Character.isWhitespace(raw.charAt(end - 1))) end--;
+        int start = 0;
+        while (start < end && (raw.charAt(start) == '/' || Character.isWhitespace(raw.charAt(start)))) start++;
+        return raw.substring(start, end);
     }
 
     public static boolean hasControl(String s) {

@@ -13,6 +13,7 @@ import io.zfzfg.mygui.common.protocol.Protocol;
 import io.zfzfg.mygui.common.validation.GuiValidator;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
@@ -193,6 +194,16 @@ class EdgeCaseTest {
             assertEquals("mygui.validation.command", CommandText.validate(bad), String.valueOf(bad));
         assertEquals("mygui.validation.command_placeholder", CommandText.validate("warp %uuid%"));
         assertNull(CommandText.validate("give 100%"), "a lone percent sign is no placeholder");
+    }
+
+    @Test
+    void normalizeStaysLinearWithLongSlashSpacePrefix() {
+        // Near the upload limit: copying the rest of the string per slash took quadratically long.
+        String slashes = "/ ".repeat(Limits.MAX_GUI_JSON_BYTES / 2);
+        assertEquals("warp a", assertTimeoutPreemptively(Duration.ofSeconds(5),
+                () -> CommandText.normalize(slashes + "warp a")));
+        assertEquals("", assertTimeoutPreemptively(Duration.ofSeconds(5),
+                () -> CommandText.normalize("/".repeat(Limits.MAX_GUI_JSON_BYTES))));
     }
 
     @Test
