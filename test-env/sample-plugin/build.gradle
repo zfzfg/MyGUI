@@ -3,7 +3,14 @@ dependencies {
     compileOnly "io.papermc.paper:paper-api:${project.paper_api_version}"
     // In your plugin: compileOnly 'io.zfzfg.mygui:mygui-api:<version>'. MyGUI provides the classes at runtime.
     compileOnly project(':api')
+    // In your plugin: testImplementation 'io.zfzfg.mygui:mygui-testkit:<version>'. It bundles common, so this one dependency is enough.
+    testImplementation project(':testkit')
+    testImplementation platform("org.junit:junit-bom:${rootProject.junit_version}")
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
+
+tasks.named('test') { useJUnitPlatform() }
 
 processResources {
     def version = project.version
