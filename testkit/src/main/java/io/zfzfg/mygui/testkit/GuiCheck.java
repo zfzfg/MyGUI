@@ -33,6 +33,10 @@ import java.util.regex.Pattern;
  * {@code actions(...)}, {@code values()}, {@code lists(...)} and {@code guis(...)}, while the server tests the real
  * registrations. A declared but unregistered action, value, list or GUI therefore passes {@code GuiCheck} and fails
  * {@code installGui} on the server, so the declarations must mirror exactly what {@code register(...)} installs.
+ * One exception: when a plugin reinstalls a file whose text is unchanged since the last install, {@code installGui}
+ * returns {@code UNCHANGED} after the bundle and {@code access} checks, without validating against the current
+ * registrations. {@code GuiCheck} has no stored file to compare against, so it still names the missing declaration
+ * for such a file.
  * Checks that need the running server also stay unchecked here: {@code actions.yml} templates, whether a texture
  * hash is stored, and PlaceholderAPI availability and the {@code papi.allow} list for {@code {papi:...}}
  * placeholders (the server checks those at install). The {@code {ext:...}} and {@code {param:...}} names inside
