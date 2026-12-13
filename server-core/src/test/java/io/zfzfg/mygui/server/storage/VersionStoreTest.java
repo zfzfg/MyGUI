@@ -459,6 +459,100 @@ class VersionStoreTest {
         assertEquals("two", guis.get("shop").orElseThrow().title, "publishing still uses the GUI from memory");
     }
 
+    /** A latest file deleted by hand is rewritten at startup from the hash-equal released file, under the same number. */
+    @Test
+    void startupAdoptRestoresAMissingLatestVersionFile() throws Exception {
+        assertEquals(VersionStore.Status.SAVED, versions.save(withCommand("one", "warp one"), null, "u", "n", true, null, guis::save).status());
+        assertEquals(1, versions.knownTuples("shop").size());
+        Files.delete(folder().resolve("1.json"));
+
+        List<String> problems = restart();
+
+        assertTrue(problems.isEmpty(), problems.toString());
+        assertTrue(Files.isRegularFile(folder().resolve("1.json")), "the file is restored from the released GUI");
+        assertFalse(Files.exists(folder().resolve("2.json")), "no new version was created");
+        assertEquals(1, versions.versionCount("shop"));
+        assertEquals(1, versions.latestNumber("shop"));
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertEquals("one", versions.latest("shop").orElseThrow().title);
+        assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+        assertEquals(1, versions.knownTuples("shop").size(), "the restored file brings its tuples back");
+    }
+
+    /** At startup too, restoring only ever fills a truly missing file: a directory there stays untouched. */
+    @Test
+    void startupAdoptLeavesADirectoryAtTheLatestVersionPathUntouched() throws Exception {
+        release("one");
+        Path blocked = folder().resolve("1.json");
+        Files.delete(blocked);
+        Files.createDirectory(blocked);
+        Files.writeString(blocked.resolve("child.txt"), "keep");
+
+        List<String> problems = restart();
+
+        assertTrue(problems.isEmpty(), problems.toString());
+        assertTrue(Files.isDirectory(blocked), "the directory is not overwritten");
+        assertEquals("keep", Files.readString(blocked.resolve("child.txt")));
+        assertTrue(versions.get("shop", 1).isEmpty(), "a directory cannot be read as a version");
+        assertEquals(1, versions.versionCount("shop"));
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+    }
+
+    /** A corrupt existing file at the latest path is reported data, not a gap to fill: startup leaves it in place. */
+    @Test
+    void startupAdoptLeavesACorruptLatestVersionFileUntouched() throws Exception {
+        release("one");
+        Files.writeString(folder().resolve("1.json"), "{ broken");
+
+        List<String> problems = restart();
+
+        assertTrue(problems.isEmpty(), problems.toString());
+        assertEquals("{ broken", Files.readString(folder().resolve("1.json")));
+        assertTrue(versions.get("shop", 1).isEmpty());
+        assertEquals(1, versions.versionCount("shop"));
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+    }
+
+    /** The released file on disk cannot stand in for a missing draft: startup never fabricates the draft. */
+    @Test
+    void startupAdoptDoesNotFabricateAMissingDraft() throws Exception {
+        release("one");
+        draft("two");
+        Files.delete(folder().resolve("2.json"));
+
+        List<String> problems = restart();
+
+        assertTrue(problems.isEmpty(), problems.toString());
+        assertFalse(Files.exists(folder().resolve("2.json")), "the draft is not fabricated from the released GUI");
+        assertTrue(versions.get("shop", 2).isEmpty());
+        assertEquals(2, versions.versionCount("shop"));
+        assertEquals(2, versions.latestNumber("shop"));
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertEquals("one", versions.released("shop").orElseThrow().title);
+        assertEquals("one", guis.get("shop").orElseThrow().title);
+    }
+
+    /** A restore that cannot be written is reported for its GUI only; the other GUIs still load and adopt. */
+    @Test
+    void aBlockedStartupRestoreIsReportedAndDoesNotStopTheOthers() throws Exception {
+        release("one");
+        GuiDefinition other = gui("other");
+        other.id = "other";
+        guis.save(other);
+        Files.delete(folder().resolve("1.json"));
+        Files.createDirectory(folder().resolve("1.json.tmp"));
+
+        List<String> problems = restart();
+
+        assertTrue(problems.contains("shop versions"), problems.toString());
+        assertFalse(Files.exists(folder().resolve("1.json")), "the blocked restore wrote nothing");
+        assertTrue(Files.isDirectory(folder().resolve("1.json.tmp")), "the blocker stays in place");
+        assertTrue(versions.has("other"), "the other GUI still joins the version history");
+        assertEquals("other", versions.latest("other").orElseThrow().title);
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertTrue(versions.get("shop", 1).isEmpty());
+    }
+
     @Test
     void oneGuiThatCannotBeWrittenDoesNotStopTheOthers() throws Exception {
         release("one");

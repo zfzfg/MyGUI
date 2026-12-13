@@ -153,7 +153,16 @@ public final class VersionStore {
                 writeNew(disk.get(), null, null, null, true, null, guis::save);
             } else {
                 VersionMeta released = meta(index, index.released == null ? -1 : index.released);
-                if (released != null && !hash.equals(released.sha256) && read(id, released.v).map(VersionStore::hash).filter(hash::equals).isPresent()) {
+                if (released != null && hash.equals(released.sha256)) {
+                    // The live file is the released copy and matches its stored hash, so a version
+                    // file deleted by hand can be rewritten from it under the same number. That
+                    // includes the latest version when it is the released one. A missing draft has
+                    // a different hash and is never fabricated from the live file, and an existing
+                    // file or directory stays untouched, as on the save path. A failed write throws
+                    // and is reported for this GUI only by the caller.
+                    Path releasedFile = file(id, released.v);
+                    if (!Files.exists(releasedFile)) AtomicFiles.write(releasedFile, GuiCodec.toPrettyJson(disk.get()));
+                } else if (released != null && !hash.equals(released.sha256) && read(id, released.v).map(VersionStore::hash).filter(hash::equals).isPresent()) {
                     // Same GUI, read through a newer schema: the format moved on, nobody edited anything
                     for (VersionMeta meta : index.versions) read(id, meta.v).ifPresent(gui -> meta.sha256 = hash(gui));
                     writeIndex(id, index);
