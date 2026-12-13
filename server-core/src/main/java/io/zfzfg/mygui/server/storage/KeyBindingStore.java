@@ -11,6 +11,7 @@ import io.zfzfg.mygui.common.MenuKey;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -53,17 +54,32 @@ public final class KeyBindingStore {
         this.log = log;
     }
 
+    /**
+     * True only for a real folder, never for a symlink to one: the menu keys must stay inside
+     * the store, so a linked subfolder is handled like the regular file that blocks it.
+     */
+    private static boolean isRealDirectory(Path folder) {
+        return Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /** Fails before any access when a non-folder entry (regular file, symlink, ...) blocks a key subfolder. */
+    private static void requireRealKeyFolder(Path folder) throws IOException {
+        if (Files.exists(folder, LinkOption.NOFOLLOW_LINKS) && !isRealDirectory(folder))
+            throw new IOException("Refusing to use menu key folder through non-directory entry: " + folder);
+    }
+
     public synchronized List<String> loadAll() throws IOException {
         List<String> problems = new ArrayList<>();
         List<Path> files = new ArrayList<>();
-        // One unusable subfolder (a regular file where the directory belongs) must not hide the
-        // other one. Only when neither loads is the whole load a failure: then the last-known
-        // state stays in memory, as with the sibling stores.
+        // One unusable subfolder (a regular file or symlink where the directory belongs) must not
+        // hide the other one. Only when neither loads is the whole load a failure: then the
+        // last-known state stays in memory, as with the sibling stores.
         IOException failure = null;
         int failed = 0;
         for (String folder : List.of("gui", "builtin")) {
             Path subdir = root.resolve(folder);
             try {
+                requireRealKeyFolder(subdir);
                 Files.createDirectories(subdir);
                 try (var stream = Files.list(subdir)) {
                     stream.filter(path -> path.getFileName().toString().endsWith(".json")).forEach(files::add);
@@ -116,7 +132,9 @@ public final class KeyBindingStore {
         if (!active.containsKey(ref) && active.size() >= Limits.MAX_MENU_KEYS) return new Refusal("limit", null);
         JsonObject root = MenuKey.toJson(clean);
         root.addProperty("schema", SCHEMA);
-        AtomicFiles.write(file(kind, id), GuiCodec.GSON.toJson(root));
+        Path target = file(kind, id);
+        requireRealKeyFolder(target.getParent());
+        AtomicFiles.write(target, GuiCodec.GSON.toJson(root));
         active.put(ref, new Binding(kind, id, clean));
         return null;
     }
@@ -126,7 +144,9 @@ public final class KeyBindingStore {
         String ref = MenuKey.ref(kind, id);
         if (ref == null || broken.containsKey(ref)) return false;
         boolean had = active.containsKey(ref);
-        boolean file = Files.deleteIfExists(file(kind, id));
+        Path target = file(kind, id);
+        requireRealKeyFolder(target.getParent());
+        boolean file = Files.deleteIfExists(target);
         active.remove(ref);
         return had || file;
     }
@@ -135,7 +155,9 @@ public final class KeyBindingStore {
     public synchronized void removeGui(String guiId) throws IOException {
         if (!Ids.isValid(guiId)) return;
         String ref = MenuKey.ref(MenuKey.GUI, guiId);
-        Files.deleteIfExists(root.resolve("gui").resolve(guiId + ".json"));
+        Path target = root.resolve("gui").resolve(guiId + ".json");
+        requireRealKeyFolder(target.getParent());
+        Files.deleteIfExists(target);
         active.remove(ref);
         broken.remove(ref);
     }

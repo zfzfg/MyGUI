@@ -2266,6 +2266,136 @@ class SmallStoresTest {
         assertNotNull(store.get(MenuKey.BUILTIN, MenuKey.EDITOR));
     }
 
+    /** A symlink at {@code keys/gui} is a failed subfolder like a regular file there: it is reported, the builtin sibling still loads, and nothing is read or written through the link. */
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aSymlinkAtTheGuiMenuKeyDirectoryDoesNotHideTheBuiltinBindingsAndIsNeverWrittenThrough() throws Exception {
+        Path external = dir.resolve("external-gui");
+        Files.createDirectories(external);
+        String externalShop = "{\"schema\":1,\"key\":\"key.keyboard.t\",\"modifiers\":[]}";
+        Files.writeString(external.resolve("shop.json"), externalShop);
+        Files.writeString(external.resolve("keep.txt"), "keep me");
+        Path keyDir = dir.resolve("keys");
+        Files.createDirectories(keyDir);
+        Path link = keyDir.resolve("gui");
+        Files.createSymbolicLink(link, external);
+        Path builtinDir = Files.createDirectories(keyDir.resolve("builtin"));
+        Files.writeString(builtinDir.resolve("editor.json"), "{\"schema\":1,\"key\":\"key.keyboard.h\",\"modifiers\":[]}");
+        KeyBindingStore store = new KeyBindingStore(keyDir, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("gui"), store.loadAll());
+        assertNotNull(store.get(MenuKey.BUILTIN, MenuKey.EDITOR), "the builtin binding still loads");
+        assertEquals("key.keyboard.h", store.get(MenuKey.BUILTIN, MenuKey.EDITOR).chord().key());
+        assertNull(store.get(MenuKey.GUI, "shop"), "the binding behind the link is not loaded");
+        assertEquals(externalShop, Files.readString(external.resolve("shop.json")), "loading leaves the linked folder untouched");
+
+        assertThrows(IOException.class,
+                () -> store.bind(MenuKey.GUI, "bank", MenuKey.chord("key.keyboard.r", List.of(), false)),
+                "bind refuses to write through the link");
+        assertThrows(IOException.class, () -> store.clear(MenuKey.GUI, "shop"),
+                "clear refuses to delete through the link");
+        assertThrows(IOException.class, () -> store.removeGui("shop"),
+                "removeGui refuses to delete through the link");
+        assertTrue(Files.isSymbolicLink(link), "the symlink stays in place");
+        assertEquals(externalShop, Files.readString(external.resolve("shop.json")), "the linked shop binding stays byte-identical");
+        assertEquals("keep me", Files.readString(external.resolve("keep.txt")));
+        assertFalse(Files.exists(external.resolve("bank.json")), "bind created nothing in the linked folder");
+        assertEquals("key.keyboard.h", store.get(MenuKey.BUILTIN, MenuKey.EDITOR).chord().key(),
+                "the builtin binding is still active");
+
+        Files.delete(link);
+        Path guiDir = Files.createDirectories(keyDir.resolve("gui"));
+        Files.writeString(guiDir.resolve("shop.json"), "{\"schema\":1,\"key\":\"key.keyboard.r\",\"modifiers\":[]}");
+        assertEquals(List.of(), store.loadAll(), "after the directory is back, loading reflects the disk");
+        assertEquals("key.keyboard.r", store.get(MenuKey.GUI, "shop").chord().key());
+        assertNotNull(store.get(MenuKey.BUILTIN, MenuKey.EDITOR));
+        assertEquals(externalShop, Files.readString(external.resolve("shop.json")), "the former target stays untouched");
+    }
+
+    /** A symlink at {@code keys/builtin} is a failed subfolder like a regular file there: it is reported, the gui sibling still loads, and nothing is read or written through the link. */
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aSymlinkAtTheBuiltinMenuKeyDirectoryDoesNotHideTheGuiBindingsAndIsNeverWrittenThrough() throws Exception {
+        Path external = dir.resolve("external-builtin");
+        Files.createDirectories(external);
+        String externalEditor = "{\"schema\":1,\"key\":\"key.keyboard.t\",\"modifiers\":[]}";
+        Files.writeString(external.resolve("editor.json"), externalEditor);
+        Files.writeString(external.resolve("keep.txt"), "keep me");
+        Path keyDir = dir.resolve("keys");
+        Files.createDirectories(keyDir);
+        Path link = keyDir.resolve("builtin");
+        Files.createSymbolicLink(link, external);
+        Path guiDir = Files.createDirectories(keyDir.resolve("gui"));
+        Files.writeString(guiDir.resolve("shop.json"), "{\"schema\":1,\"key\":\"key.keyboard.r\",\"modifiers\":[]}");
+        KeyBindingStore store = new KeyBindingStore(keyDir, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("builtin"), store.loadAll());
+        assertNotNull(store.get(MenuKey.GUI, "shop"), "the gui binding still loads");
+        assertEquals("key.keyboard.r", store.get(MenuKey.GUI, "shop").chord().key());
+        assertNull(store.get(MenuKey.BUILTIN, MenuKey.EDITOR), "the binding behind the link is not loaded");
+        assertEquals(externalEditor, Files.readString(external.resolve("editor.json")), "loading leaves the linked folder untouched");
+
+        assertThrows(IOException.class,
+                () -> store.bind(MenuKey.BUILTIN, MenuKey.EDITOR, MenuKey.chord("key.keyboard.f6", List.of(), false)),
+                "bind refuses to write through the link");
+        assertThrows(IOException.class, () -> store.clear(MenuKey.BUILTIN, MenuKey.EDITOR),
+                "clear refuses to delete through the link");
+        assertTrue(Files.isSymbolicLink(link), "the symlink stays in place");
+        assertEquals(externalEditor, Files.readString(external.resolve("editor.json")), "the linked editor binding stays byte-identical");
+        assertEquals("keep me", Files.readString(external.resolve("keep.txt")));
+        assertEquals("key.keyboard.r", store.get(MenuKey.GUI, "shop").chord().key(), "the gui binding is still active");
+
+        Files.delete(link);
+        Path builtinDir = Files.createDirectories(keyDir.resolve("builtin"));
+        Files.writeString(builtinDir.resolve("editor.json"), "{\"schema\":1,\"key\":\"key.keyboard.h\",\"modifiers\":[]}");
+        assertEquals(List.of(), store.loadAll(), "after the directory is back, loading reflects the disk");
+        assertEquals("key.keyboard.h", store.get(MenuKey.BUILTIN, MenuKey.EDITOR).chord().key());
+        assertNotNull(store.get(MenuKey.GUI, "shop"));
+        assertEquals(externalEditor, Files.readString(external.resolve("editor.json")), "the former target stays untouched");
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void symlinksAtBothMenuKeyDirectoriesKeepTheLastKnownBindings() throws Exception {
+        Path keyDir = dir.resolve("keys");
+        KeyBindingStore store = new KeyBindingStore(keyDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        assertNull(store.bind(MenuKey.GUI, "shop", MenuKey.chord("key.keyboard.r", List.of(), false)));
+        assertNull(store.bind(MenuKey.BUILTIN, MenuKey.EDITOR, MenuKey.chord("key.keyboard.h", List.of(), false)));
+
+        Path externalGui = dir.resolve("external-gui");
+        Files.createDirectories(externalGui);
+        String externalShop = "{\"schema\":1,\"key\":\"key.keyboard.t\",\"modifiers\":[]}";
+        Files.writeString(externalGui.resolve("shop.json"), externalShop);
+        Path externalBuiltin = dir.resolve("external-builtin");
+        Files.createDirectories(externalBuiltin);
+        String externalEditor = "{\"schema\":1,\"key\":\"key.keyboard.y\",\"modifiers\":[]}";
+        Files.writeString(externalBuiltin.resolve("editor.json"), externalEditor);
+
+        Path movedGui = keyDir.resolve("gui-moved");
+        Files.move(keyDir.resolve("gui"), movedGui);
+        Files.createSymbolicLink(keyDir.resolve("gui"), externalGui);
+        Path movedBuiltin = keyDir.resolve("builtin-moved");
+        Files.move(keyDir.resolve("builtin"), movedBuiltin);
+        Files.createSymbolicLink(keyDir.resolve("builtin"), externalBuiltin);
+
+        assertThrows(IOException.class, store::loadAll);
+        assertEquals("key.keyboard.r", store.get(MenuKey.GUI, "shop").chord().key(),
+                "a failed reload keeps the last-known gui binding");
+        assertEquals("key.keyboard.h", store.get(MenuKey.BUILTIN, MenuKey.EDITOR).chord().key(),
+                "a failed reload keeps the last-known builtin binding");
+        assertEquals(externalShop, Files.readString(externalGui.resolve("shop.json")));
+        assertEquals(externalEditor, Files.readString(externalBuiltin.resolve("editor.json")));
+
+        Files.delete(keyDir.resolve("gui"));
+        Files.move(movedGui, keyDir.resolve("gui"));
+        Files.delete(keyDir.resolve("builtin"));
+        Files.move(movedBuiltin, keyDir.resolve("builtin"));
+        assertEquals(List.of(), store.loadAll());
+        assertNotNull(store.get(MenuKey.GUI, "shop"));
+        assertNotNull(store.get(MenuKey.BUILTIN, MenuKey.EDITOR));
+    }
+
     @Test
     void aDeeplyNestedItemBindingIsBrokenAndDoesNotStopTheOthers() throws Exception {
         Path itemDir = dir.resolve("items");
