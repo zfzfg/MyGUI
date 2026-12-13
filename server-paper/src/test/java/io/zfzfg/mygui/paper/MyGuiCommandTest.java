@@ -50,6 +50,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * reading as the allow-all empty list. A scalar {@code providers.skip-install} must
  * count as that one plugin instead of reading as no names, and a non-string entry
  * in scalar or list form must warn instead of becoming a plugin name. A non-string
+ * {@code server-name} must fall back to empty with a warning instead of being
+ * stringified into the name shown to players, and a non-boolean
+ * {@code keys.allow-player-binds} (a quoted {@code 'true'} included) must fall back
+ * to false with a warning instead of silently staying off. A non-string
  * {@code actions.yml} template field ({@code command}, {@code as}, {@code permission}
  * or {@code description}) must skip the whole entry and report it, instead of
  * Bukkit's {@code getString} stringifying the value into an accepted template.
@@ -364,6 +368,64 @@ class MyGuiCommandTest {
                         "providers:\n  skip-install:\n    - 123\n    - Demo\n    - true\n    - Other\n"), logger));
         assertEquals(2, warnings.size(), warnings.toString());
         assertTrue(warnings.stream().allMatch(warning -> warning.contains("providers.skip-install")), warnings.toString());
+    }
+
+    @Test
+    void stringServerNameKeepsWorkingAsBefore() {
+        List<String> warnings = new ArrayList<>();
+        Logger logger = collectingLogger(warnings);
+
+        assertEquals("My Server", MyGuiPlugin.parseServerName(config("server-name: My Server\n"), logger));
+        assertEquals("123", MyGuiPlugin.parseServerName(config("server-name: '123'\n"), logger),
+                "a quoted number is a string and stays one");
+        assertEquals("", MyGuiPlugin.parseServerName(config("server-name: ''\n"), logger));
+        assertEquals("", MyGuiPlugin.parseServerName(config("keys:\n  allow-player-binds: true\n"), logger),
+                "a missing value stays empty");
+        assertTrue(warnings.isEmpty(), warnings.toString());
+    }
+
+    @Test
+    void nonStringServerNameFallsBackToEmptyAndWarns() {
+        for (String yaml : List.of(
+                "server-name: 123\n",
+                "server-name: 1.5\n",
+                "server-name: true\n",
+                "server-name: [My, Server]\n",
+                "server-name:\n  nested: x\n")) {
+            List<String> warnings = new ArrayList<>();
+
+            assertEquals("", MyGuiPlugin.parseServerName(config(yaml), collectingLogger(warnings)), yaml);
+            assertEquals(1, warnings.size(), yaml + warnings);
+            assertTrue(warnings.get(0).contains("server-name"), yaml + warnings);
+        }
+    }
+
+    @Test
+    void booleanPlayerBindsKeepWorkingAsBefore() {
+        List<String> warnings = new ArrayList<>();
+        Logger logger = collectingLogger(warnings);
+
+        assertTrue(MyGuiPlugin.parsePlayerBinds(config("keys:\n  allow-player-binds: true\n"), logger));
+        assertFalse(MyGuiPlugin.parsePlayerBinds(config("keys:\n  allow-player-binds: false\n"), logger));
+        assertFalse(MyGuiPlugin.parsePlayerBinds(config("server-name: test\n"), logger),
+                "a missing value stays false");
+        assertTrue(warnings.isEmpty(), warnings.toString());
+    }
+
+    @Test
+    void nonBooleanPlayerBindsFallsBackToFalseAndWarns() {
+        for (String yaml : List.of(
+                "keys:\n  allow-player-binds: 'true'\n",
+                "keys:\n  allow-player-binds: 'false'\n",
+                "keys:\n  allow-player-binds: 1\n",
+                "keys:\n  allow-player-binds: 0\n",
+                "keys:\n  allow-player-binds: [true]\n")) {
+            List<String> warnings = new ArrayList<>();
+
+            assertFalse(MyGuiPlugin.parsePlayerBinds(config(yaml), collectingLogger(warnings)), yaml);
+            assertEquals(1, warnings.size(), yaml + warnings);
+            assertTrue(warnings.get(0).contains("keys.allow-player-binds"), yaml + warnings);
+        }
     }
 
     @Test

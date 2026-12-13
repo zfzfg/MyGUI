@@ -183,6 +183,35 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
         logger.warning("providers.skip-install in config.yml is not a list or a plugin name (found: " + found + "); ignoring it. Use a YAML list of plugin names or one plugin name.");
     }
 
+    /**
+     * Reads {@code server-name} from the raw value, not via {@code getString}: Bukkit's
+     * {@code getString} stringifies any value, so {@code server-name: 123} became the
+     * shown name "123" and {@code server-name: [a, b]} "[a, b]" instead of being
+     * ignored. Only a string counts; any other value falls back to empty (the client
+     * then shows "This server") and warns. A missing value stays empty.
+     */
+    static String parseServerName(ConfigurationSection config, Logger logger) {
+        Object raw = config.get("server-name");
+        if (raw == null) return "";
+        if (raw instanceof String s) return s;
+        logger.warning("server-name in config.yml is not a string (found: " + raw + "); ignoring it. Use a string or remove the entry.");
+        return "";
+    }
+
+    /**
+     * Reads {@code keys.allow-player-binds} from the raw value, not via {@code getBoolean}:
+     * Bukkit returns the default for every non-boolean, so a quoted {@code 'true'} silently
+     * stayed off with no hint why. Only a boolean counts; any other value falls back to
+     * false and warns. A missing value stays false.
+     */
+    static boolean parsePlayerBinds(ConfigurationSection config, Logger logger) {
+        Object raw = config.get("keys.allow-player-binds");
+        if (raw == null) return false;
+        if (raw instanceof Boolean b) return b;
+        logger.warning("keys.allow-player-binds in config.yml is not a boolean (found: " + raw + "); treating it as false. Use true or false or remove the entry.");
+        return false;
+    }
+
     /** The parsed {@code actions.yml}: usable entries plus one {@code actions: <name>} problem per skipped entry. */
     record ParsedActions(Map<String, ActionWhitelist.Entry> entries, List<String> problems) {}
 
@@ -289,9 +318,9 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
     List<String> reload() throws IOException {
         reloadConfig();
         loadPapiConfig();
-        core.setServerName(getConfig().getString("server-name"));
+        core.setServerName(parseServerName(getConfig(), getLogger()));
         // Before core.reload, which sends every player the new keys.sync
-        core.setPlayerBinds(getConfig().getBoolean("keys.allow-player-binds", false));
+        core.setPlayerBinds(parsePlayerBinds(getConfig(), getLogger()));
         core.setSkipInstall(parseSkipInstall(getConfig(), getLogger()));
         Bukkit.getScheduler().runTaskAsynchronously(this, () -> statsCache.refreshAsync());
 
