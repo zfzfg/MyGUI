@@ -197,6 +197,34 @@ class SmallStoresTest {
     }
 
     @Test
+    void resetForOneGuiKeepsTheOtherGuiAndRemovesTheFileWhenEmpty() throws Exception {
+        UUID player = UUID.randomUUID();
+        PlayerDataStore store = new PlayerDataStore(dir, Logger.getAnonymousLogger());
+        store.set(player, "shop", "buy", "style.color", "#FF000000");
+        store.set(player, "bank", "save", "style.color", "#FF00FF00");
+
+        store.reset(player, "shop");
+
+        assertTrue(store.forGui(player, "shop").isEmpty(), "the reset GUI is empty");
+        assertEquals("#FF00FF00", store.forGui(player, "bank").getAsJsonObject("save").get("style.color").getAsString(),
+                "the other GUI keeps its entry");
+        Path file = dir.resolve(player + ".json");
+        assertTrue(Files.exists(file), "the file stays while another GUI has entries");
+
+        store.unload(player);
+        assertTrue(store.forGui(player, "shop").isEmpty(), "the reset GUI stays empty after a reload from disk");
+        assertEquals("#FF00FF00", store.forGui(player, "bank").getAsJsonObject("save").get("style.color").getAsString(),
+                "the other GUI survives an unload and reload from disk");
+
+        store.reset(player, "bank");
+
+        assertTrue(store.forGui(player, "bank").isEmpty());
+        assertFalse(Files.exists(file), "resetting the last GUI removes the player file");
+        store.unload(player);
+        assertTrue(store.forGui(player, "bank").isEmpty(), "the last GUI stays empty after a reload from disk");
+    }
+
+    @Test
     void brokenPlayerFileIsReadAsEmptyAndLeftInPlace() throws Exception {
         UUID player = UUID.randomUUID();
         Path file = dir.resolve(player + ".json");
