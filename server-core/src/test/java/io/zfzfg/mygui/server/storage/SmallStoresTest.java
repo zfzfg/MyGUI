@@ -3042,6 +3042,30 @@ class SmallStoresTest {
 
     @Test
     @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aBrokenSymlinkAtServerJsonKeepsMenuKeysOff() throws Exception {
+        Path file = dir.resolve("server.json");
+        Path target = dir.resolve("no-such-server-target.json");
+        Files.createSymbolicLink(file, target);
+        ServerIdentity identity = new ServerIdentity(file, Logger.getAnonymousLogger());
+        try {
+            assertFalse(Files.exists(file), "the link dangles");
+            assertEquals(List.of("server.json"), identity.load());
+            assertNull(identity.id(), "menu keys stay off while the id file is a broken symlink");
+            assertTrue(Files.isSymbolicLink(file), "the broken symlink stays in place for the admin");
+            assertEquals(target, Files.readSymbolicLink(file));
+            assertEquals(List.of("server.json"), identity.load(), "a reload completes the same way");
+            assertNull(identity.id());
+            assertTrue(Files.isSymbolicLink(file), "the broken symlink stays in place on a reload");
+            assertEquals(target, Files.readSymbolicLink(file));
+        } finally {
+            Files.deleteIfExists(file);
+        }
+        assertEquals(List.of(), identity.load(), "once the symlink is gone, a new id is created");
+        assertNotNull(identity.id());
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
     void aFifoAtAProviderFileIsBrokenAndStaysInPlace() throws Exception {
         Path providerDir = dir.resolve("providers");
         Files.createDirectories(providerDir);

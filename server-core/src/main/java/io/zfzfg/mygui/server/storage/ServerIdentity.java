@@ -7,6 +7,7 @@ import com.google.gson.JsonPrimitive;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
@@ -43,7 +44,9 @@ public final class ServerIdentity {
 
     public synchronized List<String> load() {
         id = null;
-        if (!Files.exists(file)) {
+        // No-follow: a broken symlink is a broken file to report and preserve,
+        // not a missing one a rewrite may silently replace.
+        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
             String created = UUID.randomUUID().toString();
             try {
                 AtomicFiles.write(file, "{\"schema\":" + SCHEMA + ",\"id\":\"" + created + "\"}");
