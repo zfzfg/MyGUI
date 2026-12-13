@@ -642,6 +642,12 @@ public final class VersionStore {
         Path file = file(id, version);
         if (!Files.exists(file)) return Optional.empty();
         try {
+            // Same stored-file bound as GuiStore: refuse by size before reading whole.
+            // The file and its number stay; an oversized version simply reads empty.
+            if (Files.size(file) > GuiStore.MAX_STORED_BYTES) {
+                log.warning("Version " + id + "/" + version + " unreadable: larger than " + GuiStore.MAX_STORED_BYTES + " bytes");
+                return Optional.empty();
+            }
             return Optional.of(GuiCodec.fromJson(AtomicFiles.readString(file)));
         } catch (IOException | GuiCodec.CodecException e) {
             log.warning("Version " + id + "/" + version + " unreadable: " + e.getMessage());

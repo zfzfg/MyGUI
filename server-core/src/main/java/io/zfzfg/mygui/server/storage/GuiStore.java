@@ -20,6 +20,26 @@ import java.util.stream.Stream;
 
 /** GUI-Definitionen als {@code guis/<id>.json}, im Speicher gecacht. */
 public final class GuiStore {
+    /**
+     * Largest stored GUI or version file read back, checked with {@code Files.size} before
+     * anything is read. {@code Limits.MAX_GUI_JSON_BYTES} bounds the compact JSON a client
+     * sends; the stores write the pretty form, and a maximal valid GUI's pretty form is
+     * larger than that, so stored files need their own bound.
+     *
+     * <p>Derivation for a validator-clean GUI: per element the validator caps authored
+     * strings at texts 3×256, a command chain of 8×1024, dialog and feedback texts 4×256,
+     * url 512, permission 128, call ref 49, call args 16×(32+256), list source and empty
+     * text 32+256, bind keys 10×64 plus selectedValue 256, ids and resource names
+     * (element id, group, parent, stack target, item and two sounds) 515, and style icon,
+     * colours and enum tokens about 200 — under 18,000 chars per element. For the maximum
+     * of 256 elements that is under 4.5 million chars. Gson writes at most 6 bytes per
+     * char (a control char as {@code \\uXXXX}; ordinary UTF-8 needs at most 4), and
+     * pretty-printing structure (field names, punctuation, indentation) adds well under
+     * 1 MiB, so a stored file stays under 27 MiB. 32 MiB leaves headroom and still bounds
+     * what one planted file can make a load read.
+     */
+    static final int MAX_STORED_BYTES = 32 * 1024 * 1024;
+
     private final Path dir;
     private final Logger log;
     private final Map<String, GuiDefinition> guis = new TreeMap<>();
@@ -44,6 +64,13 @@ public final class GuiStore {
                 String name = f.getFileName().toString();
                 String id = name.substring(0, name.length() - 5);
                 try {
+                    // Refuse an oversized file by size alone, before reading it whole:
+                    // one planted file must not exhaust memory at startup.
+                    if (Files.size(f) > MAX_STORED_BYTES) {
+                        broken.add(name);
+                        log.warning("GUI file " + name + " skipped: larger than " + MAX_STORED_BYTES + " bytes");
+                        continue;
+                    }
                     GuiDefinition gui = GuiCodec.fromJson(AtomicFiles.readString(f));
                     if (!Ids.isValid(id) || !id.equals(gui.id)) throw new GuiCodec.CodecException("mygui.validation.gui_id", name);
                     var issues = io.zfzfg.mygui.common.validation.GuiValidator.validate(gui, null, null);

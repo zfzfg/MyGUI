@@ -1,7 +1,13 @@
 package io.zfzfg.mygui.server.storage;
 
+import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.model.Action;
+import io.zfzfg.mygui.common.model.ActionType;
+import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.GuiDefinition;
+import io.zfzfg.mygui.common.model.Rect;
 import io.zfzfg.mygui.common.protocol.Chunks;
+import io.zfzfg.mygui.common.validation.GuiValidator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -15,6 +21,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.logging.Logger;
@@ -31,6 +38,67 @@ class StoreFilesTest {
     }
 
     private static final String PANEL = "\"id\":\"a\",\"type\":\"panel\",\"rect\":{\"x\":0,\"y\":0,\"w\":10,\"h\":10}";
+
+    /** The largest GUI the validator accepts: 256 elements, every authored text and command at its cap. */
+    static GuiDefinition maximalGui(String id) {
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = id;
+        gui.title = "x".repeat(Limits.MAX_TITLE_LENGTH);
+        gui.size = new GuiDefinition.Size(Limits.MAX_GUI_WIDTH, Limits.MAX_GUI_HEIGHT);
+        for (int i = 0; i < Limits.MAX_ELEMENTS; i++) {
+            Element e = new Element();
+            e.id = "e" + i;
+            e.rect = new Rect(0, 0, 10, 10);
+            e.text = "x".repeat(Limits.MAX_TEXT_LENGTH);
+            e.tooltip = "x".repeat(Limits.MAX_TEXT_LENGTH);
+            e.placeholder = "x".repeat(Limits.MAX_TEXT_LENGTH);
+            Action a = new Action();
+            a.type = ActionType.RUN_PLAYER;
+            a.command = "x".repeat(Limits.MAX_COMMAND_LENGTH);
+            a.more = new ArrayList<>();
+            for (int c = 1; c < Limits.MAX_CHAIN_COMMANDS; c++) a.more.add("x".repeat(Limits.MAX_COMMAND_LENGTH));
+            a.permission = "p".repeat(Limits.MAX_PERMISSION_LENGTH);
+            a.confirm = "x".repeat(Limits.MAX_TEXT_LENGTH);
+            a.confirmYes = "x".repeat(Limits.MAX_TEXT_LENGTH);
+            a.confirmNo = "x".repeat(Limits.MAX_TEXT_LENGTH);
+            a.feedback = "x".repeat(Limits.MAX_TEXT_LENGTH);
+            e.action = a;
+            gui.elements.add(e);
+        }
+        return gui;
+    }
+
+    @Test
+    void aMaximalGuiSavedThroughTheStoreStillLoads() throws Exception {
+        GuiDefinition gui = maximalGui("big");
+        assertTrue(GuiValidator.isValid(gui), "the maximal GUI is validator-clean");
+
+        GuiStore store = new GuiStore(dir, Logger.getLogger("test"));
+        store.loadAll();
+        store.save(gui);
+
+        long size = Files.size(dir.resolve("big.json"));
+        assertTrue(size > Limits.MAX_GUI_JSON_BYTES, "the pretty form exceeds the compact upload bound: " + size);
+        assertTrue(size <= GuiStore.MAX_STORED_BYTES, "but stays under the stored-file bound: " + size);
+
+        GuiStore fresh = new GuiStore(dir, Logger.getLogger("test"));
+        assertEquals(List.of(), fresh.loadAll());
+        assertEquals(Limits.MAX_ELEMENTS, fresh.get("big").orElseThrow().elements.size());
+    }
+
+    @Test
+    void anOversizedGuiFileIsSkippedBySizeAndStays() throws Exception {
+        Files.writeString(dir.resolve("good.json"), guiJson("good", ""));
+        Path big = dir.resolve("big.json");
+        // A valid GUI padded past the bound: only the size check can refuse it.
+        String valid = guiJson("big", "");
+        Files.writeString(big, valid + " ".repeat(GuiStore.MAX_STORED_BYTES + 1 - valid.length()));
+
+        GuiStore store = new GuiStore(dir, Logger.getLogger("test"));
+        assertEquals(List.of("big.json"), store.loadAll());
+        assertEquals(List.of("good"), store.ids(), "other GUIs still load");
+        assertEquals(GuiStore.MAX_STORED_BYTES + 1L, Files.size(big), "the oversized file stays for the admin");
+    }
 
     @Test
     void oneBadGuiFileDoesNotStopTheOthers() throws Exception {

@@ -90,6 +90,65 @@ class VersionStoreTest {
         assertEquals(VersionStore.Status.SAVED, versions.save(gui(title), null, "u", "n", false, null, guis::save).status());
     }
 
+    @Test
+    void aMaximalGuiSavedAsVersionStillReadsBack() throws Exception {
+        GuiDefinition gui = StoreFilesTest.maximalGui("shop");
+        assertEquals(VersionStore.Status.SAVED, versions.save(gui, null, "u", "n", true, null, guis::save).status());
+
+        assertEquals(Limits.MAX_ELEMENTS, versions.released("shop").orElseThrow().elements.size());
+        long size = Files.size(folder().resolve("1.json"));
+        assertTrue(size > Limits.MAX_GUI_JSON_BYTES, "the pretty form exceeds the compact upload bound: " + size);
+        assertTrue(size <= GuiStore.MAX_STORED_BYTES, "but stays under the stored-file bound: " + size);
+
+        restart();
+        assertEquals(Limits.MAX_ELEMENTS, versions.get("shop", 1).orElseThrow().elements.size());
+        assertEquals(Limits.MAX_ELEMENTS, versions.released("shop").orElseThrow().elements.size());
+    }
+
+    @Test
+    void anOversizedVersionFileReadsEmptyAndKeepsItsNumber() throws Exception {
+        release("one");
+        Path oversized = folder().resolve("1.json");
+        // A valid GUI padded past the bound: only the size check can refuse it.
+        String valid = GuiCodec.toPrettyJson(gui("one"));
+        Files.writeString(oversized, valid + " ".repeat(GuiStore.MAX_STORED_BYTES + 1 - valid.length()));
+
+        assertTrue(versions.get("shop", 1).isEmpty(), "the oversized version reads empty");
+        assertTrue(versions.released("shop").isEmpty());
+        assertEquals(1, versions.latestNumber("shop"), "its number stays in the index");
+
+        restart();
+        assertTrue(versions.get("shop", 1).isEmpty(), "still empty after a restart");
+        draft("two");
+        assertEquals(2, versions.latestNumber("shop"), "the next save does not reuse the oversized number");
+        assertEquals("two", versions.get("shop", 2).orElseThrow().title);
+        assertEquals(GuiStore.MAX_STORED_BYTES + 1L, Files.size(oversized), "the oversized file is never overwritten");
+    }
+
+    @Test
+    void aRebuildSkipsAnOversizedVersionFileButKeepsItsNumber() throws Exception {
+        release("one");
+        draft("two");
+        Path oversized = folder().resolve("2.json");
+        // A valid GUI padded past the bound: only the size check can refuse it.
+        String valid = GuiCodec.toPrettyJson(gui("two"));
+        Files.writeString(oversized, valid + " ".repeat(GuiStore.MAX_STORED_BYTES + 1 - valid.length()));
+        Files.delete(folder().resolve("index.json"));
+
+        List<String> problems = restart();
+
+        assertTrue(problems.contains("shop/index.json"), problems.toString());
+        assertEquals(1, versions.versionCount("shop"), "only the readable version comes back");
+        assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+        assertTrue(versions.get("shop", 2).isEmpty(), "the oversized version reads empty");
+        assertEquals(1, versions.latestNumber("shop"));
+
+        draft("three");
+        assertEquals(3, versions.latestNumber("shop"), "the rebuild kept number 2 reserved");
+        assertEquals("three", versions.get("shop", 3).orElseThrow().title);
+        assertEquals(GuiStore.MAX_STORED_BYTES + 1L, Files.size(oversized), "the oversized file stays for the admin");
+    }
+
     private Path folder() {
         return root.resolve("versions").resolve("shop");
     }
