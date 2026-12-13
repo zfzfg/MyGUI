@@ -1404,6 +1404,66 @@ class SmallStoresTest {
     }
 
     @Test
+    void aRegularFileAsGroupsParentIsBrokenAndStaysInPlace() throws Exception {
+        Path parent = dir.resolve("parent");
+        Path file = parent.resolve("groups.json");
+        Logger log = Logger.getLogger("test-groups-parent-file");
+        List<String> warnings = new ArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                warnings.add(record.getMessage());
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        log.addHandler(handler);
+        log.setUseParentHandlers(false);
+        try {
+            GroupStore missingParent = new GroupStore(file, log);
+            assertEquals(List.of(), missingParent.loadAll(), "a missing parent loads empty with no problem");
+            assertFalse(missingParent.isBroken());
+            assertTrue(warnings.isEmpty(), "a missing parent is not reported: " + warnings);
+
+            Files.createDirectories(parent);
+            GroupStore store = new GroupStore(file, log);
+            assertEquals(List.of(), store.loadAll(), "a genuinely missing file in a directory loads empty");
+            assertFalse(store.isBroken());
+            assertTrue(warnings.isEmpty(), "a genuinely missing file is not reported: " + warnings);
+            store.create("economy", "Shop");
+            assertEquals("Shop", store.title("economy"));
+
+            Path moved = replaceDirWithFile(parent);
+            assertEquals(List.of("groups.json"), store.loadAll(),
+                    "a regular file as the parent of groups.json is reported by name");
+            assertTrue(store.isBroken());
+            assertFalse(store.known("economy"), "titles are cleared while the file is broken");
+            assertEquals("economy", store.title("economy"), "headings fall back to the id");
+            assertTrue(warnings.stream().anyMatch(message -> message.contains("broken")), warnings.toString());
+            assertThrows(IOException.class, () -> store.create("other", "Other"), "create is refused as a broken write");
+            assertThrows(IOException.class, () -> store.rename("economy", "Shoppe"), "rename is refused as a broken write");
+            assertThrows(IOException.class, () -> store.delete("economy"), "delete is refused as a broken write");
+            assertTrue(Files.isRegularFile(parent), "the regular file stays in place for the admin");
+
+            restoreDir(parent, moved);
+            assertEquals(List.of(), store.loadAll(), "restoring the parent clears the problem on reload");
+            assertFalse(store.isBroken());
+            assertTrue(store.known("economy"));
+            assertEquals("Shop", store.title("economy"));
+            store.rename("economy", "Shoppe");
+            assertEquals("Shoppe", store.title("economy"), "writes work again after the restore");
+        } finally {
+            log.removeHandler(handler);
+        }
+    }
+
+    @Test
     void aDirectoryAtAMetaFileIsBrokenClosedAndStaysInPlace() throws Exception {
         Path file = dir.resolve("bad.meta.json");
         Files.createDirectory(file);

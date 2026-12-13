@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -39,8 +40,6 @@ public final class GroupStore {
     public synchronized List<String> loadAll() {
         titles.clear();
         broken = false;
-        // Only a genuinely missing file is empty; anything present that is not a readable file is broken below.
-        if (Files.notExists(file)) return List.of();
         try {
             JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
             if (!schemaIsCurrent(root)) throw new IllegalStateException("schema");
@@ -56,6 +55,11 @@ public final class GroupStore {
                 if (!validTitle(title)) throw new IllegalStateException("title");
                 titles.put(id, title);
             }
+        } catch (NoSuchFileException e) {
+            // Only a genuinely missing file is empty. Files.notExists also reports a path under a
+            // regular file as missing, so the read itself decides: a missing file or parent lands
+            // here, while a parent that is a file fails as a broken file below.
+            return List.of();
         } catch (RuntimeException | IOException | StackOverflowError e) {
             broken = true;
             titles.clear();
