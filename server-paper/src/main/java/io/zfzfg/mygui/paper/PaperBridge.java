@@ -8,7 +8,6 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
-import org.bukkit.command.CommandException;
 import org.bukkit.entity.Player;
 
 import java.util.HashSet;
@@ -91,7 +90,16 @@ final class PaperBridge implements PlatformBridge {
         if (command == null) return CommandAccess.UNKNOWN;
         Player p = Bukkit.getPlayer(player);
         if (p == null) return CommandAccess.DENIED;
-        return command.testPermissionSilent(p) ? CommandAccess.OK : CommandAccess.DENIED;
+        return permitted(command, p) ? CommandAccess.OK : CommandAccess.DENIED;
+    }
+
+    /** Another plugin's command may fail its own permission check; that must read as denied, never break the view. */
+    private static boolean permitted(Command command, Player player) {
+        try {
+            return command.testPermissionSilent(player);
+        } catch (RuntimeException | LinkageError | StackOverflowError e) {
+            return false;
+        }
     }
 
     @Override
@@ -111,7 +119,7 @@ final class PaperBridge implements PlatformBridge {
                 if (plain.contains(shortName.toLowerCase(Locale.ROOT))) continue;
                 label = shortName;
             }
-            if (!label.isBlank() && entry.getValue().testPermissionSilent(p)) names.add(label.toLowerCase(Locale.ROOT));
+            if (!label.isBlank() && permitted(entry.getValue(), p)) names.add(label.toLowerCase(Locale.ROOT));
         }
         return List.copyOf(names);
     }
@@ -123,7 +131,8 @@ final class PaperBridge implements PlatformBridge {
         try {
             List<String> found = Bukkit.getCommandMap().tabComplete(p, partial);
             return found == null ? List.of() : found;
-        } catch (IllegalArgumentException | CommandException e) {
+        } catch (RuntimeException | LinkageError | StackOverflowError e) {
+            // tabComplete runs other plugins' completers; one broken completer must not break the editor.
             return List.of();
         }
     }
