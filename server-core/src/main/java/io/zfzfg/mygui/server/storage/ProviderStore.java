@@ -140,6 +140,7 @@ public final class ProviderStore {
     /** @param notes what this update dropped, kept until the next one */
     public synchronized void save(String id, String raw, String owner, String pluginVersion, List<ProvidedGuiMerge.Note> notes) throws IOException, GuiCodec.CodecException {
         if (!Ids.isValid(id)) throw new IllegalArgumentException("invalid id");
+        if (owner == null || owner.isBlank()) throw new IllegalArgumentException("invalid owner");
         GuiDefinition base = decode(raw);
         String hash = Chunks.sha256(raw);
         JsonObject meta = new JsonObject();

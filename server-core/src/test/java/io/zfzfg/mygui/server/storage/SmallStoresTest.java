@@ -716,6 +716,40 @@ class SmallStoresTest {
     }
 
     @Test
+    void aProviderSaveWithoutAnOwnerWritesNoFilesAndKeepsMemory() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("shop", providerRaw("shop", "Shop"), "Demo", "1");
+        String baseBefore = Files.readString(providerDir.resolve("shop.base.json"));
+        String metaBefore = Files.readString(providerDir.resolve("shop.meta.json"));
+
+        for (String owner : new String[]{null, "", "   "}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> store.save("shop", providerRaw("shop", "New shop"), owner, "2"), String.valueOf(owner));
+            assertThrows(IllegalArgumentException.class,
+                    () -> store.save("bank", providerRaw("bank", "Bank"), owner, "1"), String.valueOf(owner));
+        }
+        assertEquals("Demo", store.get("shop").orElseThrow().owner(), "a rejected save keeps the old entry in memory");
+        assertEquals("Shop", store.get("shop").orElseThrow().base().title);
+        assertFalse(store.isBroken("shop"));
+        assertFalse(store.known("bank"), "a rejected first save must not appear in memory");
+        assertEquals(baseBefore, Files.readString(providerDir.resolve("shop.base.json")), "a rejected save leaves the base file unchanged");
+        assertEquals(metaBefore, Files.readString(providerDir.resolve("shop.meta.json")), "a rejected save leaves the meta file unchanged");
+        assertFalse(Files.exists(providerDir.resolve("bank.base.json")));
+        assertFalse(Files.exists(providerDir.resolve("bank.meta.json")));
+
+        // An accepted save still round-trips through a fresh load, also without a plugin version.
+        store.save("bank", providerRaw("bank", "Bank"), "Demo", null);
+        ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        assertEquals(List.of(), again.loadAll());
+        assertEquals("Demo", again.get("shop").orElseThrow().owner());
+        assertEquals("1", again.get("shop").orElseThrow().pluginVersion());
+        assertEquals("Demo", again.get("bank").orElseThrow().owner());
+        assertNull(again.get("bank").orElseThrow().pluginVersion());
+    }
+
+    @Test
     void notesFromGetAfterLoadAllCannotBeMutated() throws Exception {
         Path providerDir = dir.resolve("providers");
         ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
