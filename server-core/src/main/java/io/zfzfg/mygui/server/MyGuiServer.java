@@ -384,6 +384,21 @@ public final class MyGuiServer {
         });
     }
 
+    /**
+     * A GUI title as {@code viewer} sees it outside an open GUI, in the design list and on the keys screen:
+     * built-in, stat, allow-listed PlaceholderAPI and extension values resolve like in {@link PlayerView},
+     * the gui.id placeholder is this GUI, and unknown keys stay as written. There are no open-GUI parameters here,
+     * so param placeholders stay literal, and a console viewer (null) gets the player-less defaults.
+     */
+    String shownTitle(UUID viewer, String guiId, String title) {
+        if (title == null || !Placeholders.hasPlaceholders(title)) return title;
+        return Placeholders.replace(title, key -> {
+            if (Placeholders.GUI_ID.equals(key)) return guiId;
+            if (Placeholders.isParam(key)) return null;
+            return PlayerView.resolveScalar(viewer, key, platform, Map.of(), extensions);
+        });
+    }
+
     public void closeGui(UUID player) {
         Session session = sessions.get(player);
         if (session == null || !session.hasMod) return;

@@ -71,7 +71,7 @@ final class LookRequests {
         JsonObject row = new JsonObject();
         row.addProperty("id", id);
         GuiDefinition stored = server.guis().get(id).orElse(server.versions().latest(id).orElse(null));
-        row.addProperty("title", stored == null || stored.title == null ? "" : stored.title);
+        row.addProperty("title", stored == null || stored.title == null ? "" : server.shownTitle(player, id, stored.title));
         LookStore.Look look = looks.get(id);
         if (look.group() != null) row.addProperty("group", look.group());
         if (creator && look.alias() != null) row.addProperty("alias", look.alias());

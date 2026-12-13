@@ -3,6 +3,7 @@ package io.zfzfg.mygui.server;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import io.zfzfg.mygui.api.ValueContext;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.MenuKey;
 import io.zfzfg.mygui.common.model.GuiDefinition;
@@ -418,6 +419,50 @@ class MenuKeyServerTest {
     }
 
     @Test
+    void syncAddableAndChatSummaryResolveTheTitleForTheViewer() throws Exception {
+        TestServer t = new TestServer(temp);
+        save(t, "shop", "{player}|{online}/{max_players}|{stat:deaths}|{papi:vault_eco_balance}|{papi:secret}|{ext:demo.shop}|{gui.id}|{unknown}|{param.bot}");
+        save(t, "warps", "Warps {online} {gui.id}");
+        save(t, "vault", "{papi:secret}");
+        t.platform.perms.add(Permissions.USE_ALL);
+        t.platform.online = 8;
+        t.platform.max = 100;
+        t.platform.papiActive = true;
+        t.platform.allowedPapiList.add("vault_eco_balance");
+        t.platform.papiValues.put("vault_eco_balance", "1,500$");
+        t.platform.papiValues.put("secret", "hidden");
+        ArrayList<ValueContext> seen = new ArrayList<>();
+        t.server.api().register("Demo", "demo").values((key, context) -> {
+            seen.add(context);
+            return "shop".equals(key) ? "Open" : null;
+        });
+        assertNull(t.server.setMenuKey(null, true, MenuKey.GUI, "shop", "r"));
+        assertNull(t.server.setMenuKey(null, true, MenuKey.GUI, "vault", "t"));
+        t.server.setPlayerBinds(true);
+
+        t.hello();
+        t.receive(Protocol.KEYS_LIST, new JsonObject());
+        Envelope sync = t.last();
+        assertEquals(Protocol.KEYS_SYNC, sync.type());
+        String shopTitle = "Tester|8/100|0|1,500$||Open|shop|{unknown}|{param.bot}";
+        assertEquals(shopTitle, titleOf(sync.arr("binds"), "shop"));
+        assertEquals("vault", titleOf(sync.arr("binds"), "vault"),
+                "a title that resolves to nothing falls back to the id, like a blank one");
+        JsonArray addable = sync.arr("addable");
+        assertEquals(1, addable.size(), addable.toString());
+        assertEquals("Warps 8 warps", addable.get(0).getAsJsonObject().get("title").getAsString());
+        assertFalse(seen.isEmpty());
+        assertTrue(seen.stream().allMatch(context -> TestServer.PLAYER.equals(context.player()) && context.params().isEmpty()),
+                "the extension values are asked for the viewing player, without open-GUI parameters");
+
+        String mine = t.server.menuKeySummary(TestServer.PLAYER, "Editor", "Designs");
+        assertTrue(mine.contains("R: " + shopTitle), mine);
+        String console = t.server.menuKeySummary(null, "Editor", "Designs");
+        assertTrue(console.contains("R: Player|8/100|0|"), console);
+        assertTrue(console.contains("T: vault"), console);
+    }
+
+    @Test
     void deletingAGuiWithAKeyTellsThePlayersAtOnce() throws Exception {
         TestServer t = new TestServer(temp);
         save(t, "shop", "Shop");
@@ -504,6 +549,14 @@ class MenuKeyServerTest {
         body.addProperty("kind", kind);
         body.addProperty("id", id);
         t.receive(Protocol.KEYS_ACTIVATE, body);
+    }
+
+    private static String titleOf(JsonArray rows, String id) {
+        for (var row : rows) {
+            JsonObject bind = row.getAsJsonObject();
+            if (id.equals(bind.get("id").getAsString())) return bind.get("title").getAsString();
+        }
+        return null;
     }
 
     private static Set<String> ids(JsonArray rows) {

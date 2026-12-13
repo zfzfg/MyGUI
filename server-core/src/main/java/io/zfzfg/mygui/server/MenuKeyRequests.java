@@ -71,7 +71,7 @@ final class MenuKeyRequests {
         for (KeyBindingStore.Binding binding : server.menuKeys().bindings()) {
             if (viewer != null && !visible(viewer, binding)) continue;
             if (!out.isEmpty()) out.append(", ");
-            String name = MenuKey.GUI.equals(binding.kind()) ? title(binding.id()) : MenuKey.EDITOR.equals(binding.id()) ? editorName : lookName;
+            String name = MenuKey.GUI.equals(binding.kind()) ? title(viewer, binding.id()) : MenuKey.EDITOR.equals(binding.id()) ? editorName : lookName;
             out.append(binding.chord().label()).append(": ").append(name);
         }
         return out.toString();
@@ -203,7 +203,7 @@ final class MenuKeyRequests {
         for (KeyBindingStore.Binding binding : server.menuKeys().bindings()) {
             if (!visible(player, binding)) continue;
             JsonObject row = row(binding);
-            row.addProperty("title", MenuKey.GUI.equals(binding.kind()) ? title(binding.id()) : "");
+            row.addProperty("title", MenuKey.GUI.equals(binding.kind()) ? title(player, binding.id()) : "");
             binds.add(row);
         }
         body.add("binds", binds);
@@ -240,7 +240,7 @@ final class MenuKeyRequests {
             if (server.menuKeys().get(MenuKey.GUI, id) != null || server.liveGui(id) == null || !server.mayOpen(player, id)) continue;
             JsonObject row = new JsonObject();
             row.addProperty("id", id);
-            row.addProperty("title", title(id));
+            row.addProperty("title", title(player, id));
             out.add(row);
         }
         return out;
@@ -258,9 +258,14 @@ final class MenuKeyRequests {
         };
     }
 
-    /** The released title, or the id when it is missing or blank: an empty name would read as the editor or the designs. */
-    private String title(String guiId) {
+    /**
+     * The released title resolved for this viewer, or the id when it is missing or resolves to blank:
+     * an empty name would read as the editor or the designs.
+     */
+    private String title(UUID viewer, String guiId) {
         GuiDefinition gui = server.liveGui(guiId);
-        return gui == null || gui.title == null || gui.title.isBlank() ? guiId : gui.title;
+        if (gui == null || gui.title == null) return guiId;
+        String shown = server.shownTitle(viewer, guiId, gui.title);
+        return shown == null || shown.isBlank() ? guiId : shown;
     }
 }

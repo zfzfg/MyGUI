@@ -3,6 +3,7 @@ package io.zfzfg.mygui.server;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.api.OpenResult;
+import io.zfzfg.mygui.api.ValueContext;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.model.Element;
@@ -363,6 +364,41 @@ class LookTest {
         assertEquals("file", row.get("skinFrom").getAsString());
         assertEquals("nether", row.get("skin").getAsString());
         assertFalse(t.last().bool("creator"));
+    }
+
+    @Test
+    void lookListResolvesTheTitleForTheViewerButEditorViewsKeepItRaw() throws Exception {
+        TestServer t = ready();
+        GuiDefinition gui = shop("nether");
+        gui.title = "Shop ({online}/{max_players})|{player}|{stat:deaths}|{papi:vault_eco_balance}|{papi:secret}|{ext:demo.shop}|{ext:demo.none}|{gui.id}|{unknown}|{param.bot}";
+        save(t, gui);
+        t.platform.online = 8;
+        t.platform.max = 100;
+        t.platform.papiActive = true;
+        t.platform.allowedPapiList.add("vault_eco_balance");
+        t.platform.papiValues.put("vault_eco_balance", "1,500$");
+        t.platform.papiValues.put("secret", "hidden");
+        ArrayList<ValueContext> seen = new ArrayList<>();
+        t.server.api().register("Demo", "demo").values((key, context) -> {
+            seen.add(context);
+            return "shop".equals(key) ? "Open" : null;
+        });
+
+        t.receive(Protocol.LOOK_LIST, new JsonObject());
+        assertEquals(Protocol.LOOK_LIST_RESULT, t.last().type());
+        JsonObject row = t.last().arr("guis").get(0).getAsJsonObject();
+        assertEquals("shop", row.get("id").getAsString());
+        assertEquals("Shop (8/100)|Tester|0|1,500$||Open|{ext:demo.none}|shop|{unknown}|{param.bot}",
+                row.get("title").getAsString());
+        assertFalse(seen.isEmpty());
+        assertTrue(seen.stream().allMatch(context -> TestServer.PLAYER.equals(context.player()) && context.params().isEmpty()),
+                "the extension values are asked for the viewing player, without open-GUI parameters");
+
+        t.receive(Protocol.EDITOR_LIST, new JsonObject());
+        assertEquals(gui.title, t.last().arr("guis").get(0).getAsJsonObject().get("title").getAsString(),
+                "the editor list keeps the stored title");
+        assertEquals(gui.title, t.server.describe("shop", TestServer.PLAYER).title(), "/mygui info keeps it too");
+        assertEquals(gui.title, t.server.guis().get("shop").orElseThrow().title, "resolution does not change the stored GUI");
     }
 
     @Test
