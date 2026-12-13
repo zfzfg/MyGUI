@@ -1132,6 +1132,31 @@ class SmallStoresTest {
     }
 
     @Test
+    void anInvalidMaterialNameAndAMissingGuiFieldAreReportedAndTheOthersStillLoad() throws Exception {
+        Path itemDir = dir.resolve("items");
+        Files.createDirectories(itemDir);
+        Files.writeString(itemDir.resolve("UPPER.json"), "{\"schema\":1,\"gui\":\"shop\"}");
+        Files.writeString(itemDir.resolve("stone.json"), "{\"schema\":1}");
+        Files.writeString(itemDir.resolve("dirt.json"), "{\"schema\":1,\"gui\":\"shop\"}");
+        ItemBindingStore store = new ItemBindingStore(itemDir, Logger.getAnonymousLogger());
+
+        List<String> problems = store.loadAll();
+
+        assertEquals(2, problems.size(), problems.toString());
+        assertTrue(problems.containsAll(List.of("UPPER.json", "stone.json")), problems.toString());
+        assertEquals("shop", store.guiOf("dirt"), "only the valid binding is bound");
+        assertNull(store.guiOf("stone"));
+        assertNull(store.guiOf("UPPER"));
+        assertEquals(List.of("dirt"), store.materials());
+        assertTrue(store.isBroken("stone"));
+        assertFalse(store.isBroken("dirt"));
+        assertEquals("{\"schema\":1}", Files.readString(itemDir.resolve("stone.json")),
+                "the broken file stays in place");
+        assertEquals("{\"schema\":1,\"gui\":\"shop\"}", Files.readString(itemDir.resolve("UPPER.json")),
+                "the invalid-name file stays in place");
+    }
+
+    @Test
     void aDeeplyNestedMenuKeyFileIsBrokenAndDoesNotStopTheOthers() throws Exception {
         Path guiDir = dir.resolve("keys").resolve("gui");
         Files.createDirectories(guiDir);
