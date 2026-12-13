@@ -90,6 +90,11 @@ if "%NO_PAUSE%"=="0" pause
 exit /b 0
 
 :failed
+rem Remove deployable jars on every failed path: the JDK check above jumps
+rem here before the pre-build cleanup, and a failed Gradle build may already
+rem have refilled dist\ through copyJarToProjectDir.
+if exist "%ROOT%JARS" rmdir /s /q "%ROOT%JARS"
+if exist "%ROOT%dist" rmdir /s /q "%ROOT%dist"
 echo.
 echo ==============================================================================
 echo  BUILD FAILED! Check the error output above.
