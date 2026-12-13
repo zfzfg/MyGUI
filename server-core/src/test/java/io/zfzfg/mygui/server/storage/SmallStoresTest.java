@@ -5,6 +5,7 @@ import io.zfzfg.mygui.common.MenuKey;
 import io.zfzfg.mygui.common.ProvidedGuiMerge;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.server.RateLimiter;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -12,8 +13,12 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Handler;
@@ -737,6 +742,66 @@ class SmallStoresTest {
         unblock(meta);
         store.delete("shop");
         assertFalse(store.known("shop"), "a retry after unblocking deletes both files");
+        assertFalse(Files.exists(base));
+        assertFalse(Files.exists(meta));
+    }
+
+    @Test
+    void aFailedProviderDeleteInAReadOnlyDirectoryKeepsTheValidPairServing() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("shop", providerRaw("shop", "Shop"), "Demo", "1");
+        String hash = store.get("shop").orElseThrow().sha256();
+        Path base = providerDir.resolve("shop.base.json");
+        Path meta = providerDir.resolve("shop.meta.json");
+
+        PosixFileAttributeView view = Files.getFileAttributeView(providerDir, PosixFileAttributeView.class);
+        Assumptions.assumeTrue(view != null, "POSIX permissions are needed to make the providers directory read-only");
+        Set<PosixFilePermission> writable = view.readAttributes().permissions();
+        Set<PosixFilePermission> readOnly = EnumSet.copyOf(writable);
+        readOnly.remove(PosixFilePermission.OWNER_WRITE);
+        readOnly.remove(PosixFilePermission.GROUP_WRITE);
+        readOnly.remove(PosixFilePermission.OTHERS_WRITE);
+        view.setPermissions(readOnly);
+        try {
+            // Root ignores the mode bits, so only keep the test where the folder really blocks deletes.
+            boolean blocked;
+            try {
+                Path probe = Files.createFile(providerDir.resolve("probe"));
+                Files.delete(probe);
+                blocked = false;
+            } catch (IOException e) {
+                blocked = true;
+            }
+            Assumptions.assumeTrue(blocked, "a read-only folder does not block deletes here");
+
+            // Neither file can be removed, so the pair on disk is still the valid pair in memory.
+            assertThrows(IOException.class, () -> store.delete("shop"));
+            assertTrue(Files.exists(base));
+            assertTrue(Files.exists(meta));
+            ProviderStore.Entry entry = store.get("shop").orElseThrow();
+            assertEquals("Demo", entry.owner());
+            assertEquals(hash, entry.sha256());
+            assertEquals("1", entry.pluginVersion());
+            assertEquals("Shop", entry.base().title);
+            assertFalse(store.isBroken("shop"), "a failed delete of a still-valid pair must not mark it broken");
+            assertTrue(store.known("shop"));
+
+            ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+            assertEquals(List.of(), again.loadAll());
+            assertFalse(again.isBroken("shop"));
+            ProviderStore.Entry reloaded = again.get("shop").orElseThrow();
+            assertEquals("Demo", reloaded.owner());
+            assertEquals(hash, reloaded.sha256());
+            assertEquals("1", reloaded.pluginVersion());
+            assertEquals("Shop", reloaded.base().title);
+        } finally {
+            view.setPermissions(writable);
+        }
+
+        store.delete("shop");
+        assertFalse(store.known("shop"), "after restoring write permission the delete succeeds");
         assertFalse(Files.exists(base));
         assertFalse(Files.exists(meta));
     }
