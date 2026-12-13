@@ -156,7 +156,7 @@ public final class PreviewView {
             element.hidden = null;
             if (element.rowIndex == null) {
                 if (element.text != null) element.text = Placeholders.replace(element.text, value);
-                if (element.tooltip != null) element.tooltip = Placeholders.replace(element.tooltip, value);
+                if (element.tooltip != null) element.tooltip = Placeholders.replaceTooltip(element.tooltip, value);
                 if (element.placeholder != null) element.placeholder = Placeholders.replace(element.placeholder, value);
             }
             if (freePreviewSlot(element, copy)) element.action = null;

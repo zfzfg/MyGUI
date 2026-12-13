@@ -509,6 +509,22 @@ class DynamicListTest {
     }
 
     @Test
+    void thePreviewCapsTooltipLinesLikeThePlayerView() {
+        Element e = new Element("e", ElementType.LABEL, new Rect(0, 0, 10, 10));
+        e.tooltip = "a\n".repeat(30) + "a";
+        assertEquals(List.of(), keys(gui(e)), "31 short lines fit the 256-char validator limit");
+        String tooltip = PreviewView.sample(gui(e)).find("e").orElseThrow().tooltip;
+        assertEquals(Limits.MAX_TOOLTIP_LINES, tooltip.split("\n", -1).length);
+
+        Element filled = new Element("e", ElementType.LABEL, new Rect(0, 0, 10, 10));
+        filled.tooltip = "{ext:demo.t}\nend";
+        String filledTooltip = PreviewView.sample(gui(filled), Map.of("ext:demo.t", "x\n".repeat(30)))
+                .find("e").orElseThrow().tooltip;
+        assertEquals(Limits.MAX_TOOLTIP_LINES, filledTooltip.split("\n", -1).length,
+                "lines a filled value brings in count towards the cap");
+    }
+
+    @Test
     void rowTooltipsKeepLineBreaks() {
         Element c = child("c", ElementType.LABEL, null);
         c.tooltip = "{row.t}";
