@@ -28,6 +28,10 @@ echo Workspace: %ROOT%
 echo Version:   %MYGUI_VERSION%
 echo.
 
+rem Remove jars from a previous run before building, so a failed build leaves nothing deployable.
+set "JARS_DIR=%ROOT%JARS"
+if exist "%JARS_DIR%" rmdir /s /q "%JARS_DIR%"
+
 rem ------------------------------------------------------------------------------
 rem Step 1: Tests + language check + all modules
 rem ------------------------------------------------------------------------------
@@ -52,8 +56,7 @@ set "JARS_DIR=%ROOT%JARS"
 set "CLIENT_DIR=%JARS_DIR%\Client"
 set "SERVER_DIR=%JARS_DIR%\Server"
 
-rem Recreate target directories
-if exist "%JARS_DIR%" rmdir /s /q "%JARS_DIR%"
+rem Recreate target directories (the previous run's jars were removed before the build)
 mkdir "%CLIENT_DIR%" >nul 2>&1
 mkdir "%SERVER_DIR%" >nul 2>&1
 
