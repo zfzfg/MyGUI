@@ -309,20 +309,11 @@ public final class MenuKeyClient {
         boolean shift = down(InputConstants.KEY_LSHIFT) || down(InputConstants.KEY_RSHIFT);
         boolean ctrl = down(InputConstants.KEY_LCONTROL) || down(InputConstants.KEY_RCONTROL);
         boolean alt = down(InputConstants.KEY_LALT) || down(InputConstants.KEY_RALT);
-        Set<String> still = new HashSet<>();
-        for (MenuKeyPlan.Row row : rows()) {
-            if (!row.fires() || row.effective() == null || row.effective().off()) continue;
-            MenuKey.Chord chord = row.effective();
-            if (chord.modifiers().contains("shift") != shift || chord.modifiers().contains("ctrl") != ctrl || chord.modifiers().contains("alt") != alt)
-                continue;
-            if (!down(chord.key())) continue;
-            still.add(row.ref());
-            if (!firing || held.contains(row.ref())) continue;
-            held.add(row.ref());
-            fire(minecraft, screen, row);
-            return;
-        }
-        held.retainAll(still);
+        // Held follows the main key alone, so a modifier tap while holding it does not re-arm it.
+        MenuKeyPlan.Tick next = MenuKeyPlan.tick(rows(), held, key -> down(key), shift, ctrl, alt, firing);
+        held.clear();
+        held.addAll(next.held());
+        if (next.fire() != null) fire(minecraft, screen, next.fire());
     }
 
     /** The press that was just recorded is already down. Remember it so the tick does not open the menu. */

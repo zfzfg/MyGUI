@@ -5,6 +5,7 @@ import io.zfzfg.mygui.common.MenuKey;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -14,6 +15,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 
 /**
  * Which key a menu uses on this server. The server publishes the menu. A personal row wins,
@@ -55,6 +57,9 @@ public final class MenuKeyPlan {
      * three, then a count. {@code blocked}: there was something to tell, but none of those keys fires here.
      */
     public record Hint(boolean fresh, List<Row> shown, int more, String hash, boolean blocked) {}
+
+    /** One tick's outcome: the held refs after it, and the row to fire now, if any. */
+    public record Tick(Set<String> held, Row fire) {}
 
     private MenuKeyPlan() {}
 
@@ -164,6 +169,35 @@ public final class MenuKeyPlan {
         }
         List<String> list = new ArrayList<>(out);
         return List.copyOf(list.subList(Math.max(0, list.size() - Limits.MAX_SEEN_KEY_HINTS), list.size()));
+    }
+
+    /**
+     * One menu-key tick over {@code rows}. A row stays held while its main key is down, whatever the
+     * modifiers are now: tapping Shift while holding the menu key must not forget it, or releasing
+     * Shift would fire it again. Only releasing the main key re-arms it. Firing needs the exact
+     * modifiers, the main key down, and the row not already held; at most the first such row fires.
+     * With {@code firing} false (editor, GUI list, Designs) nothing fires, and held is only pruned:
+     * the key that opened the screen stays held there, so its repeat does not count as a new press.
+     * {@code held} is not changed; the caller takes {@link Tick#held} over.
+     */
+    public static Tick tick(List<Row> rows, Set<String> held, Predicate<String> mainKeyDown,
+                            boolean shift, boolean ctrl, boolean alt, boolean firing) {
+        Set<String> still = new LinkedHashSet<>();
+        Row fire = null;
+        if (rows != null) for (Row row : rows) {
+            if (row == null || !row.fires() || row.effective() == null || row.effective().off()) continue;
+            MenuKey.Chord chord = row.effective();
+            if (mainKeyDown == null || !mainKeyDown.test(chord.key())) continue;
+            still.add(row.ref());
+            if (fire != null || !firing || (held != null && held.contains(row.ref()))) continue;
+            if (chord.modifiers().contains("shift") != shift || chord.modifiers().contains("ctrl") != ctrl
+                    || chord.modifiers().contains("alt") != alt) continue;
+            fire = row;
+        }
+        Set<String> next = new LinkedHashSet<>();
+        if (held != null) for (String ref : held) if (still.contains(ref)) next.add(ref);
+        if (fire != null) next.add(fire.ref());
+        return new Tick(Collections.unmodifiableSet(next), fire);
     }
 
     /** Sorted {@code kind:id} values, joined by {@code |}. An empty list is an empty string. */

@@ -27,6 +27,15 @@ class MenuKeyPlanTest {
         return new MenuKeyPlan.Published(kind, id, title, key(token));
     }
 
+    private static MenuKeyPlan.Tick tick(List<MenuKeyPlan.Row> rows, Set<String> held, Set<String> downKeys,
+                                         boolean shift, boolean ctrl, boolean alt, boolean firing) {
+        return MenuKeyPlan.tick(rows, held, downKeys::contains, shift, ctrl, alt, firing);
+    }
+
+    private static List<MenuKeyPlan.Row> rowsOf(MenuKeyPlan.Published... published) {
+        return MenuKeyPlan.merge(List.of(published), Map.of(), Map.of());
+    }
+
     @Test
     void noRowFollowsTheServerAndASavedKeyWinsLater() {
         var shop = menu("gui", "shop", "Shop", "r");
@@ -393,5 +402,115 @@ class MenuKeyPlanTest {
             published.add(ref);
         }
         assertEquals(Limits.MAX_PERSONAL_KEY_ROWS, MenuKeyPlan.prune(crowded, published).size());
+    }
+
+    /** Tapping a modifier while holding the menu key must not forget it, or letting go of the modifier would fire it again. */
+    @Test
+    void heldMenuKeyStaysHeldWhileItsMainKeyStaysDownEvenWhenModifiersChange() {
+        List<MenuKeyPlan.Row> rows = rowsOf(menu("gui", "shop", "Shop", "g"));
+        Set<String> g = Set.of("key.keyboard.g");
+
+        MenuKeyPlan.Tick fired = tick(rows, Set.of(), g, false, false, false, true);
+        assertEquals("gui:shop", fired.fire().ref());
+        assertEquals(Set.of("gui:shop"), fired.held());
+
+        for (boolean[] mods : new boolean[][]{{true, false, false}, {false, true, false}, {false, false, true}}) {
+            MenuKeyPlan.Tick tapped = tick(rows, fired.held(), g, mods[0], mods[1], mods[2], true);
+            assertNull(tapped.fire(), "a modifier tap while holding G must not fire");
+            assertEquals(Set.of("gui:shop"), tapped.held(), "holding G stays held whatever the modifiers are");
+        }
+
+        MenuKeyPlan.Tick stillHeld = tick(rows, Set.of("gui:shop"), g, false, false, false, true);
+        assertNull(stillHeld.fire(), "releasing the modifier while G is still down must not fire again");
+        assertEquals(Set.of("gui:shop"), stillHeld.held());
+
+        MenuKeyPlan.Tick released = tick(rows, Set.of("gui:shop"), Set.of(), false, false, false, true);
+        assertNull(released.fire());
+        assertTrue(released.held().isEmpty(), "only releasing the main key re-arms it");
+
+        MenuKeyPlan.Tick refired = tick(rows, released.held(), g, false, false, false, true);
+        assertEquals("gui:shop", refired.fire().ref(), "a fresh press after releasing G fires again");
+    }
+
+    @Test
+    void aChordFiresOnceWhenItsModifiersCompleteItAndStaysHeldAfterTheyLetGo() {
+        List<MenuKeyPlan.Row> rows = rowsOf(menu("gui", "shop", "Shop", "shift+r"));
+        Set<String> r = Set.of("key.keyboard.r");
+
+        // The main key alone is down, but the chord is not complete, and nothing becomes held yet.
+        MenuKeyPlan.Tick incomplete = tick(rows, Set.of(), r, false, false, false, true);
+        assertNull(incomplete.fire());
+        assertTrue(incomplete.held().isEmpty());
+
+        MenuKeyPlan.Tick fired = tick(rows, incomplete.held(), r, true, false, false, true);
+        assertEquals("gui:shop", fired.fire().ref(), "pressing Shift while R is held completes the chord");
+        assertEquals(Set.of("gui:shop"), fired.held());
+
+        MenuKeyPlan.Tick modifierLetGo = tick(rows, fired.held(), r, false, false, false, true);
+        assertNull(modifierLetGo.fire(), "letting go of Shift while R is held must not fire again");
+        assertEquals(Set.of("gui:shop"), modifierLetGo.held());
+
+        MenuKeyPlan.Tick modifierPressedAgain = tick(rows, modifierLetGo.held(), r, true, false, false, true);
+        assertNull(modifierPressedAgain.fire(), "pressing Shift again while R is still held must not refire");
+        assertEquals(Set.of("gui:shop"), modifierPressedAgain.held());
+
+        MenuKeyPlan.Tick released = tick(rows, modifierPressedAgain.held(), Set.of(), false, false, false, true);
+        assertTrue(released.held().isEmpty());
+
+        MenuKeyPlan.Tick refired = tick(rows, released.held(), r, true, false, false, true);
+        assertEquals("gui:shop", refired.fire().ref());
+    }
+
+    @Test
+    void withoutFiringTheTickOnlyPrunesHeldKeys() {
+        List<MenuKeyPlan.Row> rows = rowsOf(menu("builtin", "editor", "", "f6"));
+        Set<String> f6 = Set.of("key.keyboard.f6");
+
+        MenuKeyPlan.Tick tapped = tick(rows, Set.of("builtin:editor"), f6, true, false, false, false);
+        assertNull(tapped.fire());
+        assertEquals(Set.of("builtin:editor"), tapped.held(),
+                "in the editor the opening press stays held even after a modifier tap, so its repeat is ignored");
+
+        MenuKeyPlan.Tick repeat = tick(rows, Set.of("builtin:editor"), f6, false, false, false, false);
+        assertNull(repeat.fire());
+        assertEquals(Set.of("builtin:editor"), repeat.held());
+
+        MenuKeyPlan.Tick fresh = tick(rows, Set.of(), f6, false, false, false, false);
+        assertNull(fresh.fire(), "the tick adds nothing in the editor; pressed() records the press");
+        assertTrue(fresh.held().isEmpty());
+
+        assertTrue(tick(rows, Set.of("builtin:editor"), Set.of(), false, false, false, false).held().isEmpty(),
+                "releasing the main key re-arms it in the editor too");
+    }
+
+    @Test
+    void onlyTheFirstMatchingRowFiresAndBadRowsAreSkipped() {
+        List<MenuKeyPlan.Row> rows = rowsOf(menu("gui", "shop", "Shop", "g"), menu("gui", "warps", "Warps", "r"));
+        Set<String> both = Set.of("key.keyboard.g", "key.keyboard.r");
+
+        MenuKeyPlan.Tick first = tick(rows, Set.of(), both, false, false, false, true);
+        assertEquals("gui:shop", first.fire().ref());
+        assertEquals(Set.of("gui:shop"), first.held(), "the second key pressed together is not held yet");
+
+        MenuKeyPlan.Tick second = tick(rows, first.held(), both, false, false, false, true);
+        assertEquals("gui:warps", second.fire().ref(), "its own press fires on the next tick, as before");
+        assertEquals(Set.of("gui:shop", "gui:warps"), second.held());
+
+        assertNull(MenuKeyPlan.tick(null, Set.of("gui:shop"), keyId -> true, false, false, false, true).fire());
+        assertTrue(MenuKeyPlan.tick(null, Set.of("gui:shop"), keyId -> true, false, false, false, true).held().isEmpty());
+        assertEquals("gui:shop", MenuKeyPlan.tick(rows, null, both::contains, false, false, false, true).fire().ref(),
+                "a null held set counts as nothing held");
+        MenuKeyPlan.Tick noKeys = MenuKeyPlan.tick(rows, Set.of("gui:shop"), null, false, false, false, true);
+        assertNull(noKeys.fire());
+        assertTrue(noKeys.held().isEmpty(), "without a way to read the keys nothing is still down");
+
+        MenuKey.Chord off = MenuKey.chord(null, List.of(), false);
+        List<MenuKeyPlan.Row> messy = java.util.Arrays.asList(null,
+                new MenuKeyPlan.Row("gui:noeffect", "gui", "noeffect", "", key("g"), null, null, true, null, false),
+                new MenuKeyPlan.Row("gui:off", "gui", "off", "", key("g"), null, off, true, null, false),
+                rows.get(0));
+        MenuKeyPlan.Tick onlyShop = tick(messy, Set.of(), Set.of("key.keyboard.g"), false, false, false, true);
+        assertEquals("gui:shop", onlyShop.fire().ref(), "null, effect-less and off rows are skipped");
+        assertEquals(Set.of("gui:shop"), onlyShop.held());
     }
 }
