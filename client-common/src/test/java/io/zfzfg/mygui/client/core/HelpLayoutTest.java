@@ -7,15 +7,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The F1 help popup at scaled heights 180 and 192 (for example 1366x768 at
- * GUI scale 4 and smaller): the capped height cannot hold all 17 shortcut
+ * GUI scale 4 and smaller): the capped height cannot hold all 19 shortcut
  * rows in one column, so the rows must spread over two columns instead of
  * the last ones (aspect, free, grid, preview) silently disappearing. At
- * height 230 and above the classic one-column layout is kept exactly:
- * 320px wide (or the screen minus its 8px margin), 222px high, keys 2/5 of
+ * height 254 and above the classic one-column layout is kept exactly:
+ * 320px wide (or the screen minus its 8px margin), 246px high, keys 2/5 of
  * the width.
  */
 class HelpLayoutTest {
-    private static final int ROWS = 17;
+    private static final int ROWS = 19;
 
     /** Every row lands inside the popup, and every row lands exactly once. */
     private static void assertAllRowsFit(HelpLayout.Layout layout, int screenW, int screenH) {
@@ -42,7 +42,7 @@ class HelpLayoutTest {
     void allRowsFitInTwoColumnsAt192() {
         HelpLayout.Layout layout = HelpLayout.layout(341, 192, ROWS);
         assertEquals(2, layout.columns());
-        assertEquals(9, layout.rowsPerColumn());
+        assertEquals(10, layout.rowsPerColumn());
         assertAllRowsFit(layout, 341, 192);
     }
 
@@ -50,45 +50,45 @@ class HelpLayoutTest {
     void allRowsFitInTwoColumnsAt180() {
         HelpLayout.Layout layout = HelpLayout.layout(341, 180, ROWS);
         assertEquals(2, layout.columns());
-        assertEquals(9, layout.rowsPerColumn());
+        assertEquals(10, layout.rowsPerColumn());
         assertAllRowsFit(layout, 341, 180);
         assertEquals(HelpLayout.layout(341, 192, ROWS).h(), layout.h(), "both short heights use the same two-column rows");
     }
 
     @Test
     void aClassicHeightKeepsTheOldOneColumnLayoutExactly() {
-        HelpLayout.Layout at230 = HelpLayout.layout(480, 230, ROWS);
-        assertEquals(1, at230.columns());
-        assertEquals(17, at230.rowsPerColumn());
-        assertEquals(320, at230.w());
-        assertEquals(222, at230.h());
-        assertEquals(80, at230.x());
-        assertEquals(4, at230.y());
-        assertEquals(128, at230.keyW());
-        assertAllRowsFit(at230, 480, 230);
+        HelpLayout.Layout at254 = HelpLayout.layout(480, 254, ROWS);
+        assertEquals(1, at254.columns());
+        assertEquals(19, at254.rowsPerColumn());
+        assertEquals(320, at254.w());
+        assertEquals(246, at254.h());
+        assertEquals(80, at254.x());
+        assertEquals(4, at254.y());
+        assertEquals(128, at254.keyW());
+        assertAllRowsFit(at254, 480, 254);
 
         HelpLayout.Layout at480 = HelpLayout.layout(480, 480, ROWS);
         assertEquals(1, at480.columns());
         assertEquals(320, at480.w());
-        assertEquals(222, at480.h());
+        assertEquals(246, at480.h());
         assertEquals(80, at480.x());
-        assertEquals(129, at480.y());
+        assertEquals(117, at480.y());
     }
 
     @Test
     void thePopupKeepsTheClassicWidthWhenTheScreenIsNarrowerThan320() {
-        HelpLayout.Layout layout = HelpLayout.layout(300, 240, ROWS);
+        HelpLayout.Layout layout = HelpLayout.layout(300, 254, ROWS);
         assertEquals(1, layout.columns());
         assertEquals(292, layout.w(), "classic width is the screen width minus 8");
         assertEquals(4, layout.x());
     }
 
     @Test
-    void height229AlreadyUsesTwoColumns() {
-        // One column needs 222px plus the 8px margin; at 229 only 221px are available.
-        HelpLayout.Layout layout = HelpLayout.layout(480, 229, ROWS);
+    void height253AlreadyUsesTwoColumns() {
+        // One column needs 246px plus the 8px margin; at 253 only 245px are available.
+        HelpLayout.Layout layout = HelpLayout.layout(480, 253, ROWS);
         assertEquals(2, layout.columns());
-        assertAllRowsFit(layout, 480, 229);
+        assertAllRowsFit(layout, 480, 253);
     }
 
     @Test

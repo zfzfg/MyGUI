@@ -4,7 +4,7 @@ package io.zfzfg.mygui.client.core;
  * Layout of the F1 help popup: a title above the shortcut rows, each row a
  * key column (2/5 of the width) and its description. One column needs
  * 18px of title space plus 12px per row, capped to the screen height minus
- * an 8px margin, so at scaled heights below 230px (192px and 180px, for
+ * an 8px margin, so at scaled heights below 254px (192px and 180px, for
  * example 1366x768 at GUI scale 4 and smaller) the last rows fell off the
  * bottom of the capped popup. Those heights spread the rows over as many
  * columns as the capped height requires (two at 180 and 192), each column

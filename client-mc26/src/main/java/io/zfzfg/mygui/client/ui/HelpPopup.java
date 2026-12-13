@@ -13,7 +13,7 @@ import java.util.List;
  */
 public final class HelpPopup implements Popup {
     private static final List<String> ROWS = List.of("palette", "save", "undo", "copy", "style", "duplicate", "delete", "move",
-            "cycle", "group", "bundle", "zoom", "pan", "aspect", "free", "grid", "preview");
+            "cycle", "group", "selectall", "bundle", "zoom", "wheelzoom", "pan", "aspect", "free", "grid", "preview");
 
     private final HelpLayout.Layout layout;
 

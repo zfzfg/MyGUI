@@ -50,16 +50,18 @@ Der Build führt alle Tests aus und prüft mit `checkLang`, ob Sprachdateien, Co
 |---|---|
 | Strg+K | Befehle suchen |
 | Strg+S | Speichern |
-| Strg+Z / Y | Rückgängig / wiederholen |
+| Strg+Z / Y / Umschalt+Z | Rückgängig / wiederholen |
 | Strg+C / V | Kopieren / einfügen |
 | Strg+Alt+C / V | Stil kopieren / einfügen |
 | Strg+D | Duplizieren |
-| Entf | Löschen |
+| Entf / Rücktaste | Löschen |
 | Pfeile | Bewegen (Umschalt: 10 px) |
-| Tab | Nächstes Element |
-| Umschalt+Klick | Mehrere wählen |
+| Tab / Umschalt+Tab | Nächstes / vorheriges Element |
+| Umschalt/Strg+Klick | Mehrere wählen |
+| Strg+A | Alles auswählen |
 | Strg+G / Strg+Umschalt+G | Gruppieren / aufheben |
 | Strg+0 / 1 / 2 | 100 % / einpassen / Auswahl |
+| Mausrad | Zoomen |
 | Leertaste+Ziehen | Ansicht schieben (oder Mittelklick) |
 | Umschalt+Ecke | Seitenverhältnis halten |
 | Alt+Ziehen | Frei platzieren, ohne Einrasten |
