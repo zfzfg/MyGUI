@@ -121,6 +121,8 @@ The GUI `title`, an element's `text`, `tooltip` and `placeholder`, a list's `emp
 
 `"list": { "emptyText": "No tasks yet" }` shows a text while the list has no rows. The text may read values, but no `{row.x}`.
 
+Row template elements belong to their `scroll` through `parent`. When an element sets `parent`, it must name an existing `scroll` element, and a `scroll` element itself must carry no `parent`. Any other target — another element type or a missing element — or a `parent` on a `scroll` element makes `installGui` return `REJECTED` and is named by `GuiCheck` as `mygui.validation.scroll_parent`.
+
 `"slots": 36` makes a fixed grid: always that many rows, and each data row goes to the position in its `slot` column. Free slots stay empty and can't be clicked. `slots` can't exceed `limit`. A row without a usable or free slot is left out and logged.
 
 A list's `limit` must be 1 to 100, its `rowHeight` 6 to 120, and its `columns`, when set, 1 to 32. When `columns` exceed 1, `columnWidth` is required and must be within 1 to 512; a `columnWidth` given otherwise must also be within 1 to 512. Install rejects values outside these ranges.
