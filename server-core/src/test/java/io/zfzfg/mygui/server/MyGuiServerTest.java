@@ -16,6 +16,7 @@ import io.zfzfg.mygui.common.protocol.Chunks;
 import io.zfzfg.mygui.common.protocol.Envelope;
 import io.zfzfg.mygui.common.protocol.EnvelopeCodec;
 import io.zfzfg.mygui.common.protocol.Protocol;
+import io.zfzfg.mygui.server.storage.GuiAccess;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -26,6 +27,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -600,6 +602,74 @@ class MyGuiServerTest {
         JsonObject sources = reply.body().getAsJsonObject("catalog").getAsJsonObject("sources");
         assertTrue(sources.has("broken_columns"));
         assertEquals(0, sources.getAsJsonArray("broken_columns").size());
+    }
+
+    static GuiDefinition liveStats() {
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = "live_stats";
+        Element lbl = new Element("lbl_info", ElementType.LABEL, new Rect(5, 5, 100, 10));
+        lbl.text = "Online: {online}";
+        gui.elements.add(lbl);
+        return gui;
+    }
+
+    List<String> sentTypesSince(int mark) throws Exception {
+        List<String> types = new ArrayList<>();
+        for (int i = mark; i < platform.sent.size(); i++) {
+            types.add(EnvelopeCodec.decode(platform.sent.get(i), Limits.MAX_CLIENTBOUND_PACKET).type());
+        }
+        return types;
+    }
+
+    @Test
+    void liveRefreshClosesGuiWhenAccessIsRevoked() throws Exception {
+        server.guis().save(liveStats());
+        server.meta().save("live_stats", GuiAccess.parse("permission", "live.open"));
+        platform.perms.add("live.open");
+        hello();
+        assertEquals(OpenResult.OK, server.openGui(P, "live_stats", true));
+
+        platform.perms.remove("live.open");
+        platform.online = 9; // would change the label if a refresh still went out
+        int mark = platform.sent.size();
+        server.markRefresh(P);
+        server.tick();
+
+        assertEquals(List.of(Protocol.GUI_CLOSE), sentTypesSince(mark));
+    }
+
+    @Test
+    void liveRefreshClosesGuiWhenFileDeletedAndReloaded() throws Exception {
+        server.guis().save(liveStats());
+        platform.perms.add(Permissions.USE_ALL);
+        hello();
+        assertEquals(OpenResult.OK, server.openGui(P, "live_stats", true));
+
+        Files.delete(dir.resolve("guis/live_stats.json"));
+        server.reload(Map.of());
+        platform.online = 9;
+        int mark = platform.sent.size();
+        server.markRefresh(P);
+        server.tick();
+
+        assertEquals(List.of(Protocol.GUI_CLOSE), sentTypesSince(mark));
+        server.tick();
+        assertEquals(List.of(Protocol.GUI_CLOSE), sentTypesSince(mark));
+    }
+
+    @Test
+    void liveRefreshKeepsForcedOpenGuiWhenAccessWouldFail() throws Exception {
+        server.guis().save(liveStats());
+        server.meta().save("live_stats", GuiAccess.parse("permission", "live.open"));
+        hello();
+        assertEquals(OpenResult.OK, server.openGui(P, "live_stats", false));
+
+        platform.online = 9;
+        int mark = platform.sent.size();
+        server.markRefresh(P);
+        server.tick();
+
+        assertEquals(List.of(Protocol.GUI_UPDATE), sentTypesSince(mark));
     }
 
     static byte[] png(int w, int h) throws Exception {

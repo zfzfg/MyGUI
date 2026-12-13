@@ -2305,7 +2305,11 @@ public final class MyGuiServer {
     /** Sends only what changed since the last packet: element texts, tooltips, disabled state, bound fields, title, or the element list. */
     private void refreshSession(Session session) {
         GuiDefinition live = liveGui(session.openGui);
-        if (live == null) return;
+        // Access can be revoked and the file deleted by hand since the open. Like refreshOpen, close instead of refreshing a forbidden or dead screen.
+        if (live == null || (!session.openedByServer && !mayOpen(session.player, session.openGui))) {
+            closeGui(session.player);
+            return;
+        }
 
         Map<String, List<Map<String, String>>> newListData = new HashMap<>();
         Set<String> bindDisabled = new HashSet<>();
