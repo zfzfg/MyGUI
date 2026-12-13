@@ -12,7 +12,12 @@ public interface GuiExtension extends AutoCloseable {
      */
     void action(String id, ActionInfo info, ActionHandler handler);
 
-    /** Like {@link #action}, for work that takes longer than a tick. */
+    /**
+     * Like {@link #action}, for work that takes longer than a tick.
+     *
+     * @param id {@code [a-z0-9_]{1,32}}
+     * @throws IllegalArgumentException when the id is malformed or already registered here
+     */
     void asyncAction(String id, ActionInfo info, AsyncActionHandler handler);
 
     /** Answers {@code {ext:<namespace>.<key>}}. A later call replaces the source. */
