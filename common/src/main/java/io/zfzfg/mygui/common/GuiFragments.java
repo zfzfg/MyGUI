@@ -44,7 +44,12 @@ public final class GuiFragments {
             elements.addAll(root.getAsJsonArray(ELEMENTS));
         }
         root.add(ELEMENTS, elements);
-        return GuiCodec.GSON.toJson(root);
+        try {
+            return GuiCodec.GSON.toJson(root);
+        } catch (StackOverflowError e) {
+            // The writer walks the tree recursively; a file nested this deep must not take the caller down
+            throw new Problem("The file is nested too deeply");
+        }
     }
 
     private static void add(JsonObject entry, JsonObject root, JsonArray elements, Map<String, String> fragments) throws Problem {

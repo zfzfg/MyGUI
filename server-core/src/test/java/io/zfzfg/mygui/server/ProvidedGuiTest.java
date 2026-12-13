@@ -231,6 +231,18 @@ class ProvidedGuiTest {
     }
 
     @Test
+    void aDeeplyNestedFileIsRefusedNotAnException() {
+        ext.fragment("nav", nav("x"));
+        int depth = 80_000;
+        String nested = "{\"a\":".repeat(depth) + "1" + "}".repeat(depth);
+        String page = "{\"schema\":9,\"id\":\"" + ID + "\",\"title\":\"t\",\"size\":{\"w\":200,\"h\":150},"
+                + "\"include\":[{\"fragment\":\"nav\"}],\"elements\":[" + nested + "]}";
+        InstallResult result = ext.installGui(page, "1");
+        assertEquals(Status.REJECTED, result.status());
+        assertTrue(result.problems().getFirst().contains("deeply"), result.problems().toString());
+    }
+
+    @Test
     void aFileTooLargeWithItsFragmentsIsRefused() {
         ext.fragment("nav", nav("x".repeat(Limits.MAX_GUI_JSON_BYTES - 200)));
         ext.fragment("other", nav("y".repeat(Limits.MAX_GUI_JSON_BYTES - 200)));

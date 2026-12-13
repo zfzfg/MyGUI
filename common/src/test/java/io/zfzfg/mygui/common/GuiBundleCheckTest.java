@@ -54,6 +54,17 @@ class GuiBundleCheckTest {
     }
 
     @Test
+    void deepNestingIsRefusedWithAReadableProblem() {
+        int depth = 80_000;
+        String nested = "{\"a\":".repeat(depth) + "1" + "}".repeat(depth);
+        String page = "{\"include\":[{\"fragment\":\"f\"}],\"elements\":[" + nested + "]}";
+        GuiBundleCheck.Prepared prepared = GuiBundleCheck.prepare(page, "demo", Map.of("f", "{\"elements\":[]}"));
+        assertNull(prepared.json());
+        assertNull(prepared.gui());
+        assertTrue(prepared.problems().getFirst().contains("deeply"), prepared.problems().toString());
+    }
+
+    @Test
     void normalizingTidiesWhatASaveWouldTidy() {
         GuiDefinition gui = new GuiDefinition();
         Element button = new Element("b", ElementType.BUTTON, new Rect());

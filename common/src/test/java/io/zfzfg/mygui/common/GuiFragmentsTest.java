@@ -60,6 +60,15 @@ class GuiFragmentsTest {
     }
 
     @Test
+    void deepNestingIsAProblemNotAStackOverflow() {
+        // Well under Limits.MAX_GUI_JSON_BYTES, but far past what the writer's recursion survives
+        int depth = 80_000;
+        String nested = "{\"a\":".repeat(depth) + "1" + "}".repeat(depth);
+        String page = "{\"include\":[{\"fragment\":\"f\"}],\"elements\":[" + nested + "]}";
+        refused(page, Map.of("f", "{\"elements\":[]}"), "too deeply");
+    }
+
+    @Test
     void badFilesAreRefusedWithAReason() {
         Map<String, String> nav = Map.of("nav", NAV);
         refused("not json {", nav, "The file");
