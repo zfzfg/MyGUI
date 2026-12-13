@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Who a value or list is for. {@code params} are the open GUI's parameters, never null. */
+/** Who a value or list is for. {@code params} are the open GUI's parameters, never null; keys are the bare parameter names, without the {@code param.} prefix. */
 public record ValueContext(UUID player, Map<String, String> params) {
     public ValueContext {
         params = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNull(params, "params")));

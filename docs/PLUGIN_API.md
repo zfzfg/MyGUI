@@ -82,7 +82,7 @@ private ClickResult bump(ClickContext click) {
 }
 ```
 
-`ClickContext` holds `player`, `guiId`, `elementId`, `params`, `row`, `inputs` and `args`. The button's `args` may read `{row.x}`, `{param.x}` and `{input.x}`, nothing else. `arg(name)`, `requireArg(name)` and `intArg(name)` read `args`. `requireArg` throws when the value is missing or empty, which is a mistake in the GUI file: the player sees a generic error and the log names the button.
+`ClickContext` holds `player`, `guiId`, `elementId`, `params`, `row`, `inputs` and `args`. All four maps use bare keys, without the placeholder prefix: `params` keys are the bare parameter names (no `param.` prefix), `row` keys are the bare column names (no `row.` prefix), `inputs` keys are the bare element ids (no `input.` prefix), and `args` keys are the bare argument names. The button's `args` may read `{row.x}`, `{param.x}` and `{input.x}`, nothing else. `arg(name)`, `requireArg(name)` and `intArg(name)` read `args`. `requireArg` throws when the value is missing or empty, which is a mistake in the GUI file: the player sees a generic error and the log names the button.
 
 | Result | Effect |
 |---|---|
