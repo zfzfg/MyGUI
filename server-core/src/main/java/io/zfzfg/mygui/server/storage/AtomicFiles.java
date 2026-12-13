@@ -12,6 +12,20 @@ import java.nio.file.StandardCopyOption;
 final class AtomicFiles {
     private AtomicFiles() {}
 
+    /**
+     * Reads a whole file, refusing an existing non-regular file instead of opening it.
+     * Opening a fifo for reading blocks until a writer appears, and no store file is a
+     * device or a directory, so such a path fails with the IOException a directory read
+     * already gave the callers. A missing path falls through to the read, keeping the
+     * {@code NoSuchFileException} the callers rely on to tell "absent" from "broken".
+     */
+    static String readString(Path file) throws IOException {
+        if (!Files.isRegularFile(file) && Files.exists(file)) {
+            throw new IOException("Refusing to read file that is not a regular file: " + file);
+        }
+        return Files.readString(file, StandardCharsets.UTF_8);
+    }
+
     static void write(Path target, String content) throws IOException {
         write(target, content.getBytes(StandardCharsets.UTF_8));
     }

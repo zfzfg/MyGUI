@@ -9,7 +9,6 @@ import io.zfzfg.mygui.common.Skins;
 
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -84,7 +83,7 @@ public final class LookStore {
                 }
                 String json = null;
                 try {
-                    json = Files.readString(file, StandardCharsets.UTF_8);
+                    json = AtomicFiles.readString(file);
                     cache.put(id, parse(json));
                 } catch (RuntimeException | IOException | StackOverflowError e) {
                     broken.add(id);

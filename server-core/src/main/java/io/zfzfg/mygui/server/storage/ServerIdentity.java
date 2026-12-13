@@ -6,7 +6,6 @@ import com.google.gson.JsonPrimitive;
 
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -49,7 +48,7 @@ public final class ServerIdentity {
             }
         }
         try {
-            String text = Files.readString(file, StandardCharsets.UTF_8);
+            String text = AtomicFiles.readString(file);
             JsonObject root = JsonParser.parseString(text).getAsJsonObject();
             if (!schemaIsCurrent(root)) throw new IllegalStateException("schema");
             if (!root.has("id") || !root.get("id").isJsonPrimitive()) throw new IllegalStateException("id");

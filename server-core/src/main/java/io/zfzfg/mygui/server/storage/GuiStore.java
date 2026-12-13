@@ -5,7 +5,6 @@ import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
@@ -45,7 +44,7 @@ public final class GuiStore {
                 String name = f.getFileName().toString();
                 String id = name.substring(0, name.length() - 5);
                 try {
-                    GuiDefinition gui = GuiCodec.fromJson(Files.readString(f, StandardCharsets.UTF_8));
+                    GuiDefinition gui = GuiCodec.fromJson(AtomicFiles.readString(f));
                     if (!Ids.isValid(id) || !id.equals(gui.id)) throw new GuiCodec.CodecException("mygui.validation.gui_id", name);
                     var issues = io.zfzfg.mygui.common.validation.GuiValidator.validate(gui, null, null);
                     if (!issues.isEmpty()) {

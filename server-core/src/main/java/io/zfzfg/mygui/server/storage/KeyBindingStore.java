@@ -10,7 +10,6 @@ import io.zfzfg.mygui.common.MenuKey;
 
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -146,7 +145,7 @@ public final class KeyBindingStore {
             return;
         }
         try {
-            JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonObject root = JsonParser.parseString(AtomicFiles.readString(file)).getAsJsonObject();
             if (!schemaIsCurrent(root)) throw new IllegalStateException("schema");
             MenuKey.Chord chord = MenuKey.fromJson(root);
             if (chord == null || chord.off()) throw new IllegalStateException("key");

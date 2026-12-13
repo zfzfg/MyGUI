@@ -7,14 +7,18 @@ import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.server.RateLimiter;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -2162,6 +2166,198 @@ class SmallStoresTest {
         assertTrue(Files.isDirectory(file), "the directory stays in place for the admin");
         assertEquals(List.of("server.json"), identity.load(), "a reload completes the same way");
         assertNull(identity.id());
+    }
+
+    private static Path fifo(Path path) throws Exception {
+        assertEquals(0, new ProcessBuilder("mkfifo", path.toString()).start().waitFor());
+        return path;
+    }
+
+    /** Opening a fifo for reading would block forever, so each store must refuse it like a directory. */
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aFifoAtALookFileIsBrokenAndStaysInPlace() throws Exception {
+        Path lookDir = dir.resolve("look");
+        Files.createDirectories(lookDir);
+        Files.writeString(lookDir.resolve("good.json"), "{\"schema\":1,\"alias\":\"shop\"}");
+        Path fifo = fifo(lookDir.resolve("evil.json"));
+        try {
+            LookStore store = new LookStore(lookDir, Logger.getAnonymousLogger());
+
+            assertEquals(List.of("evil.json"), assertTimeoutPreemptively(Duration.ofSeconds(5), () -> store.loadAll()));
+            assertTrue(store.isBroken("evil"));
+            assertEquals(LookStore.Look.EMPTY, store.get("evil"), "a broken look reads as unset");
+            assertEquals("good", store.aliasOwner("shop"), "the valid sibling still loads");
+            assertThrows(IOException.class, () -> store.save("evil", new LookStore.Look("ally", null, null)),
+                    "a broken look file is not overwritten");
+            assertTrue(Files.exists(fifo, LinkOption.NOFOLLOW_LINKS), "the fifo stays in place");
+            assertFalse(Files.isRegularFile(fifo, LinkOption.NOFOLLOW_LINKS));
+        } finally {
+            Files.deleteIfExists(fifo);
+        }
+        LookStore again = new LookStore(lookDir, Logger.getAnonymousLogger());
+        assertEquals(List.of(), again.loadAll(), "once the fifo is gone, loading is clean again");
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aFifoAtAnItemBindingIsBrokenAndStaysInPlace() throws Exception {
+        Path itemDir = dir.resolve("items");
+        Files.createDirectories(itemDir);
+        Files.writeString(itemDir.resolve("apple.json"), "{\"schema\":1,\"gui\":\"shop\"}");
+        Path fifo = fifo(itemDir.resolve("stone.json"));
+        try {
+            ItemBindingStore store = new ItemBindingStore(itemDir, Logger.getAnonymousLogger());
+
+            assertEquals(List.of("stone.json"), assertTimeoutPreemptively(Duration.ofSeconds(5), () -> store.loadAll()));
+            assertTrue(store.isBroken("stone"));
+            assertNull(store.guiOf("stone"), "a broken binding opens nothing");
+            assertEquals("shop", store.guiOf("apple"), "the valid sibling still loads");
+            assertEquals(List.of("apple"), store.materials());
+            assertThrows(IOException.class, () -> store.bind("stone", "bank"),
+                    "a broken item binding is not overwritten");
+            assertFalse(store.clear("stone"), "a broken item binding is left in place");
+            assertTrue(Files.exists(fifo, LinkOption.NOFOLLOW_LINKS), "the fifo stays in place");
+            assertFalse(Files.isRegularFile(fifo, LinkOption.NOFOLLOW_LINKS));
+        } finally {
+            Files.deleteIfExists(fifo);
+        }
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aFifoAtAMenuKeyFileIsBrokenAndStaysInPlace() throws Exception {
+        Path guiDir = dir.resolve("keys").resolve("gui");
+        Files.createDirectories(guiDir);
+        Path fifo = fifo(guiDir.resolve("shop.json"));
+        try {
+            Files.writeString(guiDir.resolve("bank.json"), "{\"schema\":1,\"key\":\"key.keyboard.t\",\"modifiers\":[]}");
+            KeyBindingStore store = new KeyBindingStore(dir.resolve("keys"), Logger.getAnonymousLogger());
+
+            assertEquals(List.of("gui/shop.json"), assertTimeoutPreemptively(Duration.ofSeconds(5), () -> store.loadAll()));
+            assertTrue(store.isBroken(MenuKey.GUI, "shop"));
+            assertNull(store.get(MenuKey.GUI, "shop"), "a broken menu key opens nothing");
+            assertNotNull(store.get(MenuKey.GUI, "bank"), "the valid sibling still loads");
+            var refusal = store.bind(MenuKey.GUI, "shop", MenuKey.chord("key.keyboard.r", List.of(), false));
+            assertNotNull(refusal, "a broken menu-key file is not overwritten");
+            assertEquals("broken", refusal.problem());
+            assertFalse(store.clear(MenuKey.GUI, "shop"), "a broken menu-key file is left in place");
+            assertTrue(Files.exists(fifo, LinkOption.NOFOLLOW_LINKS), "the fifo stays in place");
+            assertFalse(Files.isRegularFile(fifo, LinkOption.NOFOLLOW_LINKS));
+            assertEquals(List.of("gui/shop.json"), assertTimeoutPreemptively(Duration.ofSeconds(5), () -> store.loadAll()),
+                    "a reload completes the same way");
+        } finally {
+            Files.deleteIfExists(fifo);
+        }
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aFifoAtGroupsJsonIsBrokenAndStaysInPlace() throws Exception {
+        Path file = dir.resolve("groups.json");
+        GroupStore store = new GroupStore(file, Logger.getAnonymousLogger());
+        assertEquals(List.of(), store.loadAll(), "a genuinely missing file loads empty with no problem");
+        assertFalse(store.isBroken());
+        store.create("economy", "Shop");
+        String saved = Files.readString(file);
+        Files.delete(file);
+        Path fifo = fifo(file);
+        try {
+            assertEquals(List.of("groups.json"), assertTimeoutPreemptively(Duration.ofSeconds(5), () -> store.loadAll()),
+                    "a fifo at groups.json is reported by name, like a directory");
+            assertTrue(store.isBroken());
+            assertFalse(store.known("economy"), "titles are cleared while the file is broken");
+            assertEquals("economy", store.title("economy"), "headings fall back to the id");
+            assertThrows(IOException.class, () -> store.create("other", "Other"), "create is refused as a broken write");
+            assertThrows(IOException.class, () -> store.rename("economy", "Shoppe"), "rename is refused as a broken write");
+            assertThrows(IOException.class, () -> store.delete("economy"), "delete is refused as a broken write");
+            assertTrue(Files.exists(fifo, LinkOption.NOFOLLOW_LINKS), "the fifo stays in place");
+            assertFalse(Files.isRegularFile(fifo, LinkOption.NOFOLLOW_LINKS));
+        } finally {
+            Files.deleteIfExists(fifo);
+        }
+        Files.writeString(file, saved);
+        assertEquals(List.of(), store.loadAll(), "restoring the file clears the problem on reload");
+        assertFalse(store.isBroken());
+        assertTrue(store.known("economy"));
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aFifoAtAPlayerFileIsBrokenAndStaysInPlace() throws Exception {
+        UUID player = UUID.randomUUID();
+        Path fifo = fifo(dir.resolve(player + ".json"));
+        PlayerDataStore store = new PlayerDataStore(dir, Logger.getAnonymousLogger());
+        try {
+            assertTrue(assertTimeoutPreemptively(Duration.ofSeconds(5), () -> store.forGui(player, "shop")).isEmpty(),
+                    "a fifo player file loads empty, like a directory");
+            assertThrows(IOException.class, () -> store.set(player, "shop", "buy", "style.color", "#FF000000"),
+                    "a fifo player file is not overwritten");
+            assertThrows(IOException.class, () -> store.reset(player, null));
+            assertTrue(Files.exists(fifo, LinkOption.NOFOLLOW_LINKS), "the fifo stays in place");
+            assertFalse(Files.isRegularFile(fifo, LinkOption.NOFOLLOW_LINKS));
+
+            // Repaired while the player is away
+            store.unload(player);
+        } finally {
+            Files.deleteIfExists(fifo);
+        }
+        store.set(player, "shop", "buy", "style.color", "#FF000000");
+        assertFalse(store.forGui(player, "shop").isEmpty(), "writes work again after the restore");
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aFifoAtServerJsonKeepsMenuKeysOff() throws Exception {
+        Path file = dir.resolve("server.json");
+        Path fifo = fifo(file);
+        ServerIdentity identity = new ServerIdentity(file, Logger.getAnonymousLogger());
+        try {
+            assertEquals(List.of("server.json"), assertTimeoutPreemptively(Duration.ofSeconds(5), () -> identity.load()));
+            assertNull(identity.id(), "menu keys stay off while the id file is a fifo");
+            assertTrue(Files.exists(fifo, LinkOption.NOFOLLOW_LINKS), "the fifo stays in place");
+            assertFalse(Files.isRegularFile(fifo, LinkOption.NOFOLLOW_LINKS));
+            assertEquals(List.of("server.json"), assertTimeoutPreemptively(Duration.ofSeconds(5), () -> identity.load()),
+                    "a reload completes the same way");
+            assertNull(identity.id());
+        } finally {
+            Files.deleteIfExists(fifo);
+        }
+        assertEquals(List.of(), identity.load(), "once the fifo is gone, a new id is created");
+        assertNotNull(identity.id());
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aFifoAtAProviderFileIsBrokenAndStaysInPlace() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        Files.createDirectories(providerDir);
+        // shop: the meta file is a fifo, so not even the owner is known. bank: the base file is
+        // a fifo, so the owner from the meta file is known but the pair stays broken.
+        Files.writeString(providerDir.resolve("shop.base.json"), providerRaw("shop", "Shop"));
+        Path shopMeta = fifo(providerDir.resolve("shop.meta.json"));
+        Files.writeString(providerDir.resolve("bank.meta.json"),
+                "{\"owner\":\"Demo\",\"sha256\":\"abc\",\"pluginVersion\":\"1\"}");
+        Path bankBase = fifo(providerDir.resolve("bank.base.json"));
+        try {
+            ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+
+            assertEquals(List.of("providers/bank", "providers/shop"),
+                    assertTimeoutPreemptively(Duration.ofSeconds(5), () -> store.loadAll()));
+            assertTrue(store.isBroken("shop"));
+            assertTrue(store.isBroken("bank"));
+            assertNull(store.owner("shop"), "a fifo meta file names no owner, like a directory");
+            assertEquals("Demo", store.owner("bank"), "the owner stays known when only the base file is a fifo");
+            assertTrue(store.get("shop").isEmpty());
+            assertTrue(store.get("bank").isEmpty());
+            assertTrue(Files.exists(shopMeta, LinkOption.NOFOLLOW_LINKS), "the fifo meta file stays in place");
+            assertFalse(Files.isRegularFile(shopMeta, LinkOption.NOFOLLOW_LINKS));
+            assertTrue(Files.exists(bankBase, LinkOption.NOFOLLOW_LINKS), "the fifo base file stays in place");
+            assertFalse(Files.isRegularFile(bankBase, LinkOption.NOFOLLOW_LINKS));
+        } finally {
+            Files.deleteIfExists(shopMeta);
+            Files.deleteIfExists(bankBase);
+        }
     }
 
     @Test

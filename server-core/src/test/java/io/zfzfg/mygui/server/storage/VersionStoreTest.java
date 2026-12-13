@@ -6,14 +6,18 @@ import io.zfzfg.mygui.common.model.GuiDefinition;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
@@ -279,6 +283,77 @@ class VersionStoreTest {
         assertEquals(2, versions.versionCount("shop"));
         assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
         assertFalse(Files.exists(folder().resolve("index.broken.1.json")), "a clean load preserves nothing new");
+    }
+
+    private static Path fifo(Path path) throws Exception {
+        assertEquals(0, new ProcessBuilder("mkfifo", path.toString()).start().waitFor());
+        return path;
+    }
+
+    /** Opening a fifo for reading would block forever, so a fifo index rebuilds and is preserved like a directory. */
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aFifoAtIndexJsonIsRebuiltAndPreservedLikeABrokenIndex() throws Exception {
+        release("one");
+        draft("two");
+        Path indexFifo = folder().resolve("index.json");
+        Files.delete(indexFifo);
+        fifo(indexFifo);
+        try {
+            List<String> problems = assertTimeoutPreemptively(Duration.ofSeconds(5), () -> restart());
+
+            assertTrue(problems.contains("shop/index.json"), problems.toString());
+            assertEquals(2, versions.versionCount("shop"));
+            assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+            assertEquals("two", versions.get("shop", 2).orElseThrow().title);
+            assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+            assertEquals("one", versions.released("shop").orElseThrow().title);
+            Path preserved = folder().resolve("index.broken.0.json");
+            assertTrue(Files.exists(preserved, LinkOption.NOFOLLOW_LINKS), "the former fifo stays for the admin");
+            assertFalse(Files.isRegularFile(preserved, LinkOption.NOFOLLOW_LINKS));
+            assertTrue(Files.isRegularFile(folder().resolve("index.json")), "a rewritten index is in place");
+
+            assertTrue(restart().isEmpty(), "the rebuilt index loads clean on the next start");
+            assertEquals(2, versions.versionCount("shop"));
+            assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+            assertFalse(Files.exists(folder().resolve("index.broken.1.json")), "a clean load preserves nothing new");
+        } finally {
+            Files.deleteIfExists(folder().resolve("index.broken.0.json"));
+        }
+    }
+
+    /** A fifo at the version path is left in place and reads as no version, like a directory. */
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aFifoAtTheLatestVersionPathIsNotOverwritten() throws Exception {
+        release("one");
+        draft("two");
+        Path blocked = folder().resolve("2.json");
+        Files.delete(blocked);
+        Path fifo = fifo(blocked);
+        try {
+            VersionStore.Outcome outcome = assertTimeoutPreemptively(Duration.ofSeconds(5),
+                    () -> versions.save(gui("two"), null, "u", "n", false, null, guis::save));
+
+            assertEquals(VersionStore.Status.UNCHANGED, outcome.status());
+            assertEquals(2, outcome.version());
+            assertTrue(Files.exists(fifo, LinkOption.NOFOLLOW_LINKS), "the fifo is not overwritten");
+            assertFalse(Files.isRegularFile(fifo, LinkOption.NOFOLLOW_LINKS));
+            assertTrue(assertTimeoutPreemptively(Duration.ofSeconds(5), () -> versions.get("shop", 2)).isEmpty(),
+                    "a fifo cannot be read as a version");
+
+            VersionStore.Outcome released = assertTimeoutPreemptively(Duration.ofSeconds(5),
+                    () -> versions.save(gui("two"), null, "u", "n", true, null, guis::save));
+
+            assertEquals(VersionStore.Status.SAVED, released.status());
+            assertEquals(2, released.version());
+            assertTrue(released.published());
+            assertTrue(Files.exists(fifo, LinkOption.NOFOLLOW_LINKS), "the release branch leaves the fifo in place too");
+            assertFalse(Files.isRegularFile(fifo, LinkOption.NOFOLLOW_LINKS));
+            assertEquals("two", guis.get("shop").orElseThrow().title, "publishing still uses the GUI from memory");
+        } finally {
+            Files.deleteIfExists(fifo);
+        }
     }
 
     @Test

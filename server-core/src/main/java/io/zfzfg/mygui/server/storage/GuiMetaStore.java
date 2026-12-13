@@ -8,7 +8,6 @@ import io.zfzfg.mygui.common.Ids;
 
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -50,7 +49,7 @@ public final class GuiMetaStore {
                     continue;
                 }
                 try {
-                    cache.put(id, parse(Files.readString(file, StandardCharsets.UTF_8)));
+                    cache.put(id, parse(AtomicFiles.readString(file)));
                 } catch (RuntimeException | IOException | StackOverflowError e) {
                     broken.add(id);
                     cache.put(id, GuiAccess.ADMIN);

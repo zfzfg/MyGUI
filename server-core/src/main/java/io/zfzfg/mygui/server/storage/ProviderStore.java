@@ -13,7 +13,6 @@ import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.protocol.Chunks;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -72,11 +71,11 @@ public final class ProviderStore {
         for (String id : ids) {
             String owner = null;
             try {
-                JsonObject meta = JsonParser.parseString(Files.readString(metaFile(id), StandardCharsets.UTF_8)).getAsJsonObject();
+                JsonObject meta = JsonParser.parseString(AtomicFiles.readString(metaFile(id))).getAsJsonObject();
                 owner = ownerOf(meta);
                 String hash = requiredString(meta, "sha256");
                 String version = optionalString(meta, "pluginVersion");
-                String raw = Files.readString(baseFile(id), StandardCharsets.UTF_8);
+                String raw = AtomicFiles.readString(baseFile(id));
                 if (!hash.equals(Chunks.sha256(raw))) throw new IOException("the base file doesn't match its hash");
                 entries.put(id, new Entry(owner, hash, version, decodeFor(raw, id), notes(meta)));
             } catch (IOException | RuntimeException | GuiCodec.CodecException | StackOverflowError e) {
@@ -225,7 +224,7 @@ public final class ProviderStore {
     private void noteMetaFailure(String id, String hash, GuiDefinition base, IOException failure) {
         String owner = null;
         try {
-            JsonObject diskMeta = JsonParser.parseString(Files.readString(metaFile(id), StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonObject diskMeta = JsonParser.parseString(AtomicFiles.readString(metaFile(id))).getAsJsonObject();
             owner = ownerOf(diskMeta);
             String diskHash = requiredString(diskMeta, "sha256");
             String version = optionalString(diskMeta, "pluginVersion");
@@ -268,11 +267,11 @@ public final class ProviderStore {
         }
         String owner = null;
         try {
-            JsonObject meta = JsonParser.parseString(Files.readString(metaFile(id), StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonObject meta = JsonParser.parseString(AtomicFiles.readString(metaFile(id))).getAsJsonObject();
             owner = ownerOf(meta);
             String hash = requiredString(meta, "sha256");
             String version = optionalString(meta, "pluginVersion");
-            String raw = Files.readString(baseFile(id), StandardCharsets.UTF_8);
+            String raw = AtomicFiles.readString(baseFile(id));
             if (!hash.equals(Chunks.sha256(raw))) throw new IOException("the base file doesn't match its hash");
             entries.put(id, new Entry(owner, hash, version, decodeFor(raw, id), notes(meta)));
             broken.remove(id);

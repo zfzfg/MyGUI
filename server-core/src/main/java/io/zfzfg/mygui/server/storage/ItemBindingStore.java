@@ -8,7 +8,6 @@ import io.zfzfg.mygui.common.Ids;
 
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -64,7 +63,7 @@ public final class ItemBindingStore {
                 }
                 String json = null;
                 try {
-                    json = Files.readString(file, StandardCharsets.UTF_8);
+                    json = AtomicFiles.readString(file);
                     guiOf.put(material, parseGui(json));
                 } catch (RuntimeException | IOException | StackOverflowError e) {
                     broken.add(material);

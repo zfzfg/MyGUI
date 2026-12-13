@@ -10,7 +10,6 @@ import io.zfzfg.mygui.common.Limits;
 
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -41,7 +40,7 @@ public final class GroupStore {
         titles.clear();
         broken = false;
         try {
-            JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonObject root = JsonParser.parseString(AtomicFiles.readString(file)).getAsJsonObject();
             if (!schemaIsCurrent(root)) throw new IllegalStateException("schema");
             JsonObject groups = root.getAsJsonObject("groups");
             if (groups == null) throw new IllegalStateException("groups");

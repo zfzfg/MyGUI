@@ -316,6 +316,55 @@ class StoreFilesTest {
         assertFalse(Files.exists(tmp));
     }
 
+    /** Opening a fifo for reading would block forever, so a load must refuse it like a directory. */
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aFifoAtAGuiPathIsBrokenAndStaysInPlace() throws Exception {
+        Files.writeString(dir.resolve("good.json"), guiJson("good", ""));
+        Path fifo = fifo(dir.resolve("evil.json"));
+        try {
+            GuiStore store = new GuiStore(dir, Logger.getLogger("test"));
+
+            List<String> problems = assertTimeoutPreemptively(Duration.ofSeconds(5), () -> store.loadAll());
+            assertEquals(List.of("evil.json"), problems, "a fifo at a GUI path is reported like a directory");
+            assertEquals(List.of("good"), store.ids(), "only the good GUI loads");
+            assertFalse(store.has("evil"));
+            assertTrue(Files.exists(fifo, LinkOption.NOFOLLOW_LINKS), "the fifo stays in place");
+            assertFalse(Files.isRegularFile(fifo, LinkOption.NOFOLLOW_LINKS));
+            assertEquals(problems, assertTimeoutPreemptively(Duration.ofSeconds(5), () -> store.loadAll()),
+                    "a reload completes the same way");
+        } finally {
+            Files.deleteIfExists(fifo);
+        }
+        assertEquals(List.of(), new GuiStore(dir, Logger.getLogger("test")).loadAll(),
+                "once the fifo is gone, loading is clean again");
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aFifoAtAMetaPathStaysClosedAndStaysInPlace() throws Exception {
+        Files.writeString(dir.resolve("good.meta.json"), "{\"schema\":1,\"open\":{\"mode\":\"all\"}}");
+        Path fifo = fifo(dir.resolve("evil.meta.json"));
+        try {
+            GuiMetaStore meta = new GuiMetaStore(dir, Logger.getLogger("test"));
+
+            assertEquals(List.of("evil.meta.json"),
+                    assertTimeoutPreemptively(Duration.ofSeconds(5), () -> meta.loadAll()));
+            assertTrue(meta.isBroken("evil"));
+            assertEquals(GuiAccess.ADMIN, meta.access("evil"), "a fifo access file fails closed, like a directory");
+            assertEquals(GuiAccess.ALL, meta.access("good"), "the valid sibling still loads");
+            assertTrue(Files.exists(fifo, LinkOption.NOFOLLOW_LINKS), "the fifo stays in place");
+            assertFalse(Files.isRegularFile(fifo, LinkOption.NOFOLLOW_LINKS));
+        } finally {
+            Files.deleteIfExists(fifo);
+        }
+    }
+
+    private static Path fifo(Path path) throws Exception {
+        assertEquals(0, new ProcessBuilder("mkfifo", path.toString()).start().waitFor());
+        return path;
+    }
+
     @Test
     void atomicWriteToParentlessPathRoundTrips() throws Exception {
         Path bare = Path.of("atomic-files-parentless-" + UUID.randomUUID() + ".json");

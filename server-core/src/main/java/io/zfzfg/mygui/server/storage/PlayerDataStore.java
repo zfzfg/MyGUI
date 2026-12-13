@@ -8,7 +8,6 @@ import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.Skins;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -116,7 +115,7 @@ public final class PlayerDataStore {
         return cache.computeIfAbsent(player, p -> {
             Path f = dir.resolve(p + ".json");
             try {
-                var tree = JsonParser.parseString(Files.readString(f, StandardCharsets.UTF_8));
+                var tree = JsonParser.parseString(AtomicFiles.readString(f));
                 // Copy here so a deeply nested file is broken at load, not on the first read or write that copies it.
                 if (tree.isJsonObject()) return tree.getAsJsonObject().deepCopy();
                 logger.warning("Player file " + f + " is no JSON object. It stays as it is and is not used.");

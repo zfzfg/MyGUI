@@ -16,7 +16,6 @@ import io.zfzfg.mygui.common.protocol.Chunks;
 
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -191,7 +190,7 @@ public final class VersionStore {
     }
 
     private static Index readIndex(Path file) throws IOException {
-        String json = Files.readString(file, StandardCharsets.UTF_8);
+        String json = AtomicFiles.readString(file);
         requireIndexTypes(json);
         Index index = GuiCodec.GSON.fromJson(json, Index.class);
         if (index == null || index.versions == null || index.versions.contains(null) || index.schema != 1) throw new IOException("index");
@@ -643,7 +642,7 @@ public final class VersionStore {
         Path file = file(id, version);
         if (!Files.exists(file)) return Optional.empty();
         try {
-            return Optional.of(GuiCodec.fromJson(Files.readString(file, StandardCharsets.UTF_8)));
+            return Optional.of(GuiCodec.fromJson(AtomicFiles.readString(file)));
         } catch (IOException | GuiCodec.CodecException e) {
             log.warning("Version " + id + "/" + version + " unreadable: " + e.getMessage());
             return Optional.empty();
