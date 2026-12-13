@@ -1560,6 +1560,34 @@ class SmallStoresTest {
     }
 
     @Test
+    void nonStringProviderNoteArgsAreSkippedOnLoad() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        var note = new ProvidedGuiMerge.Note("mygui.update.test", List.of("ok"), "dropped");
+        store.save("shop", providerRaw("shop", "Shop"), "Demo", "1", List.of(note));
+
+        // Hand-edit the meta file so the note args mix numbers, booleans, objects,
+        // arrays and null with one string; the hash still matches the base file.
+        Path meta = providerDir.resolve("shop.meta.json");
+        String edited = Files.readString(meta)
+                .replace("\"args\":[\"ok\"]", "\"args\":[42,true,{\"x\":1},[1],\"ok\",null]");
+        assertTrue(edited.contains("\"args\":[42,true,{\"x\":1},[1],\"ok\",null]"), edited);
+        Files.writeString(meta, edited);
+        String metaBefore = Files.readString(meta);
+
+        ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        assertEquals(List.of(), again.loadAll(), "notes stay lenient and never mark the pair broken");
+        assertFalse(again.isBroken("shop"));
+        var entry = again.get("shop").orElseThrow();
+        assertEquals(1, entry.notes().size());
+        assertEquals("mygui.update.test", entry.notes().getFirst().key());
+        assertEquals(List.of("ok"), entry.notes().getFirst().args(),
+                "only string args load, numbers and booleans are not coerced");
+        assertEquals(metaBefore, Files.readString(meta), "the hand-edited meta file stays unchanged");
+    }
+
+    @Test
     void aFailedLoadAllKeepsTheLastKnownStateOfEverySmallStore() throws Exception {
         Path guiDir = dir.resolve("guis");
         GuiStore guis = new GuiStore(guiDir, Logger.getAnonymousLogger());

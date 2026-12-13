@@ -132,7 +132,7 @@ public final class ProviderStore {
             if (!(row instanceof JsonObject note) || !(note.get("key") instanceof JsonPrimitive key) || !key.isString()) continue;
             List<String> args = new ArrayList<>();
             if (note.get("args") instanceof JsonArray values)
-                for (JsonElement value : values) if (value instanceof JsonPrimitive text) args.add(text.getAsString());
+                for (JsonElement value : values) if (value instanceof JsonPrimitive text && text.isString()) args.add(text.getAsString());
             out.add(new ProvidedGuiMerge.Note(key.getAsString(), List.copyOf(args), ""));
         }
         return List.copyOf(out);
