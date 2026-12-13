@@ -161,21 +161,22 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         int rowHeight = stackedButtons ? 50 : 34;
         ui.g.fill(6, y, width - 6, y + rowHeight, Theme.SURFACE);
         ui.g.outline(6, y, width - 12, rowHeight, Theme.LINE);
-        ui.text(ui.clip(title.isEmpty() ? id : title, 180), 12, y + 4, Theme.TEXT);
-        ui.text(id, 12, y + 16, Theme.TEXT_MUTED);
-        ui.text(Tr.c("mygui.list.commands", commands, console), 200, y + 4, console > 0 ? Theme.WARNING : Theme.TEXT_MUTED);
-        ui.text(ui.clip(accessText(row), 160), 200, y + 16, Theme.TEXT_MUTED);
+        var columns = GuiListLayout.columns(width);
+        ui.text(ui.clip(title.isEmpty() ? id : title, columns.titleW()), GuiListLayout.ROW_X, y + 4, Theme.TEXT);
+        ui.text(ui.clip(id, columns.titleW()), GuiListLayout.ROW_X, y + 16, Theme.TEXT_MUTED);
+        ui.text(ui.clip(Tr.c("mygui.list.commands", commands, console).getString(), columns.secondW()), columns.secondX(), y + 4, console > 0 ? Theme.WARNING : Theme.TEXT_MUTED);
+        ui.text(ui.clip(accessText(row), columns.secondW()), columns.secondX(), y + 16, Theme.TEXT_MUTED);
         var third = GuiListLayout.third(width, warn);
-        ui.text(ui.clip(statusText(row), third.statusW()), 370, y + 4, Theme.TEXT);
+        ui.text(ui.clip(statusText(row), third.statusW()), third.x(), y + 4, Theme.TEXT);
         String by = row.has("updatedBy") ? row.get("updatedBy").getAsString() : "";
         String provider = row.has("provider") ? row.get("provider").getAsString() : null;
         boolean providerActive = row.has("providerActive") && row.get("providerActive").getAsBoolean();
         if (provider != null) {
             String badge = Tr.s(providerActive ? "mygui.list.provider" : "mygui.list.provider_inactive", provider);
-            ui.text(ui.clip(badge, third.subW()), 370, y + 16, providerActive ? Theme.ACCENT : Theme.WARNING);
-            if (active && ui.hover(370, y + 16, third.subW(), 10)) ui.tooltip(Tr.c(providerActive ? "mygui.list.provider.tip" : "mygui.plugin.inactive", provider));
+            ui.text(ui.clip(badge, third.subW()), third.x(), y + 16, providerActive ? Theme.ACCENT : Theme.WARNING);
+            if (active && ui.hover(third.x(), y + 16, third.subW(), 10)) ui.tooltip(Tr.c(providerActive ? "mygui.list.provider.tip" : "mygui.plugin.inactive", provider));
         } else if (!by.isEmpty()) {
-            ui.text(ui.clip(Tr.s("mygui.list.by", by), third.subW()), 370, y + 16, Theme.TEXT_DISABLED);
+            ui.text(ui.clip(Tr.s("mygui.list.by", by), third.subW()), third.x(), y + 16, Theme.TEXT_DISABLED);
         }
         if (warn) {
             ui.text("!", third.warnX(), y + 4, Theme.WARNING);
