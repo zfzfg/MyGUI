@@ -27,7 +27,11 @@ public interface MyGuiApi {
      */
     GuiExtension register(String owner, String namespace);
 
-    /** Whether the player's client has a compatible MyGUI mod. Without it no GUI can open. */
+    /**
+     * Whether the player's client has a compatible MyGUI mod. Without it no GUI can open.
+     *
+     * @throws NullPointerException when {@code player} is null
+     */
     boolean hasMod(UUID player);
 
     /**
@@ -44,21 +48,33 @@ public interface MyGuiApi {
      * @throws IllegalArgumentException when keys or values break the limits. Parameters are validated
      *         first, so this throws before any {@link OpenResult} is returned, also when the result
      *         would otherwise be {@code NO_MOD}, {@code NOT_FOUND}, {@code NOT_RELEASED} or {@code NO_PERMISSION}
+     * @throws NullPointerException when {@code player} is null. Parameters are validated first, so bad
+     *         parameters throw {@link IllegalArgumentException} before this.
      */
     OpenResult open(UUID player, String guiId, Map<String, String> params);
 
+    /**
+     * Closes this player's open GUI.
+     *
+     * @throws NullPointerException when {@code player} is null
+     */
     void close(UUID player);
 
-    /** Rebuilds this player's open GUI on the next tick and sends what changed. Several calls in one tick count once. */
+    /**
+     * Rebuilds this player's open GUI on the next tick and sends what changed. Several calls in one tick count once.
+     *
+     * @throws NullPointerException when {@code player} is null
+     */
     void refresh(UUID player);
 
-    /** Same as {@link #refresh} for everyone who has this GUI open. */
+    /** Same as {@link #refresh} for everyone who has this GUI open. A null {@code guiId} is a no-op. */
     void refreshGui(String guiId);
 
     /**
      * Short message on the player's screen. The text is shown untranslated, but formatting
      * codes and control characters are removed first and the text is cut at 256 characters.
      * A null text shows nothing.
+     * @throws NullPointerException when {@code player} is null
      */
     void toast(UUID player, String text);
 }
