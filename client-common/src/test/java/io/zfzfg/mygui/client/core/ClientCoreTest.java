@@ -444,6 +444,15 @@ class ClientCoreTest {
     }
 
     @Test
+    void animNegativeElapsedIsFinished() {
+        io.zfzfg.mygui.common.model.Anim anim = new io.zfzfg.mygui.common.model.Anim();
+        anim.preset = "slide_up";
+        anim.delay = 100;
+        assertEquals(AnimFrame.NONE, AnimFrame.of(anim, -1));
+        assertEquals(AnimFrame.NONE, AnimFrame.of(anim, -3600000L));
+    }
+
+    @Test
     void deletingAScrollAreaFreesItsChildren() {
         EditorState s = threeInARow();
         Element scroll = new Element("sc", ElementType.SCROLL, new Rect(0, 0, 50, 50));

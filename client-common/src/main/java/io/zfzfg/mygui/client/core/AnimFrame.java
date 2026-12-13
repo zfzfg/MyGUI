@@ -11,6 +11,8 @@ public record AnimFrame(int dx, int dy, float scale, float alpha) {
     private static final int SLIDE = 12;
 
     public static AnimFrame of(Anim anim, long elapsedMs) {
+        // A backwards wall-clock step must not park the element in its pre-delay phase.
+        if (elapsedMs < 0) return NONE;
         if (anim == null || anim.preset == null) return NONE;
         int duration = anim.duration == null ? Anim.DEFAULT_DURATION : anim.duration;
         long running = elapsedMs - (anim.delay == null ? 0 : anim.delay);
