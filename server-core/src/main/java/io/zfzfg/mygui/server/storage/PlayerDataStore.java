@@ -119,9 +119,9 @@ public final class PlayerDataStore {
     }
 
     private void write(UUID player, JsonObject all) throws IOException {
-        Files.createDirectories(dir);
         Path f = dir.resolve(player + ".json");
         try {
+            Files.createDirectories(dir);
             if (broken.contains(player)) throw new IOException("Not overwriting the broken file " + f);
             if (all.isEmpty()) Files.deleteIfExists(f);
             else AtomicFiles.write(f, GuiCodec.GSON.toJson(all));

@@ -150,6 +150,29 @@ class StoreFilesTest {
         assertEquals(before, Files.readString(file));
     }
 
+    @Test
+    void failedPlayerDataWriteWhenDirectoryCreationFailsDropsTheCache() throws Exception {
+        UUID player = UUID.randomUUID();
+        Path players = dir.resolve("players");
+        PlayerDataStore store = new PlayerDataStore(players, java.util.logging.Logger.getAnonymousLogger());
+        store.set(player, "shop", "buy", "style.color", "#FF000000");
+        Path file = players.resolve(player + ".json");
+        String before = Files.readString(file);
+        Files.delete(file);
+        Files.delete(players);
+        Files.writeString(players, "not a directory");
+
+        assertThrows(IOException.class, () -> store.set(player, "shop", "buy", "style.color", "#FFFFFFFF"));
+
+        Files.delete(players);
+        Files.createDirectories(players);
+        Files.writeString(file, before);
+
+        assertEquals(before, Files.readString(file));
+        assertEquals("#FF000000", store.forGui(player, "shop").getAsJsonObject("buy").get("style.color").getAsString(),
+                "the cache must not keep the unsaved value");
+    }
+
     private static byte[] png() throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB), "png", out);
