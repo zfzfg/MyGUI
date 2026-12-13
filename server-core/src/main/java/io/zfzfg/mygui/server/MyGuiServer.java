@@ -1274,9 +1274,9 @@ public final class MyGuiServer {
         for (String id : action.inputIds()) {
             Element input = gui.find(id).orElse(null);
             boolean usable = action.type.isCall() ? InputRules.isInput(input) : InputRules.usableInCommand(input);
-            // A field the player can't see holds no value of theirs, whatever a modified client sends
+            // A field the player can't see or that bind.enabled greys out holds no value of theirs, whatever a modified client sends
             boolean shown = session.currentView != null && session.currentView.find(id).isPresent();
-            if (!usable || !shown || GuiValidator.inList(input, gui)) {
+            if (!usable || !shown || session.bindDisabled.contains(id) || GuiValidator.inList(input, gui)) {
                 brokenButton(session, env, "mygui.error.input_broken", id);
                 return null;
             }

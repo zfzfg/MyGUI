@@ -836,6 +836,43 @@ class BindTest {
     }
 
     @Test
+    void aBindDisabledFieldCantBeRead() throws Exception {
+        Element field = bound("amount", ElementType.TOGGLE, b -> b.enabled = "ext:demo.off");
+        Element go = call(el("go", ElementType.BUTTON));
+        go.action.args = Map.of("n", "{input.amount}");
+        open(field, go);
+        click("go", Map.of("amount", "true"));
+        assertEquals(List.of(), calls);
+        assertEquals(Protocol.ERROR, t.last().type());
+
+        values.put("off", "true");
+        api.refresh(TestServer.PLAYER);
+        t.server.tick();
+        t.clock.addAndGet(1000);
+        click("go", Map.of("amount", "true"));
+        assertEquals("true", calls.getFirst().args().get("n"));
+    }
+
+    @Test
+    void aBindDisabledFieldBlocksACommandToo() throws Exception {
+        t.platform.commandAccess.put("give", CommandAccess.OK);
+        Element field = bound("amount", ElementType.TOGGLE, b -> b.enabled = "ext:demo.off");
+        Element go = el("go", ElementType.BUTTON);
+        go.action = new Action(ActionType.RUN_PLAYER, null);
+        go.action.command = "give {input.amount}";
+        open(field, go);
+        click("go", Map.of("amount", "true"));
+        assertTrue(t.platform.asPlayer.isEmpty());
+
+        values.put("off", "true");
+        api.refresh(TestServer.PLAYER);
+        t.server.tick();
+        t.clock.addAndGet(1000);
+        click("go", Map.of("amount", "true"));
+        assertEquals(List.of("give true"), t.platform.asPlayer);
+    }
+
+    @Test
     void boundRangeOnlyShows() throws Exception {
         values.put("hi", "1000");
         Element field = bound("amount", ElementType.SLIDER, b -> b.max = "ext:demo.hi");
