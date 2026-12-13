@@ -82,7 +82,7 @@ private ClickResult bump(ClickContext click) {
 }
 ```
 
-`ClickContext` holds `player`, `guiId`, `elementId`, `params`, `row`, `inputs` and `args`. The button's `args` may read `{row.x}`, `{param.x}` and `{input.x}`, nothing else. `arg(name)`, `requireArg(name)` and `intArg(name)` read `args`. `requireArg` throws when the value is missing, which is a mistake in the GUI file: the player sees a generic error and the log names the button.
+`ClickContext` holds `player`, `guiId`, `elementId`, `params`, `row`, `inputs` and `args`. The button's `args` may read `{row.x}`, `{param.x}` and `{input.x}`, nothing else. `arg(name)`, `requireArg(name)` and `intArg(name)` read `args`. `requireArg` throws when the value is missing or empty, which is a mistake in the GUI file: the player sees a generic error and the log names the button.
 
 | Result | Effect |
 |---|---|
