@@ -181,6 +181,46 @@ class DynamicListTest {
     }
 
     @Test
+    void rowCopyIdsStayDistinctWhenTemplateIdsDifferOnlyAfterCharacter30() {
+        String shared = "a".repeat(30);
+        // Templates that agree up to character 30, in 31- and 32-char ids
+        List<String[]> pairs = List.of(new String[]{shared + "b", shared + "c"},
+                new String[]{shared + "bx", shared + "cx"}, new String[]{shared + "xb", shared + "xc"});
+        for (String[] pair : pairs) {
+            for (int row = 0; row < Limits.MAX_LIST_LIMIT; row++) {
+                String first = ListExpander.rowId(pair[0], row);
+                String second = ListExpander.rowId(pair[1], row);
+                assertTrue(first.length() <= 32, first);
+                assertTrue(second.length() <= 32, second);
+                assertNotEquals(first, second, pair[0] + " / " + pair[1] + " row " + row);
+            }
+        }
+        String first = shared + "b";
+        String second = shared + "c";
+        List<Element> clones = expand(gui(list(null, null),
+                        child(first, ElementType.LABEL, null), child(second, ElementType.LABEL, null)),
+                List.of(Map.of(), Map.of(), Map.of())).stream().skip(1).toList();
+        assertEquals(6, clones.size());
+        assertEquals(6, clones.stream().map(e -> e.id).distinct().count(),
+                "row clones of both templates must not share an id, or a click finds the wrong template");
+        assertTrue(clones.stream().allMatch(e -> e.id.length() <= 32));
+        assertEquals("c~0", ListExpander.rowId("c", 0), "short ids keep their current form");
+
+        List<String> emptyIds = ListExpander.expand(List.of(longScroll(first), longScroll(second)), s -> List.of(), k -> null)
+                .stream().map(e -> e.id).filter(id -> id.endsWith("~empty")).toList();
+        assertEquals(2, emptyIds.size());
+        assertNotEquals(emptyIds.get(0), emptyIds.get(1), "empty labels differ the same way");
+        assertTrue(emptyIds.stream().allMatch(id -> id.length() <= 32));
+    }
+
+    private static Element longScroll(String id) {
+        Element s = new Element(id, ElementType.SCROLL, new Rect(0, 0, 100, 50));
+        s.list = new Element.ListConfig("rows", 50, 20);
+        s.list.emptyText = "Nothing";
+        return s;
+    }
+
+    @Test
     void theEmptyTextPassesTheSameChecksAsOtherTexts() {
         Element list = list(null, null);
         list.list.emptyText = "x".repeat(Limits.MAX_TEXT_LENGTH + 1);

@@ -92,7 +92,12 @@ public final class ListExpander {
     private static String generatedId(String source, String suffix) {
         String base = source == null || source.isEmpty() ? "r" : source;
         int maxBase = 32 - suffix.length();
-        if (base.length() > maxBase) base = base.substring(0, maxBase);
+        if (base.length() > maxBase) {
+            // Keep both ends and drop the middle: templates often share a long prefix and differ
+            // only at the end, so plain truncation would give their row copies the same id.
+            int head = maxBase / 2;
+            base = base.substring(0, head) + base.substring(base.length() - (maxBase - head));
+        }
         return base + suffix;
     }
 
