@@ -5,7 +5,9 @@ import io.zfzfg.mygui.common.protocol.ChunkAssembler;
 import io.zfzfg.mygui.common.protocol.Envelope;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongSupplier;
 
@@ -62,6 +64,8 @@ final class Session {
     final Map<String, java.util.List<Map<String, String>>> lastListData = new HashMap<>();
     /** The player view sent to the client (for mapping clickable row elements to template). */
     io.zfzfg.mygui.common.model.GuiDefinition currentView;
+    /** Elements of {@link #currentView} greyed out by {@code bind.enabled}. Their clicks are refused silently, unlike {@code whenDenied} ones. */
+    final Set<String> bindDisabled = new HashSet<>();
 
     void clearOpenGui() {
         openGui = null;
@@ -74,6 +78,7 @@ final class Session {
         lastSentTitle = null;
         lastListData.clear();
         currentView = null;
+        bindDisabled.clear();
     }
 
     Session(UUID player, LongSupplier clock) {

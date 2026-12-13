@@ -1311,13 +1311,13 @@ public final class MyGuiServer {
             Element element = stored.get();
             if (isRowTemplate(gui, element) || hasRowPlaceholder(element.action) || hidden.contains(element.id)) return null;
             // bind.visible and whenDenied decide per player, so only what this player was shown counts
-            if (session.currentView == null || session.currentView.find(elementId).filter(shown -> clickable(gui, shown)).isEmpty()) return null;
+            if (session.currentView == null || session.currentView.find(elementId).filter(shown -> clickable(session, shown)).isEmpty()) return null;
             return new Clicked(element, element.action, Map.of());
         }
         if (session.currentView == null) return null;
         Optional<Element> row = session.currentView.find(elementId);
         // A free slot has no action, and its row has no data to run one with
-        if (row.isEmpty() || row.get().rowIndex == null || row.get().rowTemplate == null || row.get().action == null || !clickable(gui, row.get())) return null;
+        if (row.isEmpty() || row.get().rowIndex == null || row.get().rowTemplate == null || row.get().action == null || !clickable(session, row.get())) return null;
         Optional<Element> template = gui.find(row.get().rowTemplate);
         if (template.isEmpty() || template.get().action == null || hidden.contains(template.get().id)) return null;
         Map<String, String> data = rowData(session, template.get().parent, row.get().rowIndex);
@@ -1330,9 +1330,8 @@ public final class MyGuiServer {
      * {@code bind.enabled} greys out what must not run, whatever a modified client sends. A button greyed out by
      * {@code whenDenied} goes on, because the checks behind this one tell the player why it didn't work.
      */
-    private static boolean clickable(GuiDefinition gui, Element shown) {
-        Element.Bindings bind = bindOf(gui, shown);
-        return !Boolean.TRUE.equals(shown.disabled) || bind == null || bind.enabled == null;
+    private static boolean clickable(Session session, Element shown) {
+        return !Boolean.TRUE.equals(shown.disabled) || !session.bindDisabled.contains(shown.id);
     }
 
     private static boolean isRowTemplate(GuiDefinition gui, Element element) {
@@ -2240,9 +2239,10 @@ public final class MyGuiServer {
 
     private void sendOpen(Session session, GuiDefinition full, boolean assign, boolean byServer, boolean preview, int version, Map<String, String> params) {
         Map<String, List<Map<String, String>>> listData = new HashMap<>();
+        Set<String> bindDisabled = preview ? null : new HashSet<>();
         GuiDefinition view = preview
                 ? PreviewView.sample(full)
-                : PlayerView.of(full, session.player, element -> blocked(session.player, element), platform, dataSources, extensions, params, listData);
+                : PlayerView.of(full, session.player, element -> blocked(session.player, element), platform, dataSources, extensions, params, listData, bindDisabled);
         String skinFrom = preview ? null : dress(session.player, full.id, view);
         JsonObject body = new JsonObject();
         body.add("gui", GuiCodec.toTree(view));
@@ -2259,6 +2259,8 @@ public final class MyGuiServer {
             session.refreshMarked = false;
             session.openedByServer = byServer;
             session.currentView = view;
+            session.bindDisabled.clear();
+            if (bindDisabled != null) session.bindDisabled.addAll(bindDisabled);
             session.lastListData.clear();
             session.lastListData.putAll(listData);
             session.lastSent = signatures(view);
@@ -2306,7 +2308,8 @@ public final class MyGuiServer {
         if (live == null) return;
 
         Map<String, List<Map<String, String>>> newListData = new HashMap<>();
-        GuiDefinition newView = PlayerView.of(live, session.player, element -> blocked(session.player, element), platform, dataSources, extensions, session.params, newListData);
+        Set<String> bindDisabled = new HashSet<>();
+        GuiDefinition newView = PlayerView.of(live, session.player, element -> blocked(session.player, element), platform, dataSources, extensions, session.params, newListData, bindDisabled);
         String skinFrom = dress(session.player, live.id, newView);
         markPending(session, newView);
 
@@ -2329,6 +2332,8 @@ public final class MyGuiServer {
         session.lastSent = signatures(newView);
         session.lastSentTitle = title;
         session.currentView = newView;
+        session.bindDisabled.clear();
+        session.bindDisabled.addAll(bindDisabled);
         session.lastListData.clear();
         session.lastListData.putAll(newListData);
 

@@ -259,6 +259,38 @@ class ButtonCommandsTest {
     }
 
     @Test
+    void whenDeniedWithBindEnabledStillReachesTheRightsCheck() throws Exception {
+        Action action = new Action(ActionType.RUN_PLAYER, "shop_buy");
+        action.permission = "shop.vip";
+        action.whenDenied = "disabled";
+        GuiDefinition gui = buttonGui("shop", "buy", action);
+        gui.elements.get(0).bind = new Element.Bindings();
+        gui.elements.get(0).bind.enabled = "param.ok";
+        server.guis().save(gui);
+
+        // bind.enabled resolves true, so only whenDenied greys the button out: the click must reach the rights check
+        assertEquals(OpenResult.OK, server.openGui(MyGuiServerTest.P, "shop", false, Map.of("ok", "true")));
+        assertEquals(Boolean.TRUE, GuiCodec.fromTree(last().obj("gui")).find("buy").orElseThrow().disabled,
+                "whenDenied greys out the button the player may not run");
+        click("shop", "buy");
+        assertEquals("mygui.error.no_permission", last().str("key"));
+        assertTrue(platform.console.isEmpty());
+        assertTrue(platform.asPlayer.isEmpty());
+
+        // bind.enabled resolves false and nothing blocks the click: still refused, and silently
+        platform.perms.add("shop.vip");
+        clock.addAndGet(Limits.MIN_CLICK_GAP_MS);
+        assertEquals(OpenResult.OK, server.openGui(MyGuiServerTest.P, "shop", false, Map.of("ok", "false")));
+        assertEquals(Boolean.TRUE, GuiCodec.fromTree(last().obj("gui")).find("buy").orElseThrow().disabled,
+                "bind.enabled greys out the button");
+        int mark = platform.sent.size();
+        click("shop", "buy");
+        assertEquals(mark, platform.sent.size(), "a bind-disabled click is refused without a message");
+        assertTrue(platform.console.isEmpty());
+        assertTrue(platform.asPlayer.isEmpty());
+    }
+
+    @Test
     void templatesWithUnfillablePlaceholdersAreSkipped() throws Exception {
         // Only %player% fills in a template at click time. Row, param and plugin values
         // would run as literal text, closed or not, so reload must skip and list them.

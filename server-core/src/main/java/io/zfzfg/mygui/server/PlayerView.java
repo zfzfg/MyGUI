@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -57,6 +58,17 @@ public final class PlayerView {
     public static GuiDefinition of(GuiDefinition gui, UUID player, Predicate<Element> denied,
                                    PlatformBridge bridge, DataSourceRegistry dataSources, ExtensionRegistry extensions,
                                    Map<String, String> params, Map<String, List<Map<String, String>>> outListData) {
+        return of(gui, player, denied, bridge, dataSources, extensions, params, outListData, null);
+    }
+
+    /**
+     * @param outBindDisabled ids greyed out by {@code bind.enabled} alone, so clicks on them stay refused even when
+     *                        {@code whenDenied} greys an element too. May be null.
+     */
+    static GuiDefinition of(GuiDefinition gui, UUID player, Predicate<Element> denied,
+                            PlatformBridge bridge, DataSourceRegistry dataSources, ExtensionRegistry extensions,
+                            Map<String, String> params, Map<String, List<Map<String, String>>> outListData,
+                            Set<String> outBindDisabled) {
         GuiDefinition copy = GuiCodec.copy(gui);
         copy.editPolicy = null;
         if (copy.elements == null) return copy;
@@ -107,6 +119,8 @@ public final class PlayerView {
 
             // After the placeholders, so a value is data and never read again
             if (bind != null) applyBind(element, bind, bound);
+            // Only applyBind can have set it so far, so this marks the bind-disabled elements for the click check
+            if (outBindDisabled != null && Boolean.TRUE.equals(element.disabled)) outBindDisabled.add(element.id);
             // A free slot holds nothing a handler could work on
             if (isFreeSlot(element, copy, listData)) element.action = null;
             else if (element.action != null) {
