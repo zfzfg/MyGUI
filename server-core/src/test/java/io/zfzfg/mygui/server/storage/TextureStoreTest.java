@@ -278,4 +278,24 @@ class TextureStoreTest {
 
         assertEquals(hash, Chunks.sha256(store.read(hash).orElseThrow()));
     }
+
+    @Test
+    void aDirectoryAtTheTexturePathReadsAsAbsentAndBlocksStoring() throws Exception {
+        TextureStore store = new TextureStore(dir);
+        String blockedHash = store.store(png(16, 16));
+        Path blocked = dir.resolve(blockedHash + ".png");
+        Files.delete(blocked);
+        Files.createDirectory(blocked);
+
+        assertFalse(store.has(blockedHash), "a directory is not a stored texture");
+        assertTrue(store.read(blockedHash).isEmpty(), "a directory reads as absent, not as an error");
+
+        assertThrows(IOException.class, () -> store.store(png(16, 16)));
+        assertTrue(Files.isDirectory(blocked), "the directory stays in place for the admin");
+
+        String otherHash = store.store(png(32, 32));
+        assertNotEquals(blockedHash, otherHash);
+        assertTrue(store.has(otherHash));
+        assertEquals(otherHash, Chunks.sha256(store.read(otherHash).orElseThrow()), "a different texture still reads back");
+    }
 }
