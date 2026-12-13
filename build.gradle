@@ -80,6 +80,7 @@ tasks.register('checkLang') {
     inputs.dir(langDir)
     inputs.dir(msgDir)
     inputs.files(sourceDirs)
+    inputs.file(file('client-mc26/src/main/resources/fabric.mod.json'))
     doLast {
         def problems = []
         def compare = { String label, Set a, Set b ->
