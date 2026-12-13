@@ -152,6 +152,8 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             core.closeGui(target.getUniqueId());
         } else if (sender instanceof Player player) {
             core.closeGui(player.getUniqueId());
+        } else {
+            plugin.messages().send(sender, "usage");
         }
     }
 

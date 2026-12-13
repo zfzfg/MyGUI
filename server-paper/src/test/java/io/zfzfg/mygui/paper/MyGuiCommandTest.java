@@ -11,6 +11,7 @@ import net.kyori.adventure.text.ComponentLike;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
+import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.permissions.Permission;
@@ -66,6 +67,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Bukkit's {@code getString} stringifying the value into an accepted template.
  * A cached PlaceholderAPI value is fresh only for forward time below 1500 ms;
  * a clock that went back must expire it at once, so the bulk cleanup can run.
+ * A bare {@code /mygui close} from the console must answer the usage text instead of
+ * silence, while player self-close and admin {@code close <player>} stay unchanged.
  */
 class MyGuiCommandTest {
     @TempDir
@@ -74,6 +77,7 @@ class MyGuiCommandTest {
     private final Map<UUID, Set<String>> permsOf = new ConcurrentHashMap<>();
     private final Map<UUID, Player> playersById = new ConcurrentHashMap<>();
     private final Map<UUID, List<String>> chatOf = new ConcurrentHashMap<>();
+    private final List<String> consoleChat = new ArrayList<>();
     /** Players the fake Bukkit server reports as online. Static because the singleton server outlives one test instance. */
     private static final Map<UUID, Player> ONLINE = new ConcurrentHashMap<>();
     private static boolean fakeServerInstalled;
@@ -228,6 +232,34 @@ class MyGuiCommandTest {
     private static String panelJson(String id, String title) {
         return "{\"schema\":9,\"id\":\"" + id + "\",\"title\":\"" + title + "\",\"size\":{\"w\":200,\"h\":150},"
                 + "\"elements\":[{\"id\":\"header\",\"type\":\"label\",\"text\":\"x\",\"rect\":{\"x\":0,\"y\":0,\"w\":100,\"h\":10}}]}";
+    }
+
+    @Test
+    void bareCloseAnswersUsageFromConsoleAndPlayerPathsStayUnchanged() throws Exception {
+        CommandSender console = consoleSender();
+        command.onCommand(console, null, "mygui", new String[]{"close"});
+        assertEquals(1, consoleChat.size(), consoleChat.toString());
+        assertTrue(consoleChat.get(0).contains("/mygui open") && consoleChat.get(0).contains("close"),
+                consoleChat.toString());
+
+        Player self = player("SelfClose");
+        command.onCommand(self, null, "mygui", new String[]{"close"});
+        assertTrue(chat(self).isEmpty(), "player self-close keeps working without a usage line");
+
+        installFakeServer();
+        ONLINE.clear();
+        Player target = player("CloseTarget");
+        ONLINE.put(target.getUniqueId(), target);
+        Player admin = player("CloseAdmin", Permissions.ADMIN);
+        command.onCommand(admin, null, "mygui", new String[]{"close", "CloseTarget"});
+        assertTrue(chat(admin).isEmpty(),
+                "admin close <player> keeps working without a usage or not-found line");
+
+        Player plain = player("ClosePlain");
+        command.onCommand(plain, null, "mygui", new String[]{"close", "CloseTarget"});
+        List<String> denied = chat(plain);
+        assertEquals(1, denied.size());
+        assertTrue(denied.get(0).contains("don't have permission"), denied.toString());
     }
 
     @Test
@@ -618,7 +650,8 @@ class MyGuiCommandTest {
         if (Bukkit.getServer() != null) return;
         Server server = (Server) Proxy.newProxyInstance(MyGuiCommandTest.class.getClassLoader(), new Class<?>[]{Server.class},
                 (proxy, method, args) -> switch (method.getName()) {
-                    case "getPlayer" -> ONLINE.get(args[0]);
+                    case "getPlayer" -> offlinePlayer(args[0]);
+                    case "getPlayerExact" -> offlinePlayer(args[0]);
                     case "getOfflinePlayerIfCached" -> offlinePlayer(args[0]);
                     case "equals" -> proxy == args[0];
                     case "hashCode" -> System.identityHashCode(proxy);
@@ -671,6 +704,24 @@ class MyGuiCommandTest {
                 });
         playersById.put(id, player);
         return player;
+    }
+
+    /** A console {@link CommandSender} stub (never a {@link Player}) that records chat and holds every right. */
+    private CommandSender consoleSender() {
+        return (CommandSender) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{CommandSender.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getName" -> "CONSOLE";
+                    case "locale" -> Locale.ENGLISH;
+                    case "hasPermission" -> true;
+                    case "sendMessage" -> {
+                        consoleChat.add(plain(args[0]));
+                        yield null;
+                    }
+                    case "equals" -> proxy == args[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "toString" -> "CONSOLE";
+                    default -> defaultValue(method.getReturnType());
+                });
     }
 
     private static String plain(Object value) {
