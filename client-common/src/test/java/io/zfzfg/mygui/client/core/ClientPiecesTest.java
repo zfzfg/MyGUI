@@ -55,6 +55,114 @@ class ClientPiecesTest {
     }
 
     @Test
+    void aShortDialogStaysAtTheClassicWidth() {
+        // Labels that fit the classic 108px buttons (102px of text) keep the classic dialog.
+        DialogFit.Layout layout = DialogFit.layout(80, 60, 640);
+        assertEquals(240, layout.width());
+        assertFalse(layout.stacked());
+        assertEquals(108, layout.buttonWidth());
+        assertEquals(102, layout.textWidth());
+
+        // The longest label that still fits the classic buttons exactly.
+        layout = DialogFit.layout(96, 10, 640);
+        assertEquals(240, layout.width());
+        assertFalse(layout.stacked());
+        assertTrue(layout.textWidth() >= 96);
+
+        // Also on a narrow screen, as long as the classic width fits it.
+        layout = DialogFit.layout(80, 60, 320);
+        assertEquals(240, layout.width());
+        assertFalse(layout.stacked());
+    }
+
+    @Test
+    void aLongLabelWidensTheDialogSoNeitherButtonClips() {
+        // German discard confirm is 117px at Minecraft font width; the classic buttons clip at 102px.
+        DialogFit.Layout layout = DialogFit.layout(117, 90, 640);
+        assertEquals(282, layout.width());
+        assertFalse(layout.stacked());
+        assertEquals(129, layout.buttonWidth());
+        assertTrue(layout.textWidth() >= 117);
+        assertTrue(layout.textWidth() >= 90);
+
+        // German save-conflict confirm is 189px, English 154px.
+        layout = DialogFit.layout(189, 48, 640);
+        assertEquals(426, layout.width());
+        assertFalse(layout.stacked());
+        assertTrue(layout.textWidth() >= 189);
+
+        layout = DialogFit.layout(154, 36, 480);
+        assertEquals(356, layout.width());
+        assertFalse(layout.stacked());
+        assertTrue(layout.textWidth() >= 154);
+
+        // Exactly as wide as the screen allows still counts as fitting side by side.
+        layout = DialogFit.layout(189, 48, 446);
+        assertEquals(426, layout.width());
+        assertFalse(layout.stacked());
+    }
+
+    @Test
+    void aLabelThatStillDoesNotFitStacksTheButtons() {
+        // At scaled width 320 the widest dialog is 300px, too narrow for the conflict labels side by side.
+        DialogFit.Layout layout = DialogFit.layout(189, 48, 320);
+        assertEquals(300, layout.width());
+        assertTrue(layout.stacked());
+        assertEquals(284, layout.buttonWidth());
+        assertTrue(layout.textWidth() >= 189);
+        assertTrue(layout.textWidth() >= 48);
+
+        layout = DialogFit.layout(154, 36, 320);
+        assertEquals(300, layout.width());
+        assertTrue(layout.stacked());
+        assertTrue(layout.textWidth() >= 154);
+
+        layout = DialogFit.layout(189, 48, 341);
+        assertEquals(321, layout.width());
+        assertTrue(layout.stacked());
+        assertTrue(layout.textWidth() >= 189);
+
+        // One pixel narrower than the exact side-by-side fit already stacks.
+        layout = DialogFit.layout(189, 48, 445);
+        assertEquals(425, layout.width());
+        assertTrue(layout.stacked());
+
+        // The German discard label still fits side by side at 320, widened.
+        layout = DialogFit.layout(117, 90, 320);
+        assertEquals(282, layout.width());
+        assertFalse(layout.stacked());
+        assertTrue(layout.textWidth() >= 117);
+    }
+
+    @Test
+    void stackedButtonsAddOneRowToTheHeightOverhead() {
+        assertEquals(76 + 30, DialogFit.height(30, 360, true));
+        assertEquals(30, DialogFit.visibleBodyHeight(30, 360, true));
+
+        int h = DialogFit.height(5000, 360, true);
+        assertEquals(360 - 8, h);
+        assertEquals(h - 76, DialogFit.visibleBodyHeight(5000, 360, true));
+
+        assertEquals(40 - 8, DialogFit.height(100, 40, true));
+        assertEquals(0, DialogFit.visibleBodyHeight(100, 40, true));
+        assertEquals(76, DialogFit.height(-5, 360, true));
+        assertEquals(0, DialogFit.visibleBodyHeight(-5, 360, true));
+    }
+
+    @Test
+    void aDegenerateDialogWidthStillClamps() {
+        DialogFit.Layout layout = DialogFit.layout(-1, -5, 640);
+        assertEquals(240, layout.width());
+        assertFalse(layout.stacked());
+
+        layout = DialogFit.layout(50, 40, 0);
+        assertEquals(1, layout.width());
+        assertTrue(layout.stacked());
+        assertEquals(0, layout.buttonWidth());
+        assertEquals(0, layout.textWidth());
+    }
+
+    @Test
     void aShortLibraryStaysAtTheTop() {
         assertEquals(0, RowScroll.maxFirst(5, 20));
         assertEquals(0, RowScroll.clamp(10, 5, 20));
