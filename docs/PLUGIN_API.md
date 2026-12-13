@@ -316,8 +316,10 @@ When your plugin is gone, the locks end: admins can delete the GUI, and the serv
 | Fields one button reads | 8 |
 | Fragments one GUI includes | 16 |
 | `stack` gap and padding | 0 to 64 |
+| `anim` duration and delay | 0 to 2000 ms |
+| Button `cooldown` | 0 to 3600 seconds |
 | An `asyncAction` until it counts as failed | 30 seconds |
-| GUI file | 512 KiB, 256 elements, up to 512 × 320 |
+| GUI file | 512 KiB, 256 elements, width 16 to 512 and height 16 to 320 |
 | GUIs on a server | 512 |
 | Versions per GUI | 50 |
 | PNG | 16 to 256 px, square, power of two, up to 256 KiB. It's decoded and re-encoded. |
