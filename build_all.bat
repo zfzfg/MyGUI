@@ -38,8 +38,9 @@ rem ----------------------------------------------------------------------------
 rem Step 1: Tests + language check + all modules
 rem ------------------------------------------------------------------------------
 echo.
-echo [1/1] Building all modules (common, server-core, server-paper, client-common, client-mc26)...
-echo       Runs all tests and checkLang (de_de / en_us must have the same keys).
+echo [1/1] Building all modules (api, common, server-core, server-paper, client-common, client-mc26, testkit, sample-plugin)...
+echo       sample-plugin is built but not shipped; only the client and server JARs below are exported.
+echo       Runs all tests and checkLang (full text and resource check: language files against each other and the code, permissions and plugin resources).
 pushd "%ROOT%"
 call "%ROOT%gradlew.bat" clean build --no-daemon --console=plain
 set "RES=%ERRORLEVEL%"
