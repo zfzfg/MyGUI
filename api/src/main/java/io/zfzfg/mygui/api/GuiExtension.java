@@ -62,6 +62,12 @@ public interface GuiExtension extends AutoCloseable {
      * Never throws for a bad file: the result and the log name the problem — except for
      * {@link InstallResult.Status#SKIPPED}, which is returned without checking or logging the file
      * while the plugin is listed in {@code providers.skip-install}.
+     *
+     * @param pluginVersion your plugin's version (for example {@code getPluginMeta().getVersion()} on Paper), stored
+     *     in {@code providers/<id>.meta.json} when a new provider version is saved. A {@code null} version or one
+     *     containing a control character (below U+0020 or U+007F) is replaced by {@code "?"} before it is stored.
+     *     The version history message {@code "Update from <owner> <version>"} is clipped to 100 characters, so the
+     *     end of a long version can be cut off there; the stored provider version keeps the full sanitized text.
      */
     InstallResult installGui(String json, String pluginVersion);
 
