@@ -201,6 +201,9 @@ public final class VersionStore {
         for (VersionMeta meta : index.versions) {
             if (meta.v < 1 || meta.v > MAX_VERSION_NUMBER || !seen.add(meta.v)) throw new IOException("index");
         }
+        // The released pointer must name one of those rows; null (nothing released) stays valid, and a
+        // row whose file an admin deleted by hand still loads here and is restored from the live file in adopt.
+        if (index.released != null && !seen.contains(index.released)) throw new IOException("index");
         if (index.next > MAX_VERSION_NUMBER + 1) throw new IOException("index");
         // One past the largest version is only the past-the-end marker of a history that already
         // holds that largest version. With any smaller highest version the next save would

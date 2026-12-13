@@ -981,6 +981,40 @@ class VersionStoreTest {
         assertEquals("two", GuiCodec.fromJson(Files.readString(folder().resolve("2.json"))).title);
     }
 
+    /** A released pointer that names no version row is a broken index: rebuild, preserve, recompute released from the live file. */
+    @Test
+    void indexWithReleasedNamingNoVersionRowIsRebuiltAndPreserved() throws Exception {
+        release("one");
+        draft("two");
+        String valid = Files.readString(folder().resolve("index.json"));
+        String[] brokenIndexes = {
+                valid.replaceAll("\"released\":-?\\d+", "\"released\":99"),
+                valid.replaceAll("\"released\":-?\\d+", "\"released\":0"),
+                valid.replaceAll("\"released\":-?\\d+", "\"released\":-1")
+        };
+        for (int i = 0; i < brokenIndexes.length; i++) {
+            String broken = brokenIndexes[i];
+            Files.writeString(folder().resolve("index.json"), broken);
+
+            assertTrue(restart().contains("shop/index.json"), broken);
+            assertEquals(2, versions.versionCount("shop"), "no extra version is created: " + broken);
+            assertEquals(List.of(2, 1), versions.history("shop").stream().map(m -> m.v).toList(), broken);
+            assertEquals("one", versions.get("shop", 1).orElseThrow().title, broken);
+            assertEquals("two", versions.get("shop", 2).orElseThrow().title, broken);
+            assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"),
+                    "released is recomputed from the live file's hash: " + broken);
+            assertEquals("one", versions.released("shop").orElseThrow().title, broken);
+            assertEquals(broken, Files.readString(folder().resolve("index.broken." + i + ".json")),
+                    "the broken index stays for the admin: " + broken);
+            assertFalse(Files.exists(folder().resolve("3.json")), broken);
+        }
+
+        assertTrue(restart().isEmpty(), "the rebuilt index loads clean on the next start");
+        assertEquals(2, versions.versionCount("shop"));
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertFalse(Files.exists(folder().resolve("index.broken.3.json")), "a clean load preserves nothing new");
+    }
+
     /** next=1000000000 would allocate a 10-digit file name that no restart can read back. */
     @Test
     void indexWithNextPastTheLargestVersionNumberIsRebuilt() throws Exception {
