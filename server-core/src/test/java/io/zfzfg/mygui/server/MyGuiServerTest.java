@@ -505,6 +505,55 @@ class MyGuiServerTest {
     }
 
     @Test
+    void rowChainSkipsNullMoreEntryInsteadOfThrowingOnClick() throws Exception {
+        // A hand-edited released GUI can hold a null entry in a row button's command chain
+        // (GuiCodec.copy keeps null list entries). Clicking the row must skip it, not throw.
+        platform.perms.add(Permissions.CREATOR);
+        platform.perms.add(Permissions.COMMAND_CONSOLE);
+        platform.perms.add(Permissions.PUBLIC);
+        hello();
+
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = "row_null_chain";
+        Element scroll = new Element("scroll_area", ElementType.SCROLL, new Rect(10, 10, 120, 80));
+        scroll.list = new Element.ListConfig("top_kills", 10, 15);
+        gui.elements.add(scroll);
+
+        Element tpBtn = new Element("r_btn", ElementType.BUTTON, new Rect(45, 12, 60, 12));
+        tpBtn.parent = "scroll_area";
+        tpBtn.text = "{row.name}";
+        tpBtn.action = new Action(ActionType.RUN_CONSOLE, null);
+        tpBtn.action.command = "tp %player% {row.name}";
+        tpBtn.action.more = new java.util.ArrayList<>();
+        tpBtn.action.more.add(null);
+        tpBtn.action.more.add("say {row.name} wins");
+        tpBtn.action.permission = Permissions.PUBLIC;
+        gui.elements.add(tpBtn);
+
+        platform.topStats.put("mob_kills", List.of(
+                Map.of("rank", "1", "name", "Notch", "value", "500")
+        ));
+
+        // Hand-save bypasses upload validation, like an admin editing the released file.
+        server.guis().save(gui);
+        assertEquals(OpenResult.OK, server.openGui(P, "row_null_chain", false));
+
+        JsonObject click = new JsonObject();
+        click.addProperty("gui", "row_null_chain");
+        click.addProperty("element", "r_btn~0");
+        receive(Protocol.GUI_CLICK, click);
+
+        assertEquals(List.of("tp Tester Notch", "say Notch wins"), platform.console);
+        for (byte[] raw : platform.sent) {
+            Envelope env = EnvelopeCodec.decode(raw, Limits.MAX_CLIENTBOUND_PACKET);
+            if (Protocol.ERROR.equals(env.type())) {
+                assertNotEquals("mygui.error.internal", env.str("key"));
+            }
+        }
+        assertEquals(List.of(), platform.severe);
+    }
+
+    @Test
     void failingDataSourceShowsEmptyListInsteadOfBreakingTheGui() throws Exception {
         platform.perms.add(Permissions.CREATOR);
         platform.perms.add(Permissions.PUBLIC);

@@ -1363,6 +1363,8 @@ public final class MyGuiServer {
         if (action.more != null) {
             List<String> filled = new ArrayList<>();
             for (String next : action.more) {
+                // A hand-edited file can hold null entries; Action.commands() skips them too
+                if (next == null) continue;
                 String fill = fillRow(next, name, rank);
                 if (fill == null) return null;
                 filled.add(fill);
