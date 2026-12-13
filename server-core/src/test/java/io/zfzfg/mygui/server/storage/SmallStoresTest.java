@@ -1676,6 +1676,43 @@ class SmallStoresTest {
     }
 
     @Test
+    void nonStringSkinInALookFileLoadsAsBroken() throws Exception {
+        Path lookDir = dir.resolve("look");
+        Files.createDirectories(lookDir);
+        Map<String, String> contents = Map.of(
+                "skinarray", "{\"schema\":1,\"skin\":[\"vanilla\"]}",
+                "skinemptyarray", "{\"schema\":1,\"skin\":[]}",
+                "skinnum", "{\"schema\":1,\"skin\":5}",
+                "skinbool", "{\"schema\":1,\"skin\":true}",
+                "skinobject", "{\"schema\":1,\"skin\":{}}");
+        for (var entry : contents.entrySet()) {
+            Files.writeString(lookDir.resolve(entry.getKey() + ".json"), entry.getValue());
+        }
+        Files.writeString(lookDir.resolve("strvanilla.json"), "{\"schema\":1,\"skin\":\"vanilla\"}");
+        Files.writeString(lookDir.resolve("strflat.json"), "{\"schema\":1,\"skin\":\"flat\"}");
+        Files.writeString(lookDir.resolve("nullskin.json"), "{\"schema\":1,\"skin\":null}");
+        LookStore store = new LookStore(lookDir, Logger.getAnonymousLogger());
+
+        List<String> problems = store.loadAll();
+
+        assertEquals(5, problems.size(), problems.toString());
+        for (String id : contents.keySet()) {
+            assertTrue(problems.contains(id + ".json"), id + ": " + problems);
+            assertTrue(store.isBroken(id), id);
+            assertEquals(LookStore.Look.EMPTY, store.get(id), id);
+            assertEquals(contents.get(id), Files.readString(lookDir.resolve(id + ".json")),
+                    id + ": the broken file stays in place");
+            assertThrows(IOException.class, () -> store.save(id, LookStore.Look.EMPTY), id);
+        }
+        assertFalse(store.isBroken("strvanilla"));
+        assertEquals("vanilla", store.get("strvanilla").skin());
+        assertFalse(store.isBroken("strflat"));
+        assertEquals("flat", store.get("strflat").skin());
+        assertFalse(store.isBroken("nullskin"), "a null skin still loads as unset");
+        assertNull(store.get("nullskin").skin());
+    }
+
+    @Test
     void nonStringGuiInAnItemBindingLoadsAsBroken() throws Exception {
         Path itemDir = dir.resolve("items");
         Files.createDirectories(itemDir);

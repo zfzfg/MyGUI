@@ -234,7 +234,9 @@ public final class LookStore {
 
     private static String optionalSkin(JsonObject root, String key) {
         if (!root.has(key) || root.get(key).isJsonNull()) return null;
-        String value = root.get(key).getAsString();
+        if (!(root.get(key) instanceof JsonPrimitive field) || !field.isString())
+            throw new IllegalStateException(key);
+        String value = field.getAsString();
         if (!Skins.isValid(value)) throw new IllegalStateException(key);
         return value;
     }
