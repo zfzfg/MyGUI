@@ -78,7 +78,7 @@ public final class ProviderStore {
                 String version = optionalString(meta, "pluginVersion");
                 String raw = Files.readString(baseFile(id), StandardCharsets.UTF_8);
                 if (!hash.equals(Chunks.sha256(raw))) throw new IOException("the base file doesn't match its hash");
-                entries.put(id, new Entry(owner, hash, version, decode(raw), notes(meta)));
+                entries.put(id, new Entry(owner, hash, version, decodeFor(raw, id), notes(meta)));
             } catch (IOException | RuntimeException | GuiCodec.CodecException | StackOverflowError e) {
                 broken.put(id, owner);
                 problems.put(firstFileOf.getOrDefault(id, id + BASE), "providers/" + id);
@@ -91,6 +91,13 @@ public final class ProviderStore {
     public static GuiDefinition decode(String raw) throws GuiCodec.CodecException {
         if (raw == null) throw new GuiCodec.CodecException("mygui.error.json_invalid", "empty");
         return GuiBundleCheck.decode(raw);
+    }
+
+    /** The filename id is the key downstream, so the base file must name the same GUI, as in GuiStore. */
+    private static GuiDefinition decodeFor(String raw, String id) throws GuiCodec.CodecException {
+        GuiDefinition base = decode(raw);
+        if (!id.equals(base.id)) throw new GuiCodec.CodecException("mygui.validation.gui_id", String.valueOf(base.id));
+        return base;
     }
 
     /** The owner a meta file names. A blank or non-string owner is broken, as save() rejects it. */
@@ -179,7 +186,7 @@ public final class ProviderStore {
             for (String arg : note.args())
                 if (arg == null) throw new IllegalArgumentException("invalid note arg");
         }
-        GuiDefinition base = decode(raw);
+        GuiDefinition base = decodeFor(raw, id);
         String hash = Chunks.sha256(raw);
         JsonObject meta = new JsonObject();
         meta.addProperty("owner", owner);
@@ -258,7 +265,7 @@ public final class ProviderStore {
             String version = optionalString(meta, "pluginVersion");
             String raw = Files.readString(baseFile(id), StandardCharsets.UTF_8);
             if (!hash.equals(Chunks.sha256(raw))) throw new IOException("the base file doesn't match its hash");
-            entries.put(id, new Entry(owner, hash, version, decode(raw), notes(meta)));
+            entries.put(id, new Entry(owner, hash, version, decodeFor(raw, id), notes(meta)));
             broken.remove(id);
             return;
         } catch (IOException | RuntimeException | GuiCodec.CodecException | StackOverflowError e) {

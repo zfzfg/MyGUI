@@ -1162,6 +1162,67 @@ class SmallStoresTest {
     }
 
     @Test
+    void aProviderPairWhoseBaseIdDoesNotMatchItsFilenameIsBrokenAndSaveRefusesAMismatch() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("good", providerRaw("good", "Good"), "Demo", "1");
+        store.save("shop", providerRaw("shop", "Shop"), "Demo", "1");
+        String shopBaseBefore = Files.readString(providerDir.resolve("shop.base.json"));
+        String shopMetaBefore = Files.readString(providerDir.resolve("shop.meta.json"));
+
+        // Renaming a saved pair keeps its hash consistent; only the filename id and the content id now differ.
+        store.save("other", providerRaw("other", "Other"), "Demo", "1");
+        Files.move(providerDir.resolve("other.base.json"), providerDir.resolve("bank.base.json"));
+        Files.move(providerDir.resolve("other.meta.json"), providerDir.resolve("bank.meta.json"));
+        byte[] bankBaseBefore = Files.readAllBytes(providerDir.resolve("bank.base.json"));
+        byte[] bankMetaBefore = Files.readAllBytes(providerDir.resolve("bank.meta.json"));
+
+        ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        assertEquals(List.of("providers/bank"), again.loadAll());
+        assertTrue(again.isBroken("bank"), "a base id other than the filename id is a broken pair");
+        assertTrue(again.known("bank"));
+        assertTrue(again.get("bank").isEmpty());
+        assertEquals("Demo", again.owner("bank"), "the owner still comes from the meta file");
+        assertFalse(again.known("other"), "the pair is not filed under the id inside the base file");
+        assertTrue(again.get("good").isPresent(), "a sibling entry still loads");
+        assertEquals("Good", again.get("good").orElseThrow().base().title);
+        assertArrayEquals(bankBaseBefore, Files.readAllBytes(providerDir.resolve("bank.base.json")),
+                "the mismatched base file stays unchanged");
+        assertArrayEquals(bankMetaBefore, Files.readAllBytes(providerDir.resolve("bank.meta.json")),
+                "the mismatched meta file stays unchanged");
+
+        assertThrows(GuiCodec.CodecException.class,
+                () -> again.save("shop", providerRaw("other", "New shop"), "Demo", "2"), "mismatched content id on an existing GUI");
+        assertThrows(GuiCodec.CodecException.class,
+                () -> again.save("vault", providerRaw("other", "Vault"), "Demo", "1"), "mismatched content id on a new GUI");
+        assertThrows(GuiCodec.CodecException.class,
+                () -> again.save("bank", providerRaw("other", "Bank"), "Demo", "1"), "mismatched content id on the broken GUI");
+
+        assertEquals("Shop", again.get("shop").orElseThrow().base().title, "a refused save keeps the old entry in memory");
+        assertEquals("1", again.get("shop").orElseThrow().pluginVersion());
+        assertFalse(again.isBroken("shop"));
+        assertTrue(again.isBroken("bank"), "a refused save keeps the broken state");
+        assertFalse(again.known("vault"), "a refused first save must not appear in memory");
+        assertEquals(shopBaseBefore, Files.readString(providerDir.resolve("shop.base.json")), "a refused save leaves the base file unchanged");
+        assertEquals(shopMetaBefore, Files.readString(providerDir.resolve("shop.meta.json")), "a refused save leaves the meta file unchanged");
+        assertArrayEquals(bankBaseBefore, Files.readAllBytes(providerDir.resolve("bank.base.json")),
+                "a refused save leaves the broken base file unchanged");
+        assertFalse(Files.exists(providerDir.resolve("vault.base.json")));
+        assertFalse(Files.exists(providerDir.resolve("vault.meta.json")));
+
+        // A matching save behaves as before and round-trips through a fresh load.
+        again.save("shop", providerRaw("shop", "New shop"), "Demo", "2");
+        assertEquals("New shop", again.get("shop").orElseThrow().base().title);
+        again.save("bank", providerRaw("bank", "Bank"), "Demo", "1");
+        assertFalse(again.isBroken("bank"), "a matching save repairs the mismatched pair");
+        ProviderStore reloaded = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        assertEquals(List.of(), reloaded.loadAll());
+        assertEquals("New shop", reloaded.get("shop").orElseThrow().base().title);
+        assertEquals("bank", reloaded.get("bank").orElseThrow().base().id);
+    }
+
+    @Test
     void aProviderWithABlankOrNonStringOwnerInTheMetaFileLoadsAsBroken() throws Exception {
         Path providerDir = dir.resolve("providers");
         ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
