@@ -3,6 +3,7 @@ package io.zfzfg.mygui.paper;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Statistic;
@@ -10,6 +11,7 @@ import org.bukkit.entity.Player;
 
 import java.io.File;
 import java.io.FileReader;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -115,11 +117,8 @@ public final class StatsCache {
                 String name = op.getName() != null ? op.getName() : uuidStr.substring(0, 8);
 
                 for (String stat : monitored) {
-                    String fullKey = "minecraft:" + stat;
-                    if (custom.has(fullKey)) {
-                        long val = custom.get(fullKey).getAsLong();
-                        collectors.get(stat).add(new Entry(uuid, name, val));
-                    }
+                    Long val = statValue(custom, "minecraft:" + stat);
+                    if (val != null) collectors.get(stat).add(new Entry(uuid, name, val));
                 }
             } catch (Exception e) {
                 // One broken stats file must not hide the rest of the ranking
@@ -135,6 +134,24 @@ public final class StatsCache {
         }
 
         topByStat.putAll(newTops);
+    }
+
+    /**
+     * Returns one statistic value, or null when that statistic must be skipped:
+     * missing, not a JSON number, fractional, or outside the long range.
+     * {@code getAsLong} would throw for strings, booleans and null, truncate
+     * fractions, and wrap overflowing numbers, and its exception would abort
+     * the remaining statistics of the same file.
+     */
+    static Long statValue(JsonObject custom, String fullKey) {
+        if (!(custom.get(fullKey) instanceof JsonPrimitive p) || !p.isNumber()) return null;
+        try {
+            var number = new BigDecimal(p.getAsNumber().toString());
+            if (number.stripTrailingZeros().scale() > 0) return null;
+            return number.longValueExact();
+        } catch (NumberFormatException | ArithmeticException e) {
+            return null;
+        }
     }
 
     private static String normalizeStatKey(String stat) {
