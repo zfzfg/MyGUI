@@ -1215,6 +1215,73 @@ class SmallStoresTest {
     }
 
     @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aFailedProviderDeleteOnBrokenSymlinksInAReadOnlyDirectoryKeepsThePairBroken() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("shop", providerRaw("shop", "Shop"), "Demo", "1");
+        Path base = providerDir.resolve("shop.base.json");
+        Path meta = providerDir.resolve("shop.meta.json");
+
+        // Both files are now broken symlinks, exactly what a fresh load reports as broken.
+        Files.delete(base);
+        Files.delete(meta);
+        Files.createSymbolicLink(base, providerDir.resolve("missing-shop-base"));
+        Files.createSymbolicLink(meta, providerDir.resolve("missing-shop-meta"));
+        assertTrue(Files.isSymbolicLink(base));
+        assertTrue(Files.isSymbolicLink(meta));
+        assertFalse(Files.exists(base), "the base link target does not exist");
+        assertFalse(Files.exists(meta), "the meta link target does not exist");
+
+        PosixFileAttributeView view = Files.getFileAttributeView(providerDir, PosixFileAttributeView.class);
+        Assumptions.assumeTrue(view != null, "POSIX permissions are needed to make the providers directory read-only");
+        Set<PosixFilePermission> writable = view.readAttributes().permissions();
+        Set<PosixFilePermission> readOnly = EnumSet.copyOf(writable);
+        readOnly.remove(PosixFilePermission.OWNER_WRITE);
+        readOnly.remove(PosixFilePermission.GROUP_WRITE);
+        readOnly.remove(PosixFilePermission.OTHERS_WRITE);
+        view.setPermissions(readOnly);
+        try {
+            // Root ignores the mode bits, so only keep the test where the folder really blocks deletes.
+            boolean blocked;
+            try {
+                Path probe = Files.createFile(providerDir.resolve("probe"));
+                Files.delete(probe);
+                blocked = false;
+            } catch (IOException e) {
+                blocked = true;
+            }
+            Assumptions.assumeTrue(blocked, "a read-only folder does not block deletes here");
+
+            // Neither link can be removed, so memory must say what a fresh load says: known and broken.
+            assertThrows(IOException.class, () -> store.delete("shop"));
+            assertTrue(Files.isSymbolicLink(base), "the base link stays in place");
+            assertTrue(Files.isSymbolicLink(meta), "the meta link stays in place");
+            assertTrue(store.known("shop"), "a failed delete of broken symlinks must not forget the pair");
+            assertTrue(store.isBroken("shop"), "a failed delete of broken symlinks must keep the pair broken in memory");
+            assertTrue(store.get("shop").isEmpty(), "memory must not keep serving the old entry");
+            assertNull(store.owner("shop"), "the owner stays as far as loadAll gets from the broken meta file");
+
+            ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+            assertEquals(List.of("providers/shop"), again.loadAll());
+            assertTrue(again.known("shop"));
+            assertTrue(again.isBroken("shop"));
+            assertTrue(again.get("shop").isEmpty());
+            assertNull(again.owner("shop"));
+            assertEquals(again.known("shop"), store.known("shop"), "memory must say what loadAll says");
+            assertEquals(again.isBroken("shop"), store.isBroken("shop"), "memory must say what loadAll says");
+        } finally {
+            view.setPermissions(writable);
+        }
+
+        store.delete("shop");
+        assertFalse(store.known("shop"), "after restoring write permission the delete removes both links");
+        assertFalse(Files.exists(base, LinkOption.NOFOLLOW_LINKS));
+        assertFalse(Files.exists(meta, LinkOption.NOFOLLOW_LINKS));
+    }
+
+    @Test
     void aProviderSaveWithoutAnOwnerWritesNoFilesAndKeepsMemory() throws Exception {
         Path providerDir = dir.resolve("providers");
         ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());

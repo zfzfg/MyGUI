@@ -14,6 +14,7 @@ import io.zfzfg.mygui.common.protocol.Chunks;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -260,7 +261,7 @@ public final class ProviderStore {
      * old entry while the pair on disk is incomplete.
      */
     private void noteDeleteFailure(String id, IOException failure) {
-        if (!Files.exists(baseFile(id)) && !Files.exists(metaFile(id))) {
+        if (!Files.exists(baseFile(id), LinkOption.NOFOLLOW_LINKS) && !Files.exists(metaFile(id), LinkOption.NOFOLLOW_LINKS)) {
             entries.remove(id);
             broken.remove(id);
             return;
