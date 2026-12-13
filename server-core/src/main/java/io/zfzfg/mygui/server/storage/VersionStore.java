@@ -190,6 +190,11 @@ public final class VersionStore {
     }
 
     private static Index readIndex(Path file) throws IOException {
+        // Refuse an oversized index by size alone, before reading or parsing it whole:
+        // the caller rebuilds from the bounded version files and preserves this file,
+        // so one planted index cannot exhaust memory or hang startup.
+        if (Files.size(file) > GuiStore.MAX_STORED_BYTES)
+            throw new IOException("index larger than " + GuiStore.MAX_STORED_BYTES + " bytes");
         String json = AtomicFiles.readString(file);
         requireIndexTypes(json);
         Index index = GuiCodec.GSON.fromJson(json, Index.class);

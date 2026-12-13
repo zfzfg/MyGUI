@@ -149,6 +149,45 @@ class VersionStoreTest {
         assertEquals(GuiStore.MAX_STORED_BYTES + 1L, Files.size(oversized), "the oversized file stays for the admin");
     }
 
+    /** A valid index padded past the bound with trailing spaces: only the size check can refuse it. */
+    @Test
+    void anOversizedIndexIsRebuiltBySizeAloneAndPreserved() throws Exception {
+        assertEquals(VersionStore.Status.SAVED, versions.save(gui("one"), "first label", "u", "n", true, null, guis::save).status());
+        draft("two");
+        GuiDefinition other = gui("other-title");
+        other.id = "other";
+        assertEquals(VersionStore.Status.SAVED, versions.save(other, null, "u", "n", true, null, guis::save).status());
+
+        Path index = folder().resolve("index.json");
+        String valid = Files.readString(index);
+        Files.writeString(index, valid + " ".repeat(GuiStore.MAX_STORED_BYTES + 1 - valid.length()));
+
+        List<String> problems = restart();
+
+        assertEquals(List.of("shop/index.json"), problems);
+        assertEquals(2, versions.versionCount("shop"), "the history is rebuilt from the bounded version files");
+        assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+        assertEquals("two", versions.get("shop", 2).orElseThrow().title);
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertEquals("one", versions.released("shop").orElseThrow().title);
+        assertNull(versions.meta("shop", 1).message, "rebuilt from the version files, not parsed from the oversized index");
+        Path preserved = folder().resolve("index.broken.0.json");
+        assertEquals(GuiStore.MAX_STORED_BYTES + 1L, Files.size(preserved), "the oversized index is preserved, not overwritten");
+        assertTrue(Files.isRegularFile(index), "a rebuilt index is in place");
+        assertTrue(Files.size(index) <= GuiStore.MAX_STORED_BYTES, "the rebuilt index stays under the bound");
+        assertEquals(1, versions.versionCount("other"), "the other GUI still loads");
+        assertEquals("other-title", versions.get("other", 1).orElseThrow().title);
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("other"));
+
+        draft("three");
+        assertEquals(3, versions.latestNumber("shop"), "the next save does not reuse a rebuilt version number");
+        assertEquals("three", versions.get("shop", 3).orElseThrow().title);
+
+        assertTrue(restart().isEmpty(), "the rebuilt index loads clean on the next start");
+        assertEquals(3, versions.versionCount("shop"));
+        assertFalse(Files.exists(folder().resolve("index.broken.1.json")), "a clean load preserves nothing new");
+    }
+
     private Path folder() {
         return root.resolve("versions").resolve("shop");
     }
