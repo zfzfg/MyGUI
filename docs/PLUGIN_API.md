@@ -217,7 +217,7 @@ An element's `group` needs no release: admins can always change it without any `
 | `icon` | `button`, `image` | A texture hash from `extension.texture(png)`. |
 | `count` | `item` | Shown on the slot like in an inventory. Only whole numbers above 1 with up to 4 digits. |
 | `selected`, `selectedValue` | `button`, `panel`, `image`, `item` | Marks the element as chosen when the value equals `selectedValue`, or is `true` without one. A button looks held down, with the design's accent as its edge. `style.selectedColor` adds a fill. |
-| `enabled` | clickable elements | Greyed out unless the value is exactly `true`. The server refuses the click too. |
+| `enabled` | `button`, `image`, `toggle`, `item` | Greyed out unless the value is exactly `true`. The server refuses the click too. |
 | `variant` | `button`, `panel`, `label`, `progress` | `danger`, `warning` or `success`, over `style.variant`. It colours the fill, a label's text and a bar. Anything else removes the variant. |
 
 A `bind` field on an element type outside its Applies-to column is rejected: `installGui` returns `REJECTED` and names `mygui.validation.bind_type` with the field, and `GuiCheck` names the same problem. `selectedValue` is comparison text, not a key: it needs `selected` on the same element and at most 256 characters, otherwise both checks name `mygui.validation.bind_selected_value`.
