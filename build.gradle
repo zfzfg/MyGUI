@@ -40,6 +40,12 @@ subprojects {
         }
         tasks.named('test') {
             useJUnitPlatform()
+            // JsonSchemaTest reads docs/mygui-gui.schema.json (and rewrites it when
+            // mygui.golden.update is set), outside the common project, so declare it
+            // or an edit there leaves this test UP-TO-DATE and drift goes unnoticed.
+            if (project.name == 'common') {
+                inputs.file(rootProject.file('docs/mygui-gui.schema.json'))
+            }
             // More fuzz rounds for a thorough run: ./gradlew test -Dmygui.fuzz.runs=5000
             systemProperty 'mygui.fuzz.runs', System.getProperty('mygui.fuzz.runs', '300')
             systemProperty 'mygui.golden.update', System.getProperty('mygui.golden.update', 'false')
