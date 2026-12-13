@@ -1,5 +1,7 @@
 package io.zfzfg.mygui.server;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -105,6 +107,8 @@ public final class MyGuiServer {
     private final ActionWhitelist actions = new ActionWhitelist();
     /** Player names allowed in {row.name}: the only row value that may reach a command. */
     private static final String PLAYER_NAME = "[a-zA-Z0-9_]{1,16}";
+    // serializeNulls: a copied template action keeps its null call args, so callClick can refuse them.
+    private static final Gson ACTION_COPY = new GsonBuilder().disableHtmlEscaping().serializeSpecialFloatingPointValues().serializeNulls().create();
     private final DataSourceRegistry dataSources = new DataSourceRegistry();
     private final ExtensionRegistry extensions;
     private final MyGuiApi api;
@@ -1143,13 +1147,39 @@ public final class MyGuiServer {
 
         Map<String, String> args = new LinkedHashMap<>();
         if (action.args != null) {
+            // A hand-edited file skips the validator, so the stored args get its call check again here,
+            // before anything reaches the handler. Only creators read which rule failed.
+            if (action.args.size() > Limits.MAX_CALL_ARGS) {
+                logClick(session, element, "call", ref, "refused");
+                brokenButton(session, env, "mygui.validation.call_args", Limits.MAX_CALL_ARGS, Limits.MAX_TEXT_LENGTH);
+                return;
+            }
+            Element stored = gui.find(clicked.buttonId()).orElse(element);
             for (var arg : action.args.entrySet()) {
-                if (arg.getValue() == null) continue;
-                if (hasBrokenInput(arg.getValue(), inputs)) {
+                String value = arg.getValue();
+                if (!Ids.isValid(arg.getKey()) || value == null || value.length() > Limits.MAX_TEXT_LENGTH || CommandText.hasControl(value)) {
+                    logClick(session, element, "call", ref, "refused");
+                    brokenButton(session, env, "mygui.validation.call_args", Limits.MAX_CALL_ARGS, Limits.MAX_TEXT_LENGTH);
+                    return;
+                }
+                for (String key : Placeholders.extract(value)) {
+                    if (Placeholders.isRow(key)) {
+                        if (!GuiValidator.inList(stored, gui)) {
+                            logClick(session, element, "call", ref, "refused");
+                            brokenButton(session, env, "mygui.validation.placeholder_row_outside", key);
+                            return;
+                        }
+                    } else if (Placeholders.isParam(key) ? !Ids.isValid(Placeholders.paramKey(key)) : !Placeholders.isInput(key)) {
+                        logClick(session, element, "call", ref, "refused");
+                        brokenButton(session, env, "mygui.validation.call_arg_placeholder", key);
+                        return;
+                    }
+                }
+                if (hasBrokenInput(value, inputs)) {
                     brokenButton(session, env, "mygui.error.input_broken", "?");
                     return;
                 }
-                args.put(arg.getKey(), Placeholders.fillData(arg.getValue(), data));
+                args.put(arg.getKey(), Placeholders.fillData(value, data));
             }
         }
         if (hasBrokenInput(action.feedback, inputs)) {
@@ -1442,7 +1472,7 @@ public final class MyGuiServer {
 
     /** Copies a template action and fills its row placeholders. Null if the row data cannot be used safely. */
     private Action rowAction(Action template, Map<String, String> row) {
-        Action action = GuiCodec.GSON.fromJson(GuiCodec.GSON.toJsonTree(template), Action.class);
+        Action action = ACTION_COPY.fromJson(ACTION_COPY.toJsonTree(template), Action.class);
         String name = row.get("name");
         String rank = row.get("rank");
         if (action.command != null) {
@@ -1564,8 +1594,8 @@ public final class MyGuiServer {
     }
 
     /** A button that cannot run. Only someone who can fix it reads which command or template is meant. */
-    private void brokenButton(Session session, Envelope env, String key, String detail) {
-        if (isCreator(session.player)) error(session.player, env, key, detail);
+    private void brokenButton(Session session, Envelope env, String key, Object... details) {
+        if (isCreator(session.player)) error(session.player, env, key, details);
         else error(session.player, env, "mygui.error.button_broken");
     }
 

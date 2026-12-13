@@ -24,6 +24,9 @@ public final class GuiCodec {
     // The validator rejects those with input_bounds, but copy and the save hash run before it and must not throw.
     public static final Gson GSON = new GsonBuilder().disableHtmlEscaping().serializeSpecialFloatingPointValues().create();
     private static final Gson PRETTY = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().serializeSpecialFloatingPointValues().create();
+    // serializeNulls: a copy must keep null map entries (null list entries already stay), or a null
+    // call arg would vanish instead of being reported by the validator and the click check.
+    private static final Gson COPY = new GsonBuilder().disableHtmlEscaping().serializeSpecialFloatingPointValues().serializeNulls().create();
     // Gson reads both the serialized id and the constant name, so both name the constant in checkFieldTypes.
     private static final Set<String> ELEMENT_TYPE_NAMES = enumNames(ElementType.class);
     private static final Set<String> ACTION_TYPE_NAMES = enumNames(ActionType.class);
@@ -260,7 +263,7 @@ public final class GuiCodec {
 
     /** Tiefe Kopie über JSON – einfach und für Undo-Schnappschüsse völlig ausreichend. */
     public static GuiDefinition copy(GuiDefinition gui) {
-        return GSON.fromJson(GSON.toJsonTree(gui), GuiDefinition.class);
+        return COPY.fromJson(COPY.toJsonTree(gui), GuiDefinition.class);
     }
 
     /** Fehler mit Übersetzungsschlüssel, damit Client und Server ihn in der Spielersprache zeigen können. */
