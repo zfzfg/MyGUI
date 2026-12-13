@@ -105,6 +105,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         shortcuts(ctx);
         listPopupStartsOnTheSelectedOption(ctx);
         fieldEditsUndoApart(ctx);
+        invalidFieldEditLeavesNoUndoStep(ctx);
         paintedElementsLookTheSame(ctx);
         saveReleaseOpenClick(ctx);
         versionDeleteNamesTheVersion(ctx);
@@ -837,6 +838,106 @@ public class MyGuiE2E implements FabricClientGameTest {
         });
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(5);
+    }
+
+    /**
+     * An invalid value in a fresh number field leaves no undo step of its own. Regression: the checkpoint
+     * from the first keystroke stayed on the stack although nothing had changed, so the next undo visibly
+     * did nothing. An invalid value followed by a valid one in the same field is still undone in a single
+     * step back to the value before the field was edited. The color field goes through the same edit path.
+     */
+    @SuppressWarnings("unchecked")
+    private void invalidFieldEditLeavesNoUndoStep(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> mc.gui.setScreen(new EditorScreen(GUI)));
+        ctx.waitFor(mc -> mc.gui.screen() instanceof EditorScreen && read(mc.gui.screen(), "doc") != null, 200);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            GuiDefinition g = new GuiDefinition();
+            g.id = "e2e_undo_invalid";
+            g.title = "Undo invalid";
+            g.size = new GuiDefinition.Size(220, 150);
+            Element first = new Element("first", ElementType.LABEL, new Rect(4, 4, 100, 12));
+            first.text = "A";
+            g.elements.add(first);
+            doc.load(g);
+            doc.select("first", false);
+            try {
+                Field dirty = EditorScreen.class.getDeclaredField("inspectorDirty");
+                dirty.setAccessible(true);
+                dirty.setBoolean(mc.gui.screen(), true);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.waitTicks(5);
+        // The previous real edit, which a later invalid-only edit must not push out of reach.
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.text");
+            if (box == null || !"A".equals(box.getValue()))
+                throw new AssertionError("no text field for the element: " + (box == null ? null : box.getValue()));
+            mc.gui.screen().setFocused(box);
+            box.setFocused(true);
+            box.moveCursorToEnd(false);
+            box.insertText("1");
+        });
+        // Fresh number field: "-" does not parse, "9" then applies.
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.x");
+            if (box == null || !"4".equals(box.getValue()))
+                throw new AssertionError("no x field with the starting value: " + (box == null ? null : box.getValue()));
+            mc.gui.screen().setFocused(box);
+            box.setFocused(true);
+            box.setValue("-");
+            box.setValue("9");
+        });
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("first").orElseThrow();
+            if (e.rect.x != 9 || !"A1".equals(e.text))
+                throw new AssertionError("the valid value after the invalid one did not apply: x=" + e.rect.x + ", text=" + e.text);
+        });
+        undoEditor(ctx);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("first").orElseThrow();
+            if (e.rect.x != 4 || !"A1".equals(e.text))
+                throw new AssertionError("one undo did not just restore the x value from before the edit: x=" + e.rect.x + ", text=" + e.text);
+        });
+        ctx.waitTicks(5);
+        // Fresh number field again, this time with an invalid value only.
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.x");
+            if (box == null) throw new AssertionError("no x field after the undo");
+            mc.gui.screen().setFocused(box);
+            box.setFocused(true);
+            box.setValue("-");
+        });
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("first").orElseThrow();
+            if (e.rect.x != 4) throw new AssertionError("the invalid value changed the document: x=" + e.rect.x);
+        });
+        undoEditor(ctx);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("first").orElseThrow();
+            if (!"A".equals(e.text))
+                throw new AssertionError("undo after an invalid-only edit did not undo the previous edit: text=" + e.text);
+        });
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(5);
+    }
+
+    private void undoEditor(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> {
+            try {
+                Method undo = EditorScreen.class.getDeclaredMethod("undo");
+                undo.setAccessible(true);
+                undo.invoke(mc.gui.screen());
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
     }
 
     /**

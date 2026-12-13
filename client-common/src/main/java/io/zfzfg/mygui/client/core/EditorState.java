@@ -114,9 +114,13 @@ public final class EditorState {
         redo.clear();
     }
 
-    /** Verwirft den letzten Checkpoint, wenn sich nichts geändert hat (z. B. Klick ohne Ziehen). */
-    public void dropCheckpointIfUnchanged() {
-        if (!undo.isEmpty() && undo.peek().equals(GuiCodec.toJson(gui))) undo.pop();
+    /** Drops the last checkpoint when nothing changed (e.g. a click without dragging); returns whether it dropped. */
+    public boolean dropCheckpointIfUnchanged() {
+        if (!undo.isEmpty() && undo.peek().equals(GuiCodec.toJson(gui))) {
+            undo.pop();
+            return true;
+        }
+        return false;
     }
 
     public boolean canUndo() {

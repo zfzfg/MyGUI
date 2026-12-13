@@ -2744,6 +2744,10 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         }
         boolean ok = apply.get();
         box.setTextColor(ok ? 0xFFE0E0E0 : Theme.ERROR);
+        // An invalid or unchanged value leaves the document at the checkpoint: drop that dead
+        // undo step and end the run, so the next value checkpoints again and one undo still
+        // restores the value from before this field was edited.
+        if (doc.dropCheckpointIfUnchanged()) editingField = null;
         doc.revalidate();
     }
 
