@@ -512,6 +512,30 @@ class SmallStoresTest {
     }
 
     @Test
+    void aFailedLookDeleteKeepsTheLookAndItsAlias() throws Exception {
+        Path lookDir = dir.resolve("look");
+        LookStore store = new LookStore(lookDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("shop", new LookStore.Look("store", null, null));
+        Path file = lookDir.resolve("shop.json");
+        block(file);
+
+        assertThrows(IOException.class, () -> store.delete("shop"));
+        assertEquals("store", store.get("shop").alias(), "a failed delete keeps the look in memory");
+        assertEquals("shop", store.aliasOwner("store"), "a failed delete keeps the alias claimed");
+        assertFalse(store.isBroken("shop"), "a failed delete does not mark the look broken");
+        assertTrue(Files.isDirectory(file), "the blocked directory stays in place");
+        assertEquals("x", Files.readString(file.resolve("child")), "the blocked directory is untouched");
+
+        unblock(file);
+        store.delete("shop");
+        assertTrue(store.get("shop").empty());
+        assertNull(store.aliasOwner("store"), "after unblocking, the alias is free");
+        assertFalse(store.isBroken("shop"));
+        assertFalse(Files.exists(file), "after unblocking, the file is gone");
+    }
+
+    @Test
     void aBlockedMemberDoesNotStopClearGroupFromClearingTheOthers() throws Exception {
         Path lookDir = dir.resolve("look");
         LookStore store = new LookStore(lookDir, Logger.getAnonymousLogger());
