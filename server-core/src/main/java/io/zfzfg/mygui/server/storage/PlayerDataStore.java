@@ -93,7 +93,7 @@ public final class PlayerDataStore {
         if (elementId == null) throw new IllegalArgumentException("elementId");
         JsonObject all = load(player);
         if (all.get(guiId) instanceof JsonObject gui && gui.get(elementId) instanceof JsonObject element
-                && element.get(VALUE) instanceof JsonPrimitive old && old.getAsString().equals(value)) return;
+                && element.get(VALUE) instanceof JsonPrimitive old && old.isString() && old.getAsString().equals(value)) return;
         set(player, guiId, elementId, VALUE, value);
     }
 

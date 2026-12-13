@@ -482,6 +482,43 @@ class SmallStoresTest {
     }
 
     @Test
+    void aNonStringKeptValueDoesNotCountAsUnchanged() throws Exception {
+        UUID player = UUID.randomUUID();
+        Path file = dir.resolve(player + ".json");
+        Files.writeString(file, "{\"shop\":{\"amt\":{\"value\":70},\"flag\":{\"value\":true},\"note\":{\"value\":\"hi\"}}}");
+        PlayerDataStore store = new PlayerDataStore(dir, Logger.getAnonymousLogger());
+
+        store.setValue(player, "shop", "amt", "70");
+        var amt = store.forGui(player, "shop").getAsJsonObject("amt").get(PlayerDataStore.VALUE);
+        assertTrue(amt.isJsonPrimitive() && amt.getAsJsonPrimitive().isString(),
+                "numeric 70 is rewritten as a string: " + amt);
+        assertEquals("70", amt.getAsString());
+        assertTrue(Files.readString(file).contains("\"amt\":{\"value\":\"70\"}"), Files.readString(file));
+
+        store.setValue(player, "shop", "flag", "true");
+        var flag = store.forGui(player, "shop").getAsJsonObject("flag").get(PlayerDataStore.VALUE);
+        assertTrue(flag.isJsonPrimitive() && flag.getAsJsonPrimitive().isString(),
+                "boolean true is rewritten as a string: " + flag);
+        assertEquals("true", flag.getAsString());
+        assertTrue(Files.readString(file).contains("\"flag\":{\"value\":\"true\"}"), Files.readString(file));
+
+        // A stored string with the same text still skips the write.
+        Files.writeString(file, "{\"changed\":{}}");
+        store.setValue(player, "shop", "note", "hi");
+        assertEquals("{\"changed\":{}}", Files.readString(file), "same string value, no write");
+
+        // An invalid $skin still counts as unset, and a valid one still loads.
+        for (String rawSkin : List.of("5", "true", "[\"vanilla\"]", "{}", "\"nonsense\"")) {
+            UUID skinPlayer = UUID.randomUUID();
+            Files.writeString(dir.resolve(skinPlayer + ".json"), "{\"shop\":{\"$skin\":" + rawSkin + "}}");
+            assertNull(store.skin(skinPlayer, "shop"), rawSkin);
+        }
+        UUID skinned = UUID.randomUUID();
+        Files.writeString(dir.resolve(skinned + ".json"), "{\"shop\":{\"$skin\":\"oak\"}}");
+        assertEquals("oak", store.skin(skinned, "shop"));
+    }
+
+    @Test
     void aFailedGroupWriteLeavesMemoryAtTheOldState() throws Exception {
         Path file = dir.resolve("groups.json");
         GroupStore store = new GroupStore(file, Logger.getAnonymousLogger());
