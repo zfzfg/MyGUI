@@ -133,7 +133,13 @@ public final class GuiCheck {
         return this;
     }
 
-    /** @return readable problems, empty when the server would take the file */
+    /**
+     * @return readable problems; empty only means the bundle, {@code access} and validator checks pass against
+     *         the declared sets. Still pending on the server are whether the declared actions, values, lists
+     *         and GUIs are actually registered, {@code actions.yml} templates, whether a texture used by
+     *         {@code style.icon} or {@code background.texture} is stored, and PlaceholderAPI availability and
+     *         the {@code papi.allow} list for {@code {papi:...}} placeholders
+     */
     public List<String> check(String json) {
         GuiBundleCheck.Prepared prepared = GuiBundleCheck.prepare(json, namespace, fragments);
         if (!prepared.problems().isEmpty()) return prepared.problems();
