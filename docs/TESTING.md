@@ -78,6 +78,7 @@ Der Lauf lohnt sich wieder nach größeren Änderungen an diesen Klassen: `./gra
 
 - **Smoke:** Jeder Start prüft im Log, dass es den Dienst findet. `installGui` meldet beim ersten Start `INSTALLED`, danach `UNCHANGED`. „plugin disabled“ schaltet es zur Laufzeit ab und belegt, dass der Namensraum danach frei ist. „without MyGUI“ startet es ohne MyGUI.
 - **E2E:** `MyGuiE2E.pluginGui` öffnet die GUI mit Parameter und prüft `{param.crate}`, die Liste dazu und dass `visible: false` den Spieler nicht erreicht. Der `call`-Klick muss Wert, gebundenen Schalter und gebundene Sichtbarkeit bei offener GUI ändern. Danach schaltet der Test das Plugin ab: Der Wert fällt auf den Platzhalter zurück, ein weiterer Klick erreicht den Handler nicht, und die Liste meldet `providerActive: false`.
+- **Leitfaden-Beispiel:** `GuideExampleTest` in `testkit` zieht das JSON-Beispiel aus [PLUGIN_API.md](PLUGIN_API.md) wörtlich heraus und prüft es mit `GuiCheck` für `demo`. Das Beispiel muss weiter `access` und `editPolicy` zeigen und darf keine Probleme liefern.
 
 ## Häufige Aufgaben
 

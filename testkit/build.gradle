@@ -14,7 +14,12 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-tasks.named('test') { useJUnitPlatform() }
+tasks.named('test') {
+    useJUnitPlatform()
+    // GuideExampleTest extracts the GUI example from docs/PLUGIN_API.md, outside this project,
+    // so declare it or an edit there leaves the test UP-TO-DATE and a broken example goes unnoticed.
+    inputs.file(rootProject.file('docs/PLUGIN_API.md'))
+}
 
 jar {
     archiveBaseName = 'mygui-testkit'
