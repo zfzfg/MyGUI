@@ -5,7 +5,8 @@ import java.util.UUID;
 
 /**
  * Entry point for other plugins. On Paper it comes from the Bukkit {@code ServicesManager}.
- * Every method must be called on the server main thread and throws {@link IllegalStateException} elsewhere.
+ * Every method must be called on the server main thread and throws {@link IllegalStateException} elsewhere,
+ * except {@link #apiVersion()}, which is safe from any thread.
  */
 public interface MyGuiApi {
     /**
