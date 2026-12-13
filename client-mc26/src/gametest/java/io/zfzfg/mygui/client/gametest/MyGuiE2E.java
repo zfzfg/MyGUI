@@ -10,6 +10,7 @@ import io.zfzfg.mygui.client.screen.MenuKeyClient;
 import io.zfzfg.mygui.common.MenuKey;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
@@ -113,6 +114,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         playerDesignButtonFitsItsLabel(ctx);
         shortcuts(ctx);
         rightClickDoesNotPressUiButtons(ctx);
+        lockedCheckboxShowsClippedLabel(ctx);
         listPopupStartsOnTheSelectedOption(ctx);
         suggestPopupStaysOnScreen(ctx);
         fieldEditsUndoApart(ctx);
@@ -356,6 +358,30 @@ public class MyGuiE2E implements FabricClientGameTest {
         @Override
         public void onEnvelope(Envelope env) {
             received.add(env);
+        }
+    }
+
+    /** Draws one checkbox at a synthetic mouse position and captures the tooltip it sets that frame. */
+    private static final class CheckboxProbeScreen extends Screen {
+        final Ui ui = new Ui();
+        Component label = Component.literal("");
+        boolean locked = true;
+        int boxW = 60;
+        int probeMx = 15;
+        int probeMy = 15;
+        Component tooltip;
+
+        CheckboxProbeScreen() {
+            super(Component.literal("E2E checkbox"));
+        }
+
+        @Override
+        public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partial) {
+            ui.begin(g, probeMx, probeMy);
+            if (locked) ui.checkboxLocked(10, 10, boxW, label, true);
+            else ui.checkbox(10, 10, boxW, label, true, () -> {});
+            tooltip = (Component) readField(ui, "tooltip");
+            ui.end();
         }
     }
 
@@ -1050,6 +1076,71 @@ public class MyGuiE2E implements FabricClientGameTest {
             ctx.runOnClient(mc -> mc.gui.setScreen(null));
             ctx.waitTicks(3);
         }
+    }
+
+    /**
+     * A clipped locked checkbox shows its full label as a tooltip on hover, like the editable one.
+     * Regression: checkboxLocked clipped silently, so long plugin-locked inspector labels (the German
+     * {@code mygui.prop.highlight_dirty}) were unreadable at normal sidebar width. A short label and
+     * a clipped label away from the mouse set no tooltip, as before. The probe captures the tooltip
+     * a drawn frame sets; drawing and hovering in the editor are checked by hand.
+     */
+    private void lockedCheckboxShowsClippedLabel(ClientGameTestContext ctx) {
+        String longLabel = "Hervorheben, solange Eingaben ungespeichert sind";
+        ctx.runOnClient(mc -> {
+            CheckboxProbeScreen probe = new CheckboxProbeScreen();
+            probe.label = Component.literal(longLabel);
+            probe.locked = true;
+            probe.boxW = 60;
+            probe.probeMx = 15;
+            probe.probeMy = 15;
+            mc.gui.setScreen(probe);
+        });
+        ctx.waitTicks(3);
+        ctx.runOnClient(mc -> {
+            CheckboxProbeScreen probe = (CheckboxProbeScreen) mc.gui.screen();
+            if (mc.font.width(longLabel) <= probe.boxW - 13)
+                throw new AssertionError("the long label is not clipped at boxW=" + probe.boxW + ": font=" + mc.font.width(longLabel));
+            if (probe.tooltip == null || !longLabel.equals(probe.tooltip.getString()))
+                throw new AssertionError("hovering a clipped locked checkbox did not set the full label tooltip: " + probe.tooltip);
+        });
+
+        // A short label that fits shows no tooltip.
+        ctx.runOnClient(mc -> ((CheckboxProbeScreen) mc.gui.screen()).label = Component.literal("On"));
+        ctx.waitTicks(3);
+        ctx.runOnClient(mc -> {
+            Component tip = ((CheckboxProbeScreen) mc.gui.screen()).tooltip;
+            if (tip != null) throw new AssertionError("a short locked label set a tooltip: " + tip.getString());
+        });
+
+        // A clipped label away from the mouse shows no tooltip.
+        ctx.runOnClient(mc -> {
+            CheckboxProbeScreen probe = (CheckboxProbeScreen) mc.gui.screen();
+            probe.label = Component.literal(longLabel);
+            probe.probeMx = 500;
+            probe.probeMy = 500;
+        });
+        ctx.waitTicks(3);
+        ctx.runOnClient(mc -> {
+            Component tip = ((CheckboxProbeScreen) mc.gui.screen()).tooltip;
+            if (tip != null) throw new AssertionError("an unhovered clipped locked checkbox set a tooltip: " + tip.getString());
+        });
+
+        // The editable checkbox sets the same tooltip on the same hover, for parity.
+        ctx.runOnClient(mc -> {
+            CheckboxProbeScreen probe = (CheckboxProbeScreen) mc.gui.screen();
+            probe.locked = false;
+            probe.probeMx = 15;
+            probe.probeMy = 15;
+        });
+        ctx.waitTicks(3);
+        ctx.runOnClient(mc -> {
+            Component tip = ((CheckboxProbeScreen) mc.gui.screen()).tooltip;
+            if (tip == null || !longLabel.equals(tip.getString()))
+                throw new AssertionError("hovering a clipped editable checkbox did not set the full label tooltip: " + tip);
+        });
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(3);
     }
 
     /**

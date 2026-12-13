@@ -2753,8 +2753,11 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                 if (lock == null) {
                     ui.checkbox(x, y, w, label, value, toggle);
                 } else {
-                    ui.checkboxLocked(x, y, w - 10, label, value);
+                    // Lock tip first: a clipped label's checkbox tip, drawn after it, replaces it
+                    // over the checkbox; the lock strip at the right keeps the lock tip, and an
+                    // unclipped label sets no tip, so mark's tip stands there as before.
                     mark(y + 1, 11);
+                    ui.checkboxLocked(x, y, w - 10, label, value);
                 }
             }
             y += 13;

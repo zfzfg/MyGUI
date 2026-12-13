@@ -156,7 +156,9 @@ public final class Ui {
         g.fill(x, y + 1, x + 9, y + 10, Theme.SURFACE_SUNKEN);
         g.outline(x, y + 1, 9, 9, Theme.LINE);
         if (checked) g.fill(x + 2, y + 3, x + 7, y + 8, Theme.TEXT_DISABLED);
-        g.text(font, clip(label.getString(), w - 13), x + 13, y + 2, Theme.TEXT_DISABLED, false);
+        String s = clip(label.getString(), w - 13);
+        g.text(font, s, x + 13, y + 2, Theme.TEXT_DISABLED, false);
+        if (hover(x, y, w, 11) && !s.equals(label.getString())) tooltip(label);
     }
 
     /** A small padlock built from fills, 7 wide and 8 high, because the editor has no icon set. */
