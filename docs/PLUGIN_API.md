@@ -337,6 +337,10 @@ When your plugin is gone, the locks end: admins can delete the GUI, and the serv
 | Input `step` (slider, progress, integer `text_input`) | At least 1 and at most `max` − `min` |
 | Integer `text_input` range | `min` and `max` are both required in the file |
 | Authored slider `value` | Within its `min` and `max` |
+| Input `min`, `max` and `value` | Between -2147483647 and 2147483647 (`mygui.validation.input_bounds`) |
+| Input range | `min` below `max` (`mygui.validation.slider_range`); an omitted slider or progress `min` counts as 0 and an omitted `max` as 100 |
+| `text_input` start text | A non-empty `text` must pass the field's own rules (`mygui.validation.input_value`, `mygui.validation.input_step` or `mygui.validation.input_length`, see below) |
+| `persist: true` | Only on a `slider`, `toggle` or integer `text_input` (`mygui.validation.input_persist`) |
 | Fragments one GUI includes | 16 |
 | `stack` gap and padding | 0 to 64 |
 | `anim` `preset`, `duration` and `delay` | `preset` is required and must be one of `fade`, `slide_up`, `slide_down`, `slide_left`, `slide_right`, `scale`; a null or unknown preset is rejected at install and by `GuiCheck` (`mygui.validation.anim`). `duration` and `delay` 0 to 2000 ms. |
@@ -358,7 +362,7 @@ When your plugin is gone, the locks end: admins can delete the GUI, and the serv
 | Versions per GUI | 50 |
 | PNG | 16 to 256 px, square, power of two, up to 256 KiB. It's decoded and re-encoded. |
 
-The three authored-value rules above are checked like the other file limits: a violation makes `installGui` return `REJECTED`, and `GuiCheck` names it (`mygui.validation.input_step`, `mygui.validation.input_range_required` or `mygui.validation.input_value`). For a slider (and a progress bar), an omitted `min` counts as 0 and an omitted `max` as 100, so the step and value checks use that range; an integer `text_input` has no such fallback and needs both bounds in the file.
+The authored input rules above are checked like the other file limits: a violation makes `installGui` return `REJECTED`, and `GuiCheck` names it (`mygui.validation.input_step`, `mygui.validation.input_range_required`, `mygui.validation.input_value`, `mygui.validation.input_bounds`, `mygui.validation.slider_range`, `mygui.validation.input_persist` or `mygui.validation.input_length`). For a slider (and a progress bar), an omitted `min` counts as 0 and an omitted `max` as 100, so the step, value and range checks use that range — a single authored bound can already conflict with the default other bound (`slider_range`); an integer `text_input` has no such fallback and needs both bounds in the file. `min`, `max` and `value` must also stay between -2147483647 and 2147483647 (`input_bounds`). `persist: true` is allowed only on a slider, a toggle or an integer `text_input` (`input_persist`). A `text_input`'s non-empty start text must pass that field's own rules, because an untouched field sends it on click: a malformed or out-of-range integer or player name is named `mygui.validation.input_value`, a step mismatch `mygui.validation.input_step`, and an over-long free text `mygui.validation.input_length`.
 
 ## Building a GUI
 
