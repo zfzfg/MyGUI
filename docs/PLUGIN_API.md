@@ -175,6 +175,8 @@ Without an `editPolicy`, or with empty lists, the server refuses every change an
 
 Everything else can't be released: `action`, `bind`, `list`, `stack`, `stackIn`, `type`, `id`, `parent`, element order, GUI `size` and `refresh`. The function stays with your plugin. The server ignores an `editPolicy` a client sends and always uses the one from your file.
 
+An element's `group` needs no release: admins can always change it without any `editPolicy` release for it, because it only groups elements for selection in the editor. Players never see it: the player view strips `group` before sending. A GUI that releases nothing at all still has no editor, as above.
+
 ### Zones
 
 - An admin's elements must lie completely inside a zone's rectangle.
@@ -269,7 +271,7 @@ Do not read `version()` 0 as "no GUI is live": for `CONFLICT` and most `REJECTED
 
 What an update dropped is also shown in the editor when an admin opens the GUI, until the next update.
 
-The merge starts from your new file. A change by an admin survives only if your new `editPolicy` releases that group and the admin really changed it compared to your previous file. Elements with `custom_` stay while they fit a zone of the new file, behind your elements. A draft is merged the same way and stays a draft. Hand-edited files count as the admin's version, so only released fields survive there too.
+The merge starts from your new file. A change by an admin survives only if your new `editPolicy` releases that group and the admin really changed it compared to your previous file. Elements with `custom_` stay while they fit a zone of the new file, behind your elements. A draft is merged the same way and stays a draft. Hand-edited files count as the admin's version, so only released fields survive there too. `group` is not carried over, and no update note says so: the new file's `group` wins silently on an update, even though an admin could change it freely before.
 
 While your plugin runs:
 
