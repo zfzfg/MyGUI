@@ -17,6 +17,7 @@ import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.client.net.ClientSession;
 import io.zfzfg.mygui.client.net.MainPayload;
 import io.zfzfg.mygui.client.screen.EditorScreen;
+import io.zfzfg.mygui.client.screen.EditorSettingsScreen;
 import io.zfzfg.mygui.client.screen.PlayerGuiScreen;
 import io.zfzfg.mygui.client.screen.VersionsScreen;
 import io.zfzfg.mygui.client.ui.EditorLook;
@@ -32,6 +33,7 @@ import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.model.Rect;
 import io.zfzfg.mygui.common.protocol.Envelope;
+import io.zfzfg.mygui.common.Skins;
 import io.zfzfg.mygui.common.protocol.Protocol;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -114,6 +116,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         pluginGui(ctx);
         menuKeyKeepsOldKeyWhenWriteFails(ctx);
         editorSettingsKeepOldFileWhenWriteFails(ctx);
+        settingsSkinPopupUsesKeyboardAndWheel(ctx);
         guiExportKeepsOldFileWhenTempBlocked(ctx);
         rightsAreCheckedOnTheServer(ctx);
         ctx.runOnClient(mc -> mc.disconnect(new TitleScreen(), false));
@@ -1112,6 +1115,63 @@ public class MyGuiE2E implements FabricClientGameTest {
             }
         });
         ctx.waitTicks(5);
+    }
+
+    /**
+     * The GUI-skin popup in the editor settings takes the wheel and the arrow keys, and Enter picks.
+     * Regression: the settings screen forwarded only Escape to its popup and had no scroll handling,
+     * so Down/Enter/wheel did nothing and the skins below the first ten rows were unreachable.
+     * The baseline skin is the server default (the first row), so one Down lands on "flat".
+     */
+    private void settingsSkinPopupUsesKeyboardAndWheel(ClientGameTestContext ctx) {
+        String original = ctx.computeOnClient(mc -> EditorLook.settings().guiSkin);
+        try {
+            ctx.runOnClient(mc -> {
+                EditorLook.settings().guiSkin = null;
+                EditorLook.save();
+                mc.gui.setScreen(new EditorSettingsScreen(new TitleScreen()));
+            });
+            ctx.waitTicks(5);
+            ctx.runOnClient(mc -> {
+                Screen s = mc.gui.screen();
+                int formX = ((Number) readField(s, "formX")).intValue();
+                int formW = ((Number) readField(s, "formW")).intValue();
+                int canvasRowY = ((Number) readField(s, "canvasRowY")).intValue();
+                // The skin row sits 125px below the canvas row: canvas row, four segment rows, two checkboxes.
+                int y = canvasRowY + 125 + 7;
+                int x = formX + 92 + (formW - 92) / 2;
+                s.mouseClicked(new MouseButtonEvent(x, y, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), false);
+                Object popup = readField(s, "popup");
+                if (popup == null || !popup.getClass().getSimpleName().equals("ListPopup"))
+                    throw new AssertionError("the skin button opened no ListPopup: " + popup);
+            });
+            ctx.waitTicks(2);
+            ctx.takeScreenshot("settings_skin_popup");
+            ctx.runOnClient(mc -> {
+                Screen s = mc.gui.screen();
+                s.mouseScrolled(s.width / 2.0, 100, 0, -1);
+                int scroll = ((Number) readField(readField(s, "popup"), "scroll")).intValue();
+                if (scroll != 1) throw new AssertionError("the wheel did not scroll the skin list: scroll=" + scroll);
+            });
+            ctx.runOnClient(mc -> {
+                Screen s = mc.gui.screen();
+                s.keyPressed(new KeyEvent(InputConstants.KEY_DOWN, InputConstants.KEY_DOWN, 0));
+                s.keyPressed(new KeyEvent(InputConstants.KEY_RETURN, 13, 0));
+            });
+            ctx.waitTicks(3);
+            String picked = ctx.computeOnClient(mc -> EditorLook.settings().guiSkin);
+            if (!Skins.FLAT.equals(picked))
+                throw new AssertionError("Down+Enter in the skin popup did not change guiSkin: " + picked);
+            Object popup = ctx.computeOnClient(mc -> readField(mc.gui.screen(), "popup"));
+            if (popup != null) throw new AssertionError("the skin popup stayed open after Enter: " + popup);
+        } finally {
+            ctx.runOnClient(mc -> {
+                EditorLook.settings().guiSkin = original;
+                EditorLook.save();
+                mc.gui.setScreen(null);
+            });
+            ctx.waitTicks(3);
+        }
     }
 
     /**
