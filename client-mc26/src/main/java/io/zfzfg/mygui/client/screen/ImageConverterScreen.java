@@ -313,7 +313,9 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
         int sy = y + size + 18;
         int availH = y + h - sy - 14;
         if (availH < 30 || sourceTex == null) return;
-        ui.text(Tr.c("mygui.converter.source", sourceName, source.w(), source.h()), x, sy, Theme.TEXT_MUTED);
+        // Clipped to the centre column like the preview labels, so a long file name
+        // ends with an ellipsis instead of running into the settings column.
+        ui.text(ui.clip(Tr.c("mygui.converter.source", sourceName, source.w(), source.h()).getString(), w), x, sy, Theme.TEXT_MUTED);
         sy += 11;
         double sc = Math.min((w - 4) / (double) source.w(), availH / (double) source.h());
         srcW = Math.max(1, (int) (source.w() * sc));
