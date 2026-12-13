@@ -165,6 +165,28 @@ class ProvidedGuiTest {
     }
 
     @Test
+    void aDevFileNamingAnotherGuiIsRejected() throws Exception {
+        GuiDefinition other = bundle();
+        other.id = "demo-other";
+        Files.createDirectories(dir.resolve("dev"));
+        Files.writeString(dir.resolve("dev/" + ID + ".json"), GuiCodec.toJson(other));
+        InstallResult rejected = t.server.installDevFile(ID);
+        assertEquals(Status.REJECTED, rejected.status());
+        assertTrue(rejected.problems().getFirst().contains("demo-other"), rejected.problems().toString());
+        assertFalse(t.server.guiIds().contains(ID), "the requested GUI stays absent");
+        assertFalse(t.server.guiIds().contains("demo-other"), "the GUI named in the file is not installed either");
+        assertTrue(t.server.providers().get("demo-other").isEmpty());
+
+        Files.writeString(dir.resolve("dev/" + ID + ".json"), GuiCodec.toJson(bundle()));
+        assertEquals(Status.INSTALLED, t.server.installDevFile(ID).status());
+        GuiDefinition changed = bundle();
+        changed.title = "Changed";
+        Files.writeString(dir.resolve("dev/" + ID + ".json"), GuiCodec.toJson(changed));
+        assertEquals(Status.UPDATED, t.server.installDevFile(ID).status());
+        assertEquals("Changed", live().title);
+    }
+
+    @Test
     void whatAnUpdateDroppedReachesTheEditorAndSurvivesARestart() throws Exception {
         GuiDefinition first = bundle();
         first.editPolicy.defaults = new ArrayList<>(List.of(EditPolicy.TEXT));

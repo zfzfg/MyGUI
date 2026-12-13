@@ -734,7 +734,7 @@ public final class MyGuiServer {
     InstallResult installGui(String owner, String namespace, String json, String pluginVersion, Map<String, String> fragments) {
         if (skipInstall.contains(owner)) return new InstallResult(InstallResult.Status.SKIPPED, 0, List.of());
         try {
-            return install(owner, namespace, json, pluginVersion, fragments);
+            return install(owner, namespace, json, pluginVersion, fragments, null);
         } catch (IOException | GuiCodec.CodecException | RuntimeException e) {
             platform.logger().log(Level.WARNING, "Installing a GUI of " + owner + " failed", e);
             return new InstallResult(InstallResult.Status.REJECTED, 0, List.of("Could not store the GUI: " + e.getMessage()));
@@ -746,12 +746,14 @@ public final class MyGuiServer {
         return new InstallResult(status, 0, problems);
     }
 
-    private InstallResult install(String owner, String namespace, String source, String pluginVersion, Map<String, String> fragments) throws IOException, GuiCodec.CodecException {
+    private InstallResult install(String owner, String namespace, String source, String pluginVersion, Map<String, String> fragments, String expectedId) throws IOException, GuiCodec.CodecException {
         InstallResult.Status rejected = InstallResult.Status.REJECTED, conflict = InstallResult.Status.CONFLICT;
         GuiBundleCheck.Prepared prepared = GuiBundleCheck.prepare(source, namespace, fragments);
         if (!prepared.problems().isEmpty()) return refuse(rejected, owner, prepared.problems());
         String json = prepared.json();
         GuiDefinition base = prepared.gui();
+        if (expectedId != null && !expectedId.equals(base.id))
+            return refuse(rejected, owner, List.of("The id in dev/" + expectedId + ".json is " + base.id + ", not " + expectedId));
         String id = base.id;
 
         GuiAccess access = null;
@@ -856,7 +858,7 @@ public final class MyGuiServer {
         try {
             if (!Files.isRegularFile(file)) return new InstallResult(rejected, 0, List.of("No file at dev/" + id + ".json"));
             if (Files.size(file) > Limits.MAX_GUI_JSON_BYTES) return new InstallResult(rejected, 0, List.of("The file is too large"));
-            return install(owner, namespace, Files.readString(file, StandardCharsets.UTF_8), "dev", extensions.fragments(namespace));
+            return install(owner, namespace, Files.readString(file, StandardCharsets.UTF_8), "dev", extensions.fragments(namespace), id);
         } catch (IOException | GuiCodec.CodecException | RuntimeException e) {
             platform.logger().log(Level.WARNING, "Installing dev/" + id + ".json failed", e);
             return new InstallResult(rejected, 0, List.of("Could not store the GUI: " + e.getMessage()));
