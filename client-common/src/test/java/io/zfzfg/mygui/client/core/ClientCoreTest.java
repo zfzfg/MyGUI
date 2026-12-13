@@ -16,6 +16,8 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -665,6 +667,37 @@ class ClientCoreTest {
         assertFalse(Files.exists(dir.resolve("other.png.tmp")));
         assertTrue(cache.has(hash));
         assertTrue(Files.exists(dir.resolve("note.txt")), "cleanup only touches PNGs and their temp files");
+    }
+
+    @Test
+    void textureCleanupDoesNotLetAnUndeletablePngDirectoryBlockOldEntries(@TempDir Path dir) throws Exception {
+        TextureCache cache = new TextureCache(dir);
+        Path blocked = dir.resolve("a".repeat(64) + ".png");
+        Files.createDirectories(blocked);
+        Files.writeString(blocked.resolve("keep.txt"), "keep");
+        Files.setLastModifiedTime(blocked, FileTime.from(Instant.now().minus(TextureCache.MAX_AGE).minusSeconds(3600)));
+        Path empty = dir.resolve("b".repeat(64) + ".png");
+        Files.createDirectory(empty);
+        Files.setLastModifiedTime(empty, FileTime.from(Instant.now().minus(TextureCache.MAX_AGE).minusSeconds(1800)));
+
+        List<String> oldHashes = new ArrayList<>();
+        for (String content : List.of("old-one", "old-two")) {
+            byte[] data = content.getBytes(StandardCharsets.UTF_8);
+            String hash = io.zfzfg.mygui.common.protocol.Chunks.sha256(data);
+            assertTrue(cache.write(hash, data));
+            Files.setLastModifiedTime(dir.resolve(hash + ".png"), FileTime.from(Instant.now().minus(TextureCache.MAX_AGE).minusSeconds(60)));
+            oldHashes.add(hash);
+        }
+
+        cache.cleanup();
+
+        assertTrue(Files.isDirectory(blocked), "cleanup only deletes regular files");
+        assertEquals("keep", Files.readString(blocked.resolve("keep.txt")));
+        assertTrue(Files.isDirectory(empty), "cleanup only deletes regular files");
+        for (String hash : oldHashes) {
+            assertFalse(cache.has(hash), "one undeletable entry must not stop the rest of the cleanup");
+            assertFalse(Files.exists(dir.resolve(hash + ".png")));
+        }
     }
 
     @Test

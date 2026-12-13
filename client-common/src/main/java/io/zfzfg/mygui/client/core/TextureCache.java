@@ -92,14 +92,22 @@ public final class TextureCache {
                     // One undeletable leftover must not stop the rest of the cleanup.
                 }
             }
-            List<Path> pngs = entries.stream().filter(p -> p.toString().endsWith(".png")).sorted(Comparator.comparing(TextureCache::modified)).toList();
+            List<Path> pngs = entries.stream()
+                    .filter(p -> p.toString().endsWith(".png"))
+                    .filter(Files::isRegularFile)
+                    .sorted(Comparator.comparing(TextureCache::modified))
+                    .toList();
             long total = 0;
             for (Path p : pngs) total += size(p);
             Instant cutoff = Instant.now().minus(MAX_AGE);
             for (Path p : pngs) {
                 if (modified(p).toInstant().isBefore(cutoff) || total > MAX_BYTES) {
-                    total -= size(p);
-                    Files.deleteIfExists(p);
+                    long entrySize = size(p);
+                    try {
+                        if (Files.deleteIfExists(p)) total -= entrySize;
+                    } catch (IOException ignored) {
+                        // One undeletable entry must not stop the rest of the cleanup.
+                    }
                 }
             }
         } catch (IOException ignored) {
