@@ -359,6 +359,7 @@ public final class GuiValidator {
                 break;
             }
         }
+        commandPlaceholders(out, id, a, context);
         rowPlaceholders(out, id, e, gui, a);
         switch (a.type) {
             case CLOSE -> {
@@ -378,6 +379,33 @@ public final class GuiValidator {
             }
             case RUN_PLAYER, RUN_CONSOLE -> run(out, id, a, context.actionExists());
             case CALL -> call(out, id, e, gui, context);
+        }
+    }
+
+    /**
+     * A command only ever fills {@code %player%}, the {@code {input.x}} it reads and, on a list template,
+     * {@code {row.name}}/{@code {row.rank}}. Those are checked elsewhere, so every other {@code {...}}
+     * placeholder would run as literal text. Report it on save with the keys a label gets.
+     * {@code {param.…}}/{@code {ext:…}} are already refused above as {@code command_context}.
+     */
+    private static void commandPlaceholders(List<ValidationIssue> out, String id, Action a, ValidationContext context) {
+        for (String command : a.commands()) {
+            for (String key : Placeholders.extract(command)) {
+                if (key.startsWith("input.") || key.startsWith("row.")
+                        || key.startsWith("param.") || key.startsWith("ext:")) continue;
+                if (Placeholders.isPapi(key)) {
+                    String ident = key.substring(5);
+                    if (context.papiAvailable() != null && !context.papiAvailable().getAsBoolean()) {
+                        out.add(new ValidationIssue(id, "mygui.validation.papi_missing", ident));
+                    } else if (context.papiAllowed() != null && !context.papiAllowed().test(ident)) {
+                        out.add(new ValidationIssue(id, "mygui.validation.papi_not_allowed", ident));
+                    } else {
+                        out.add(new ValidationIssue(id, "mygui.validation.placeholder_unknown", key));
+                    }
+                } else {
+                    out.add(new ValidationIssue(id, "mygui.validation.placeholder_unknown", key));
+                }
+            }
         }
     }
 

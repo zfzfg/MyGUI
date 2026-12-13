@@ -576,6 +576,42 @@ class ValidatorRulesTest {
     }
 
     @Test
+    void commandPlaceholdersAreChecked() {
+        String unknown = "mygui.validation.placeholder_unknown";
+        // Commands only fill %player%, {input.x} and (in a list) {row.name}/{row.rank}, so any other
+        // placeholder would run as literal text instead of being reported on save like in a label
+        rejected(unknown, reading("give {bogus}"));
+        rejected(unknown, reading("give a").andThen(g -> g.elements.getLast().action.more = List.of("give {bogus}")));
+        rejected(unknown, reading("give {online}"));
+        rejected(unknown, g -> {
+            Element button = new Element("b", ElementType.BUTTON, new Rect(0, 20, 10, 10));
+            button.action = new Action(ActionType.RUN_CONSOLE, null);
+            button.action.command = "give {bogus}";
+            button.action.permission = "a.b";
+            g.elements.add(button);
+        });
+        ValidationContext denied = new ValidationContext(null, null, () -> true, p -> false, null, null, null);
+        GuiDefinition deniedCommand = gui();
+        reading("give {papi:secret_thing}").accept(deniedCommand);
+        assertEquals(List.of("mygui.validation.papi_not_allowed"),
+                GuiValidator.validate(deniedCommand, denied).stream().map(ValidationIssue::key).toList());
+        GuiDefinition deniedChain = gui();
+        reading("give a").andThen(g -> g.elements.getLast().action.more = List.of("give {papi:secret_thing}")).accept(deniedChain);
+        assertEquals(List.of("mygui.validation.papi_not_allowed"),
+                GuiValidator.validate(deniedChain, denied).stream().map(ValidationIssue::key).toList());
+        // Even an allowed papi value never fills in a command, so it is reported too
+        GuiDefinition allowedCommand = gui();
+        reading("give {papi:secret_thing}").accept(allowedCommand);
+        assertEquals(List.of(unknown),
+                GuiValidator.validate(allowedCommand, new ValidationContext(null, null, () -> true, p -> true, null, null, null))
+                        .stream().map(ValidationIssue::key).toList());
+        accepted(reading("give %player% diamond"));
+        accepted(rowButton("give {row.name}"));
+        accepted(rowButton("give {row.name}").andThen(g -> g.elements.getLast().action.more = List.of("give %player% {row.rank}")));
+        accepted(SLIDER.andThen(reading("give %player% {input.e}")));
+    }
+
+    @Test
     void aTypoGetsASuggestion() {
         ValidationIssue typo = GuiValidator.validate(withText("{onlin}"), null, null).getFirst();
         assertEquals("mygui.validation.placeholder_meant", typo.key());
