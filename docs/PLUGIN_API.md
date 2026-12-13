@@ -70,7 +70,7 @@ InstallResult result = extension.installGui(json, plugin.getPluginMeta().getVers
 
 A button with `"type": "call"` and `"ref": "demo:bump"` runs your handler. The id matches `[a-z0-9_]{1,32}`. Ids are unique per extension across `action()` and `asyncAction()`: registering the same id twice, in either order, throws `IllegalArgumentException`, and the first registration stays.
 
-`ActionInfo(label, description, permission)` is what the editor shows. A click runs the handler only when the clicker has both permissions that are set: the `ActionInfo` permission and the button's own `permission` from the GUI file. A null or blank `ActionInfo` permission counts as none, so anyone with access to the GUI may click unless the button sets its own permission. A creator who adds the action to a button needs the `ActionInfo` permission or, when that permission is null or blank, `mygui.command.console`; the creator does not need the button's own permission.
+`ActionInfo(label, description, permission)` is what the editor shows. A null `label` is shown as the action ref, and a null `description` is omitted in the editor. A click runs the handler only when the clicker has both permissions that are set: the `ActionInfo` permission and the button's own `permission` from the GUI file. A null or blank `ActionInfo` permission counts as none, so anyone with access to the GUI may click unless the button sets its own permission. A creator who adds the action to a button needs the `ActionInfo` permission or, when that permission is null or blank, `mygui.command.console`; the creator does not need the button's own permission.
 
 ```java
 private ClickResult bump(ClickContext click) {
