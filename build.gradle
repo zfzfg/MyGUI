@@ -124,7 +124,7 @@ tasks.register('checkLang') {
         def sources = sourceDirs.collectMany { dir -> fileTree(dir) { include '**/*.java' }.files }
         // Every translation key in the code exists. A key that ends in a dot is the start of a built name.
         def serverSideOnly = ['mygui.error.no_mod']
-        def usedKeys = sources.collectMany { f -> (f.getText('UTF-8') =~ /"(mygui\.[a-z0-9_.]+)"/).collect { it[1] } }.toSet()
+        def usedKeys = sources.collectMany { f -> (f.getText('UTF-8') =~ /"(mygui\.[a-zA-Z0-9_.]+)"/).collect { it[1] } }.toSet()
         usedKeys.findAll { !it.endsWith('.') && !permissions.contains(it) && !serverSideOnly.contains(it) && !enLang.containsKey(it) }
                 .each { problems << "code: $it is not in en_us.json" }
 
