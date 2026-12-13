@@ -56,8 +56,8 @@ public final class VersionsScreen extends Screen implements ClientSession.Listen
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partial) {
         g.fill(0, 0, width, height, Theme.BG);
         ui.begin(g, mouseX, mouseY);
-        ui.text(Tr.c("mygui.versions.title", guiId), 8, 8, Theme.TEXT);
-        ui.button(width - 70, 4, 62, 14, Tr.c("mygui.versions.back"), Ui.Kind.GHOST, true, null, this::back);
+        ui.text(ui.clip(Tr.c("mygui.versions.title", guiId).getString(), VersionsRowLayout.titleWidth(width)), VersionsRowLayout.TITLE_X, 8, Theme.TEXT);
+        ui.button(VersionsRowLayout.backButtonX(width), 4, VersionsRowLayout.BACK_BUTTON_W, 14, Tr.c("mygui.versions.back"), Ui.Kind.GHOST, true, null, this::back);
         if (ClientSession.isCreator() || ClientSession.canManage()) {
             int old = countOld();
             ui.button(8, 24, 150, 14, Tr.c("mygui.versions.delete_old"), Ui.Kind.DANGER, old > 0, null, () -> confirmOld(old));
@@ -94,7 +94,8 @@ public final class VersionsScreen extends Screen implements ClientSession.Listen
         int commands = changes.has("commands") ? changes.get("commands").getAsInt() : 0;
         ui.g.fill(6, y, width - 6, y + layout.rowHeight(), Theme.SURFACE);
         ui.g.outline(6, y, width - 12, layout.rowHeight(), live ? Theme.ACCENT : Theme.LINE);
-        ui.text("v" + version + "  " + ui.clip(message, 220), 12, y + 4, Theme.TEXT);
+        String prefix = "v" + version + "  ";
+        ui.text(prefix + ui.clip(message, VersionsRowLayout.messageWidth(font.width(prefix))), VersionsRowLayout.ROW_TEXT_X, y + 4, Theme.TEXT);
         // At scaled widths 320/341 the column at TEXT_X is narrower than the changes
         // text; clipping ends it with an ellipsis at the right margin instead of the edge.
         int rightTextW = VersionsRowLayout.rightTextWidth(width);

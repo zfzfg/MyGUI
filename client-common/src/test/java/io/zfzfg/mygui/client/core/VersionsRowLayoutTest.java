@@ -20,6 +20,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * near x=380 and be cut by the screen edge, so {@link VersionsRowLayout#rightTextWidth}
  * limits them to the right margin and the caller clips with an ellipsis; at 480 they
  * fit in full and at 640 and above nothing changes.
+ *
+ * <p>The title and the version message clip before their neighbours on the same line:
+ * the back button at width-70 and the released column at x=240. The widths are measured
+ * in the game font: the German title with a valid 32-character id of wide letters is
+ * 268px, and the {@code v12} prefix with two spaces is 26px. At 320 and 341 the title
+ * limit cuts the 268px title (the caller then draws it with an ellipsis); at 480 it
+ * fits in full. A long message ends {@link VersionsRowLayout#GAP} before the released
+ * column at every width; at 480 a message within the limit is unclipped as before.
  */
 class VersionsRowLayoutTest {
     private static final int[] DE = {54, 108, 66, 54};
@@ -31,6 +39,9 @@ class VersionsRowLayoutTest {
     private static final int EN_CHANGES_W = EN_TEXTS_RIGHT - VersionsRowLayout.TEXT_X;
     private static final int DE_RELEASED_W = 11 * 6;
     private static final int EN_RELEASED_W = 8 * 6;
+    /** Widest valid title (DE, 32 wide letters) and the "v12  " prefix, measured in the game font. */
+    private static final int WIDE_TITLE_W = 268;
+    private static final int PREFIX_V12_W = 26;
 
     private static VersionsRowLayout.Layout layout(int[] widths, int textsRight, int screenW) {
         return VersionsRowLayout.layout(screenW, widths, textsRight);
@@ -165,6 +176,73 @@ class VersionsRowLayoutTest {
         assertStacked(EN, EN_TEXTS_RIGHT, 341);
         assertStacked(new int[] {54}, DE_TEXTS_RIGHT, 320);
         assertStacked(new int[] {54}, DE_TEXTS_RIGHT, 341);
+    }
+
+    @Test
+    void titleEndsBeforeTheBackButtonAt320And341() {
+        assertEquals(250, VersionsRowLayout.backButtonX(320), "the back button keeps its old place");
+        assertEquals(271, VersionsRowLayout.backButtonX(341));
+        for (int screenW : new int[] {320, 341}) {
+            int limit = VersionsRowLayout.titleWidth(screenW);
+            assertEquals(VersionsRowLayout.backButtonX(screenW) - VersionsRowLayout.GAP,
+                    VersionsRowLayout.TITLE_X + limit,
+                    "the title limit ends a gap before the back button at " + screenW);
+            // The caller clips the title to the limit, so it ends with an ellipsis
+            // (a cut title) before the button instead of running under it.
+            assertTrue(limit < WIDE_TITLE_W, "the widest title is cut at " + screenW);
+            int drawnEnd = VersionsRowLayout.TITLE_X + Math.min(WIDE_TITLE_W, limit);
+            assertTrue(drawnEnd <= VersionsRowLayout.backButtonX(screenW) - VersionsRowLayout.GAP,
+                    "a clipped 268px title ends at " + drawnEnd + " at width " + screenW);
+            assertTrue(VersionsRowLayout.TITLE_X + WIDE_TITLE_W > VersionsRowLayout.backButtonX(screenW),
+                    "unclipped, the title would run under the button at " + screenW);
+        }
+        assertEquals(238, VersionsRowLayout.titleWidth(320));
+        assertEquals(259, VersionsRowLayout.titleWidth(341));
+    }
+
+    @Test
+    void titleFitsInFullAt480() {
+        int limit = VersionsRowLayout.titleWidth(480);
+        assertEquals(398, limit);
+        assertTrue(limit >= WIDE_TITLE_W, "the widest valid title stays unclipped at 480");
+        assertEquals(VersionsRowLayout.TITLE_X + WIDE_TITLE_W,
+                VersionsRowLayout.TITLE_X + Math.min(WIDE_TITLE_W, limit),
+                "the widest title ends exactly where it always did at 480");
+    }
+
+    @Test
+    void longMessageEndsBeforeTheReleasedColumn() {
+        // The old fixed 220px clip after the 26px "v12  " prefix ended at x=258,
+        // 18px under the released column at x=240, at any width.
+        assertEquals(198, VersionsRowLayout.messageWidth(PREFIX_V12_W));
+        for (int prefixW : new int[] {14, PREFIX_V12_W, 32, 40}) {
+            int limit = VersionsRowLayout.messageWidth(prefixW);
+            int drawnEnd = VersionsRowLayout.ROW_TEXT_X + prefixW + limit;
+            assertTrue(drawnEnd <= VersionsRowLayout.TEXT_X - VersionsRowLayout.GAP,
+                    "a long message after a " + prefixW + "px prefix ends at " + drawnEnd);
+            assertTrue(drawnEnd < VersionsRowLayout.TEXT_X,
+                    "a long message stays clear of the released column at " + prefixW + "px prefix");
+            assertTrue(limit >= 1, "the message clip never vanishes at " + prefixW + "px prefix");
+        }
+        // A wider version number leaves the message less room, never negative room.
+        assertEquals(1, VersionsRowLayout.messageWidth(1000));
+    }
+
+    @Test
+    void fittingMessageStaysUnclippedAt480() {
+        int limit = VersionsRowLayout.messageWidth(PREFIX_V12_W);
+        // A message within the limit draws in full, exactly as under the old clip.
+        for (int messageW : new int[] {0, 80, limit}) {
+            int drawnEnd = VersionsRowLayout.ROW_TEXT_X + PREFIX_V12_W + Math.min(messageW, limit);
+            assertEquals(VersionsRowLayout.ROW_TEXT_X + PREFIX_V12_W + messageW, drawnEnd,
+                    "a " + messageW + "px message is unclipped at 480");
+        }
+        // The limit is tighter than the old 220px only where the old clip ran under
+        // the released column; short rows at 480 therefore look exactly as before.
+        assertTrue(limit < 220, "the limit cuts the old overlap");
+        assertEquals(VersionsRowLayout.TEXT_X - VersionsRowLayout.GAP,
+                VersionsRowLayout.ROW_TEXT_X + PREFIX_V12_W + limit,
+                "a clipped message ends a gap before the released column");
     }
 
     @Test
