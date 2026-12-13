@@ -82,7 +82,11 @@ public final class EnvelopeCodec {
                 throw new ProtocolException("invalid header");
             id = idField.getAsString();
         }
-        JsonObject body = root.has("body") && root.get("body").isJsonObject() ? root.getAsJsonObject("body") : new JsonObject();
+        JsonObject body = new JsonObject();
+        if (root.has("body")) {
+            if (!root.get("body").isJsonObject()) throw new ProtocolException("invalid body");
+            body = root.getAsJsonObject("body");
+        }
         if (t.length() > 64 || (id != null && id.length() > 64)) throw new ProtocolException("header too long");
         return new Envelope(p, t, id, body);
     }

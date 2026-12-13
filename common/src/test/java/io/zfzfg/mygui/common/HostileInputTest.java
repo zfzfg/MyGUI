@@ -104,8 +104,13 @@ class HostileInputTest {
                 "{\"p\":\"7\",\"t\":\"x\"}", "{\"p\":7.9,\"t\":\"x\"}", "{\"p\":true,\"t\":\"x\"}", "{\"p\":null,\"t\":\"x\"}",
                 "{\"p\":9999999999,\"t\":\"x\"}", "{\"p\":1e999,\"t\":\"x\"}",
                 "{\"p\":7,\"t\":7}", "{\"p\":7,\"t\":true}", "{\"p\":7,\"t\":[]}",
-                "{\"p\":7,\"t\":\"x\",\"id\":7}", "{\"p\":7,\"t\":\"x\",\"id\":true}", "{\"p\":7,\"t\":\"x\",\"id\":null}", "{\"p\":7,\"t\":\"x\",\"id\":[]}"})
+                "{\"p\":7,\"t\":\"x\",\"id\":7}", "{\"p\":7,\"t\":\"x\",\"id\":true}", "{\"p\":7,\"t\":\"x\",\"id\":null}", "{\"p\":7,\"t\":\"x\",\"id\":[]}",
+                "{\"p\":7,\"t\":\"hello\",\"body\":[]}", "{\"p\":7,\"t\":\"hello\",\"body\":\"x\"}", "{\"p\":7,\"t\":\"hello\",\"body\":null}",
+                "{\"p\":7,\"t\":\"hello\",\"body\":42}", "{\"p\":7,\"t\":\"hello\",\"body\":true}"})
             assertThrows(EnvelopeCodec.ProtocolException.class, () -> EnvelopeCodec.decode(plainPacket(json), Limits.MAX_SERVERBOUND_PACKET), json);
+        // An absent body still decodes to an empty object, as does an object body.
+        assertDoesNotThrow(() -> assertTrue(EnvelopeCodec.decode(plainPacket("{\"p\":7,\"t\":\"hello\"}"), Limits.MAX_SERVERBOUND_PACKET).body().isEmpty()));
+        assertDoesNotThrow(() -> assertTrue(EnvelopeCodec.decode(plainPacket("{\"p\":7,\"t\":\"hello\",\"body\":{}}"), Limits.MAX_SERVERBOUND_PACKET).body().isEmpty()));
     }
 
     @Test
