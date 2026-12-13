@@ -172,7 +172,9 @@ public final class VersionStore {
     }
 
     private static void addProblem(Map<String, List<String>> problems, String root, String problem) {
-        problems.computeIfAbsent(root, k -> new ArrayList<>()).add(problem);
+        // Folder phase, rebuild and adopt can hit the same failure; report each problem once.
+        List<String> reported = problems.computeIfAbsent(root, k -> new ArrayList<>());
+        if (!reported.contains(problem)) reported.add(problem);
     }
 
     private void adopt(String id, GuiStore guis, Map<String, List<String>> problems) throws IOException {

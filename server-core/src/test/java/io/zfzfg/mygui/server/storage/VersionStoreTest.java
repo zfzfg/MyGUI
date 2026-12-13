@@ -835,6 +835,59 @@ class VersionStoreTest {
         assertTrue(Files.isDirectory(folder().resolve("index.json.tmp")), "the blocking directory stays untouched");
     }
 
+    /** An unreadable history folder fails folder, rebuild and adopt for the same GUI; each problem is reported only once. */
+    @Test
+    void unreadableHistoryFolderIsReportedOnce() throws Exception {
+        release("one");
+        draft("two");
+        GuiDefinition zeta = gui("zeta title");
+        zeta.id = "zeta";
+        guis.save(zeta);
+        Path folder = folder();
+        byte[] one = Files.readAllBytes(folder.resolve("1.json"));
+        byte[] two = Files.readAllBytes(folder.resolve("2.json"));
+        byte[] index = Files.readAllBytes(folder.resolve("index.json"));
+        PosixFileAttributeView view = Files.getFileAttributeView(folder, PosixFileAttributeView.class);
+        Assumptions.assumeTrue(view != null, "POSIX permissions are needed to make the folder unreadable");
+        Set<PosixFilePermission> writable = view.readAttributes().permissions();
+        Set<PosixFilePermission> unreadable = EnumSet.copyOf(writable);
+        unreadable.remove(PosixFilePermission.OWNER_READ);
+        unreadable.remove(PosixFilePermission.GROUP_READ);
+        unreadable.remove(PosixFilePermission.OTHERS_READ);
+        view.setPermissions(unreadable);
+        try {
+            // Root ignores the mode bits, so only keep the test where the folder really cannot be listed.
+            boolean isUnreadable;
+            try (var listing = Files.list(folder)) {
+                listing.toList();
+                isUnreadable = false;
+            } catch (IOException e) {
+                isUnreadable = true;
+            }
+            Assumptions.assumeTrue(isUnreadable, "an unreadable folder does not block listing here");
+
+            List<String> problems = restart();
+
+            assertEquals(List.of("shop/index.json", "shop versions"), problems);
+            assertFalse(versions.has("shop"), "the unreadable history does not load");
+            assertEquals(0, versions.versionCount("shop"));
+            assertEquals("one", guis.get("shop").orElseThrow().title, "the released GUI itself still loads");
+            assertEquals(1, versions.versionCount("zeta"), "adoption still runs for other GUIs");
+            assertEquals("zeta title", versions.released("zeta").orElseThrow().title);
+        } finally {
+            view.setPermissions(writable);
+        }
+
+        assertArrayEquals(one, Files.readAllBytes(folder.resolve("1.json")), "the unreadable history stays untouched");
+        assertArrayEquals(two, Files.readAllBytes(folder.resolve("2.json")));
+        assertArrayEquals(index, Files.readAllBytes(folder.resolve("index.json")));
+        assertFalse(Files.exists(folder.resolve("3.json")));
+        try (var files = Files.list(folder)) {
+            assertEquals(List.of("1.json", "2.json", "index.json"),
+                    files.map(f -> f.getFileName().toString()).sorted().toList(), "no rebuild leftovers");
+        }
+    }
+
     @Test
     void unreadableVersionFileStillBlocksItsNumberAfterARebuild() throws Exception {
         release("one");
