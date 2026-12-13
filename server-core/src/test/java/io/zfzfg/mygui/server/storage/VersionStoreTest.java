@@ -290,6 +290,44 @@ class VersionStoreTest {
         assertEquals(Integer.valueOf(2), versions.releasedNumber("shop"));
     }
 
+    /** A missing index whose rebuild cannot write is reported once, not again as a broken index. */
+    @Test
+    void missingIndexThatCannotBeRebuiltIsReportedOnce() throws Exception {
+        release("one");
+        release("two");
+        byte[] one = Files.readAllBytes(folder().resolve("1.json"));
+        byte[] two = Files.readAllBytes(folder().resolve("2.json"));
+        Files.delete(folder().resolve("index.json"));
+        Files.createDirectory(folder().resolve("index.json.tmp"));
+
+        Logger log = Logger.getLogger("test-missing-index-rebuild");
+        log.setUseParentHandlers(false);
+        List<String> warnings = Collections.synchronizedList(new ArrayList<>());
+        Handler handler = new Handler() {
+            @Override public void publish(LogRecord record) { warnings.add(record.getMessage()); }
+            @Override public void flush() {}
+            @Override public void close() {}
+        };
+        log.addHandler(handler);
+        List<String> problems;
+        try {
+            GuiStore freshGuis = new GuiStore(root.resolve("guis"), log);
+            freshGuis.loadAll();
+            versions = new VersionStore(root.resolve("versions"), log);
+            problems = versions.loadAndAdopt(freshGuis);
+        } finally {
+            log.removeHandler(handler);
+        }
+
+        assertEquals(List.of("shop/index.json", "shop versions"), problems);
+        assertTrue(warnings.contains("Version index shop is missing and gets rebuilt"), warnings.toString());
+        assertTrue(warnings.stream().noneMatch(w -> w != null && w.contains("is broken")), warnings.toString());
+        assertArrayEquals(one, Files.readAllBytes(folder().resolve("1.json")));
+        assertArrayEquals(two, Files.readAllBytes(folder().resolve("2.json")));
+        assertFalse(Files.exists(folder().resolve("3.json")), "adopt must not add a version to an unreadable history");
+        assertTrue(Files.isDirectory(folder().resolve("index.json.tmp")), "the blocking directory stays untouched");
+    }
+
     @Test
     void unreadableVersionFileStillBlocksItsNumberAfterARebuild() throws Exception {
         release("one");
@@ -315,7 +353,7 @@ class VersionStoreTest {
 
         List<String> problems = restart();
 
-        assertTrue(problems.contains("shop/index.json") || problems.contains("shop versions"), problems.toString());
+        assertEquals(List.of("shop/index.json", "shop versions"), problems);
         assertEquals("one", GuiCodec.fromJson(Files.readString(folder().resolve("1.json"))).title);
         assertEquals("two", GuiCodec.fromJson(Files.readString(folder().resolve("2.json"))).title);
         assertFalse(Files.exists(folder().resolve("3.json")), "adopt must not pile a duplicate version onto an unreadable history");

@@ -121,7 +121,7 @@ public final class VersionStore {
                     } else if (!versionNumbers(folder).isEmpty()) {
                         problems.add(id + "/index.json");
                         log.warning("Version index " + id + " is missing and gets rebuilt");
-                        rebuild(id, folder, guis);
+                        rebuildOrSkip(id, folder, guis, problems);
                     }
                 } catch (RuntimeException | IOException e) {
                     problems.add(id + "/index.json");
