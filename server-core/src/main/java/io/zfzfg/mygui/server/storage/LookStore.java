@@ -8,6 +8,7 @@ import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.Skins;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -218,8 +219,7 @@ public final class LookStore {
 
     private static Look parse(String json) {
         JsonObject root = JsonParser.parseString(json).getAsJsonObject();
-        if (root.has("schema") && !root.get("schema").isJsonNull() && root.get("schema").getAsInt() != SCHEMA)
-            throw new IllegalStateException("schema");
+        if (!schemaIsCurrent(root)) throw new IllegalStateException("schema");
         return new Look(optionalId(root, "alias"), optionalId(root, "group"), optionalSkin(root, "skin"));
     }
 
@@ -237,5 +237,17 @@ public final class LookStore {
         String value = root.get(key).getAsString();
         if (!Skins.isValid(value)) throw new IllegalStateException(key);
         return value;
+    }
+
+    /** A missing or null schema is a legacy file. Anything else must be integral and current. */
+    private static boolean schemaIsCurrent(JsonObject root) {
+        if (!root.has("schema") || root.get("schema").isJsonNull()) return true;
+        if (!(root.get("schema") instanceof JsonPrimitive field) || !field.isNumber()) return false;
+        try {
+            var value = new BigDecimal(field.getAsNumber().toString());
+            return value.stripTrailingZeros().scale() <= 0 && value.intValueExact() == SCHEMA;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 }

@@ -7,6 +7,7 @@ import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Ids;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -99,8 +100,7 @@ public final class GuiMetaStore {
 
     private static GuiAccess parse(String json) {
         JsonObject root = JsonParser.parseString(json).getAsJsonObject();
-        if (root.has("schema") && !root.get("schema").isJsonNull() && root.get("schema").getAsInt() != SCHEMA)
-            throw new IllegalStateException("schema");
+        if (!schemaIsCurrent(root)) throw new IllegalStateException("schema");
         JsonObject open = root.getAsJsonObject("open");
         if (open == null || !open.has("mode")) throw new IllegalStateException("open");
         String permission = null;
@@ -112,5 +112,17 @@ public final class GuiMetaStore {
         GuiAccess access = GuiAccess.parse(open.get("mode").getAsString(), permission);
         if (access == null) throw new IllegalStateException("mode");
         return access;
+    }
+
+    /** A missing or null schema is a legacy file. Anything else must be integral and current. */
+    private static boolean schemaIsCurrent(JsonObject root) {
+        if (!root.has("schema") || root.get("schema").isJsonNull()) return true;
+        if (!(root.get("schema") instanceof JsonPrimitive field) || !field.isNumber()) return false;
+        try {
+            var value = new BigDecimal(field.getAsNumber().toString());
+            return value.stripTrailingZeros().scale() <= 0 && value.intValueExact() == SCHEMA;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 }

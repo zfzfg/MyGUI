@@ -1432,4 +1432,174 @@ class SmallStoresTest {
         assertFalse(store.isBroken());
         assertEquals("5", store.title("economy"), "a JSON string that reads as a number still loads");
     }
+
+    @Test
+    void nonIntegralSchemaInAnAccessFileLoadsAsBroken() throws Exception {
+        Files.writeString(dir.resolve("strschema.meta.json"), "{\"schema\":\"1\",\"open\":{\"mode\":\"all\"}}");
+        Files.writeString(dir.resolve("fracschema.meta.json"), "{\"schema\":1.9,\"open\":{\"mode\":\"all\"}}");
+        Files.writeString(dir.resolve("boolschema.meta.json"), "{\"schema\":true,\"open\":{\"mode\":\"all\"}}");
+        Files.writeString(dir.resolve("nullschema.meta.json"), "{\"schema\":null,\"open\":{\"mode\":\"all\"}}");
+        Files.writeString(dir.resolve("current.meta.json"), "{\"schema\":1,\"open\":{\"mode\":\"all\"}}");
+        GuiMetaStore store = new GuiMetaStore(dir, Logger.getAnonymousLogger());
+
+        List<String> problems = store.loadAll();
+
+        assertEquals(3, problems.size(), problems.toString());
+        for (String id : List.of("strschema", "fracschema", "boolschema")) {
+            assertTrue(store.isBroken(id), id);
+            assertEquals(GuiAccess.ADMIN, store.access(id), id + " stays closed");
+            assertTrue(store.has(id), id);
+            assertThrows(IOException.class, () -> store.save(id, GuiAccess.ALL), id);
+        }
+        assertEquals("{\"schema\":\"1\",\"open\":{\"mode\":\"all\"}}",
+                Files.readString(dir.resolve("strschema.meta.json")), "the broken file stays in place");
+        assertEquals("{\"schema\":1.9,\"open\":{\"mode\":\"all\"}}",
+                Files.readString(dir.resolve("fracschema.meta.json")), "the broken file stays in place");
+        assertFalse(store.isBroken("nullschema"), "a null schema still loads as a legacy file");
+        assertEquals(GuiAccess.ALL, store.access("nullschema"));
+        assertFalse(store.isBroken("current"));
+    }
+
+    @Test
+    void nonIntegralSchemaInALookFileLoadsAsBroken() throws Exception {
+        Path lookDir = dir.resolve("look");
+        Files.createDirectories(lookDir);
+        Files.writeString(lookDir.resolve("strschema.json"), "{\"schema\":\"1\",\"alias\":\"store\"}");
+        Files.writeString(lookDir.resolve("fracschema.json"), "{\"schema\":1.9,\"alias\":\"bank\"}");
+        Files.writeString(lookDir.resolve("boolschema.json"), "{\"schema\":true,\"alias\":\"vault\"}");
+        Files.writeString(lookDir.resolve("nullschema.json"), "{\"schema\":null,\"alias\":\"shop\"}");
+        Files.writeString(lookDir.resolve("current.json"), "{\"schema\":1,\"alias\":\"good\"}");
+        LookStore store = new LookStore(lookDir, Logger.getAnonymousLogger());
+
+        List<String> problems = store.loadAll();
+
+        assertEquals(3, problems.size(), problems.toString());
+        for (String id : List.of("strschema", "fracschema", "boolschema")) {
+            assertTrue(store.isBroken(id), id);
+            assertTrue(store.get(id).empty(), id);
+            assertThrows(IOException.class, () -> store.save(id, LookStore.Look.EMPTY), id);
+        }
+        assertNull(store.aliasOwner("store"), "a broken file must not give an active alias");
+        assertEquals("strschema", store.brokenAliasOwner("store"),
+                "a broken file still claims its string alias, as with schema 99");
+        assertEquals("{\"schema\":\"1\",\"alias\":\"store\"}",
+                Files.readString(lookDir.resolve("strschema.json")), "the broken file stays in place");
+        assertEquals("{\"schema\":1.9,\"alias\":\"bank\"}",
+                Files.readString(lookDir.resolve("fracschema.json")), "the broken file stays in place");
+        assertFalse(store.isBroken("nullschema"), "a null schema still loads as a legacy file");
+        assertEquals("shop", store.get("nullschema").alias());
+        assertFalse(store.isBroken("current"));
+        assertEquals("good", store.get("current").alias());
+    }
+
+    @Test
+    void nonIntegralSchemaInTheGroupFileLoadsAsBroken() throws Exception {
+        Path file = dir.resolve("groups.json");
+        GroupStore store = new GroupStore(file, Logger.getAnonymousLogger());
+        for (String schema : List.of("\"1\"", "1.9", "true")) {
+            String content = "{\"schema\":" + schema + ",\"groups\":{\"economy\":\"Shop\"}}";
+            Files.writeString(file, content);
+            assertEquals(List.of("groups.json"), store.loadAll(), schema);
+            assertTrue(store.isBroken(), schema);
+            assertFalse(store.known("economy"), schema);
+            assertThrows(IOException.class, () -> store.create("other", "Other"), schema);
+            assertEquals(content, Files.readString(file), "the broken file stays in place");
+        }
+        for (String content : List.of(
+                "{\"schema\":null,\"groups\":{\"economy\":\"Shop\"}}",
+                "{\"groups\":{\"economy\":\"Shop\"}}",
+                "{\"schema\":1,\"groups\":{\"economy\":\"Shop\"}}")) {
+            Files.writeString(file, content);
+            assertEquals(List.of(), store.loadAll(), content);
+            assertFalse(store.isBroken(), content);
+            assertEquals("Shop", store.title("economy"), content);
+        }
+    }
+
+    @Test
+    void nonIntegralSchemaInAnItemBindingLoadsAsBroken() throws Exception {
+        Path itemDir = dir.resolve("items");
+        Files.createDirectories(itemDir);
+        Files.writeString(itemDir.resolve("stone.json"), "{\"schema\":\"1\",\"gui\":\"shop\"}");
+        Files.writeString(itemDir.resolve("dirt.json"), "{\"schema\":1.9,\"gui\":\"bank\"}");
+        Files.writeString(itemDir.resolve("sand.json"), "{\"schema\":true,\"gui\":\"vault\"}");
+        Files.writeString(itemDir.resolve("apple.json"), "{\"schema\":null,\"gui\":\"good\"}");
+        Files.writeString(itemDir.resolve("banana.json"), "{\"schema\":1,\"gui\":\"current\"}");
+        ItemBindingStore store = new ItemBindingStore(itemDir, Logger.getAnonymousLogger());
+
+        List<String> problems = store.loadAll();
+
+        assertEquals(3, problems.size(), problems.toString());
+        for (String material : List.of("stone", "dirt", "sand")) {
+            assertTrue(store.isBroken(material), material);
+            assertNull(store.guiOf(material), material);
+        }
+        assertEquals("{\"schema\":\"1\",\"gui\":\"shop\"}",
+                Files.readString(itemDir.resolve("stone.json")), "the broken file stays in place");
+        assertEquals("{\"schema\":1.9,\"gui\":\"bank\"}",
+                Files.readString(itemDir.resolve("dirt.json")), "the broken file stays in place");
+        assertEquals("{\"schema\":true,\"gui\":\"vault\"}",
+                Files.readString(itemDir.resolve("sand.json")), "the broken file stays in place");
+        assertFalse(store.isBroken("apple"), "a null schema still loads as a legacy file");
+        assertEquals("good", store.guiOf("apple"));
+        assertFalse(store.isBroken("banana"));
+        assertEquals("current", store.guiOf("banana"));
+    }
+
+    @Test
+    void nonIntegralSchemaInAMenuKeyFileLoadsAsBroken() throws Exception {
+        Path guiDir = dir.resolve("keys").resolve("gui");
+        Files.createDirectories(guiDir);
+        Files.writeString(guiDir.resolve("strschema.json"),
+                "{\"schema\":\"1\",\"key\":\"key.keyboard.r\",\"modifiers\":[]}");
+        Files.writeString(guiDir.resolve("fracschema.json"),
+                "{\"schema\":1.9,\"key\":\"key.keyboard.t\",\"modifiers\":[]}");
+        Files.writeString(guiDir.resolve("boolschema.json"),
+                "{\"schema\":true,\"key\":\"key.keyboard.g\",\"modifiers\":[]}");
+        Files.writeString(guiDir.resolve("nullschema.json"),
+                "{\"schema\":null,\"key\":\"key.keyboard.h\",\"modifiers\":[]}");
+        Files.writeString(guiDir.resolve("current.json"),
+                "{\"schema\":1,\"key\":\"key.keyboard.y\",\"modifiers\":[]}");
+        KeyBindingStore store = new KeyBindingStore(dir.resolve("keys"), Logger.getAnonymousLogger());
+
+        List<String> problems = store.loadAll();
+
+        assertEquals(3, problems.size(), problems.toString());
+        for (String id : List.of("strschema", "fracschema", "boolschema")) {
+            assertTrue(store.isBroken(MenuKey.GUI, id), id);
+            assertNull(store.get(MenuKey.GUI, id), id);
+            assertNotNull(store.bind(MenuKey.GUI, id, MenuKey.chord("key.keyboard.b", List.of(), false)),
+                    id + ": a broken file is not overwritten");
+        }
+        assertEquals("{\"schema\":\"1\",\"key\":\"key.keyboard.r\",\"modifiers\":[]}",
+                Files.readString(guiDir.resolve("strschema.json")), "the broken file stays in place");
+        assertEquals("{\"schema\":1.9,\"key\":\"key.keyboard.t\",\"modifiers\":[]}",
+                Files.readString(guiDir.resolve("fracschema.json")), "the broken file stays in place");
+        assertFalse(store.isBroken(MenuKey.GUI, "nullschema"), "a null schema still loads as a legacy file");
+        assertEquals("key.keyboard.h", store.get(MenuKey.GUI, "nullschema").chord().key());
+        assertFalse(store.isBroken(MenuKey.GUI, "current"));
+        assertEquals("key.keyboard.y", store.get(MenuKey.GUI, "current").chord().key());
+    }
+
+    @Test
+    void nonIntegralSchemaInServerJsonKeepsMenuKeysOff() throws Exception {
+        Path file = dir.resolve("server.json");
+        ServerIdentity identity = new ServerIdentity(file, Logger.getAnonymousLogger());
+        String id = UUID.randomUUID().toString();
+        for (String schema : List.of("\"1\"", "1.9", "true")) {
+            String content = "{\"schema\":" + schema + ",\"id\":\"" + id + "\"}";
+            Files.writeString(file, content);
+            assertEquals(List.of("server.json"), identity.load(), schema);
+            assertNull(identity.id(), schema + ": menu keys stay off");
+            assertEquals(content, Files.readString(file), "the broken file stays in place");
+        }
+        for (String content : List.of(
+                "{\"schema\":null,\"id\":\"" + id + "\"}",
+                "{\"id\":\"" + id + "\"}",
+                "{\"schema\":1,\"id\":\"" + id + "\"}")) {
+            Files.writeString(file, content);
+            assertEquals(List.of(), identity.load(), content);
+            assertEquals(id, identity.id(), content);
+        }
+    }
 }

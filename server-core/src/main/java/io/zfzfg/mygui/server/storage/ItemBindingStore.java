@@ -7,6 +7,7 @@ import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Ids;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -155,12 +156,23 @@ public final class ItemBindingStore {
 
     private static String parseGui(String json) {
         JsonObject root = JsonParser.parseString(json).getAsJsonObject();
-        if (root.has("schema") && !root.get("schema").isJsonNull() && root.get("schema").getAsInt() != SCHEMA)
-            throw new IllegalStateException("schema");
+        if (!schemaIsCurrent(root)) throw new IllegalStateException("schema");
         if (!(root.get("gui") instanceof JsonPrimitive guiField) || !guiField.isString())
             throw new IllegalStateException("gui");
         String gui = guiField.getAsString();
         if (!Ids.isValid(gui)) throw new IllegalStateException("gui");
         return gui;
+    }
+
+    /** A missing or null schema is a legacy file. Anything else must be integral and current. */
+    private static boolean schemaIsCurrent(JsonObject root) {
+        if (!root.has("schema") || root.get("schema").isJsonNull()) return true;
+        if (!(root.get("schema") instanceof JsonPrimitive field) || !field.isNumber()) return false;
+        try {
+            var value = new BigDecimal(field.getAsNumber().toString());
+            return value.stripTrailingZeros().scale() <= 0 && value.intValueExact() == SCHEMA;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 }

@@ -2,12 +2,14 @@ package io.zfzfg.mygui.server.storage;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.MenuKey;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -127,8 +129,7 @@ public final class KeyBindingStore {
         }
         try {
             JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
-            if (root.has("schema") && !root.get("schema").isJsonNull() && root.get("schema").getAsInt() != SCHEMA)
-                throw new IllegalStateException("schema");
+            if (!schemaIsCurrent(root)) throw new IllegalStateException("schema");
             MenuKey.Chord chord = MenuKey.fromJson(root);
             if (chord == null || chord.off()) throw new IllegalStateException("key");
             MenuKey.Chord clean = MenuKey.chord(chord.key(), chord.modifiers(), false);
@@ -157,5 +158,17 @@ public final class KeyBindingStore {
 
     private Path file(String kind, String id) {
         return MenuKey.GUI.equals(kind) ? root.resolve("gui").resolve(id + ".json") : root.resolve("builtin").resolve(id + ".json");
+    }
+
+    /** A missing or null schema is a legacy file. Anything else must be integral and current. */
+    private static boolean schemaIsCurrent(JsonObject root) {
+        if (!root.has("schema") || root.get("schema").isJsonNull()) return true;
+        if (!(root.get("schema") instanceof JsonPrimitive field) || !field.isNumber()) return false;
+        try {
+            var value = new BigDecimal(field.getAsNumber().toString());
+            return value.stripTrailingZeros().scale() <= 0 && value.intValueExact() == SCHEMA;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 }

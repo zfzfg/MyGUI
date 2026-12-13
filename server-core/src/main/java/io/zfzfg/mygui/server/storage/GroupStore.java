@@ -9,6 +9,7 @@ import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.Limits;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -42,8 +43,7 @@ public final class GroupStore {
         if (Files.notExists(file)) return List.of();
         try {
             JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
-            if (root.has("schema") && !root.get("schema").isJsonNull() && root.get("schema").getAsInt() != SCHEMA)
-                throw new IllegalStateException("schema");
+            if (!schemaIsCurrent(root)) throw new IllegalStateException("schema");
             JsonObject groups = root.getAsJsonObject("groups");
             if (groups == null) throw new IllegalStateException("groups");
             if (groups.size() > Limits.MAX_GROUPS) throw new IllegalStateException("too many");
@@ -120,6 +120,18 @@ public final class GroupStore {
 
     private void ensureWritable() throws IOException {
         if (broken) throw new IOException("Not overwriting the broken group file " + file);
+    }
+
+    /** A missing or null schema is a legacy file. Anything else must be integral and current. */
+    private static boolean schemaIsCurrent(JsonObject root) {
+        if (!root.has("schema") || root.get("schema").isJsonNull()) return true;
+        if (!(root.get("schema") instanceof JsonPrimitive field) || !field.isNumber()) return false;
+        try {
+            var value = new BigDecimal(field.getAsNumber().toString());
+            return value.stripTrailingZeros().scale() <= 0 && value.intValueExact() == SCHEMA;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     /** Writes the given state first, so a failed write leaves memory at what the file says. */

@@ -2,8 +2,10 @@ package io.zfzfg.mygui.server.storage;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -49,8 +51,7 @@ public final class ServerIdentity {
         try {
             String text = Files.readString(file, StandardCharsets.UTF_8);
             JsonObject root = JsonParser.parseString(text).getAsJsonObject();
-            if (root.has("schema") && !root.get("schema").isJsonNull() && root.get("schema").getAsInt() != SCHEMA)
-                throw new IllegalStateException("schema");
+            if (!schemaIsCurrent(root)) throw new IllegalStateException("schema");
             if (!root.has("id") || !root.get("id").isJsonPrimitive()) throw new IllegalStateException("id");
             String value = root.get("id").getAsString();
             if (!value.equals(UUID.fromString(value).toString())) throw new IllegalStateException("id");
@@ -59,6 +60,18 @@ public final class ServerIdentity {
         } catch (RuntimeException | IOException | StackOverflowError e) {
             log.warning("server.json is broken and stays as it is. Menu keys stay off: " + e.getMessage());
             return List.of("server.json");
+        }
+    }
+
+    /** A missing or null schema is a legacy file. Anything else must be integral and current. */
+    private static boolean schemaIsCurrent(JsonObject root) {
+        if (!root.has("schema") || root.get("schema").isJsonNull()) return true;
+        if (!(root.get("schema") instanceof JsonPrimitive field) || !field.isNumber()) return false;
+        try {
+            var value = new BigDecimal(field.getAsNumber().toString());
+            return value.stripTrailingZeros().scale() <= 0 && value.intValueExact() == SCHEMA;
+        } catch (RuntimeException e) {
+            return false;
         }
     }
 }
