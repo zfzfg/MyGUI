@@ -113,9 +113,13 @@ class GuiCheckTest {
         assertTrue(check.check(guiWithAccess("{\"mode\":\"permission\",\"permission\":\"\"}")).toString().contains("Invalid access"));
         assertTrue(check.check(guiWithAccess("{\"mode\":\"permission\",\"permission\":\"demo.*\"}")).toString().contains("Invalid access"));
         assertTrue(check.check(guiWithAccess("{\"mode\":\"permission\",\"permission\":\"not a node!\"}")).toString().contains("Invalid access"));
-        // Non-string primitives go through getAsString on both sides, so true and 1 read as the modes "true" and "1"
+        // A non-string mode is no mode, like on the server
         assertTrue(check.check(guiWithAccess("{\"mode\":true}")).toString().contains("Invalid access"));
         assertTrue(check.check(guiWithAccess("{\"mode\":1}")).toString().contains("Invalid access"));
+        // A non-string permission is not a node, like on the server: installGui rejects true, 123 and 4.2
+        assertTrue(check.check(guiWithAccess("{\"mode\":\"permission\",\"permission\":true}")).toString().contains("Invalid access"));
+        assertTrue(check.check(guiWithAccess("{\"mode\":\"permission\",\"permission\":123}")).toString().contains("Invalid access"));
+        assertTrue(check.check(guiWithAccess("{\"mode\":\"permission\",\"permission\":4.2}")).toString().contains("Invalid access"));
     }
 
     @Test
@@ -124,12 +128,10 @@ class GuiCheckTest {
         assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"all\"}")));
         assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"admin\"}")));
         assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"permission\",\"permission\":\"demo.use\"}")));
-        // getAsString on both sides turns non-string permissions into the nodes "true" and "123", which pass like on the server
-        assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"permission\",\"permission\":true}")));
-        assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"permission\",\"permission\":123}")));
-        // GuiAccess.parse ignores the permission field for all and admin
+        // GuiAccess.parse ignores the permission field for all and admin, even a non-string one
         assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"all\",\"permission\":\"not a node!\"}")));
         assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"admin\",\"permission\":\"\"}")));
+        assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"all\",\"permission\":123}")));
         // No access at all stays valid, the default applies on the server
         assertEquals(List.of(), check.check(gui("")));
     }
