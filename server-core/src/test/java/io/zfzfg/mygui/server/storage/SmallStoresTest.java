@@ -1264,6 +1264,53 @@ class SmallStoresTest {
     }
 
     @Test
+    void aProviderWithOnlyAMetaFileOrOnlyABaseFileLoadsAsBroken() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("good", providerRaw("good", "Good"), "Demo", "1");
+        store.save("metaonly", providerRaw("metaonly", "Meta only"), "Demo", "1");
+        store.save("baseonly", providerRaw("baseonly", "Base only"), "Demo", "1");
+        String metaOnlyBase = Files.readString(providerDir.resolve("metaonly.base.json"));
+        String baseOnlyMeta = Files.readString(providerDir.resolve("baseonly.meta.json"));
+
+        // One partner of each pair is missing, so neither loads, but both stay known.
+        Files.delete(providerDir.resolve("metaonly.base.json"));
+        Files.delete(providerDir.resolve("baseonly.meta.json"));
+        ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("providers/baseonly", "providers/metaonly"), again.loadAll());
+        for (String id : List.of("metaonly", "baseonly")) {
+            assertTrue(again.isBroken(id), id);
+            assertTrue(again.known(id), id);
+            assertTrue(again.get(id).isEmpty(), id);
+        }
+        assertEquals("Demo", again.owner("metaonly"),
+                "the meta file that is still there names the owner, so MyGuiServer.removeGui can refuse while that plugin is active");
+        assertNull(again.owner("baseonly"), "without the meta file nothing names the owner");
+        assertFalse(again.isBroken("good"));
+        assertEquals("Demo", again.owner("good"));
+        assertEquals("Good", again.get("good").orElseThrow().base().title);
+
+        // Restoring the missing base file makes the meta-only entry healthy on reload.
+        Files.writeString(providerDir.resolve("metaonly.base.json"), metaOnlyBase);
+        assertEquals(List.of("providers/baseonly"), again.loadAll());
+        assertFalse(again.isBroken("metaonly"));
+        assertTrue(again.known("metaonly"));
+        assertEquals("Demo", again.owner("metaonly"));
+        assertEquals("Meta only", again.get("metaonly").orElseThrow().base().title);
+        assertTrue(again.isBroken("baseonly"), "the other orphan is still broken");
+
+        // Restoring the missing meta file makes the base-only entry healthy on reload.
+        Files.writeString(providerDir.resolve("baseonly.meta.json"), baseOnlyMeta);
+        assertEquals(List.of(), again.loadAll());
+        assertFalse(again.isBroken("baseonly"));
+        assertTrue(again.known("baseonly"));
+        assertEquals("Demo", again.owner("baseonly"));
+        assertEquals("Base only", again.get("baseonly").orElseThrow().base().title);
+    }
+
+    @Test
     void aDeeplyNestedPlayerFileReadsAsBrokenInsteadOfThrowing() throws Exception {
         UUID player = UUID.randomUUID();
         String deep = "{\"shop\":{\"buy\":{\"pad\":" + deepJson() + "}}}";
