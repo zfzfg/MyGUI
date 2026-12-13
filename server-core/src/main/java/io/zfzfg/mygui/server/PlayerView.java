@@ -146,6 +146,8 @@ public final class PlayerView {
         for (Element element : copy.elements) {
             element.stack = null;
             element.stackIn = null;
+            // After expansion: players get finished rows, not the data source behind them
+            element.list = null;
         }
         return copy;
     }

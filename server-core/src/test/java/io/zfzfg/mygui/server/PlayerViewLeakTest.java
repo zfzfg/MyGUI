@@ -417,6 +417,41 @@ class PlayerViewLeakTest {
         assertEquals(1, PlayerView.of(gui, TestServer.PLAYER, null, new FakePlatform(), sources, null).elements.size(), "null rows");
     }
 
+    @Test
+    void playerViewDoesNotSendTheListSource() {
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = "v";
+        Element list = new Element("list", ElementType.SCROLL, new Rect(0, 0, 50, 50));
+        list.list = new Element.ListConfig("companion-backpacks", 10, 16);
+        list.list.emptyText = "Nothing here";
+        Element row = new Element("row", ElementType.LABEL, new Rect(0, 0, 5, 5));
+        row.parent = "list";
+        row.text = "{row.name}";
+        gui.elements.addAll(List.of(list, row));
+        DataSourceRegistry sources = new DataSourceRegistry();
+        sources.register(new DataSource() {
+            public String name() { return "companion-backpacks"; }
+            public List<Map<String, String>> fetch(java.util.UUID player, int limit) {
+                return List.of(Map.of("name", "a"));
+            }
+        });
+
+        GuiDefinition view = PlayerView.of(gui, TestServer.PLAYER, null, new FakePlatform(), sources, null);
+
+        assertNull(view.find("list").orElseThrow().list, "the player view must not carry the list configuration");
+        String json = GuiCodec.toTree(view).toString();
+        for (com.google.gson.JsonElement element : GuiCodec.toTree(view).getAsJsonArray("elements"))
+            assertFalse(element.getAsJsonObject().has("list"), json);
+        assertFalse(json.contains("companion-backpacks"), json);
+        assertEquals("a", view.find("row~0").orElseThrow().text, "expanded rows still reach the player");
+        assertEquals("companion-backpacks", gui.find("list").orElseThrow().list.source, "the stored GUI stays as written");
+
+        GuiDefinition empty = PlayerView.of(gui, TestServer.PLAYER, null, new FakePlatform(), new DataSourceRegistry(), null);
+        assertNull(empty.find("list").orElseThrow().list);
+        assertEquals("Nothing here", empty.find("list~empty").orElseThrow().text,
+                "the generated empty label still appears");
+    }
+
     private static final class LongRows implements DataSource {
         volatile String value = "row";
 
