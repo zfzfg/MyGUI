@@ -62,7 +62,7 @@ InstallResult result = extension.installGui(json, plugin.getPluginMeta().getVers
 
 `installGui` validates the file against what is registered at that moment. A GUI that uses `demo:bump` or `{ext:demo.clicks}` is rejected if the action or values aren't registered yet. Only links to other GUIs in your namespace may point at pages you install afterwards.
 
-- **Owner:** pass your plugin's exact name. MyGUI removes the registrations when the plugin with that name is disabled, and `providers.skip-install` matches it too.
+- **Owner:** pass your plugin's exact name. A null or blank owner throws `IllegalArgumentException` before namespace validation. MyGUI removes the registrations when the plugin with that name is disabled, and `providers.skip-install` matches it too.
 - **Namespace:** `[a-z0-9_]{1,16}`, and another owner can't take it. Registering the same namespace again with the same owner replaces the earlier registration. On the stale (replaced or closed) handle, `namespace()` still returns the namespace from any thread, and `close()` on the main thread is a no-op that can't remove its successor; the other handle methods (`action`, `asyncAction`, `values`, `list`, `texture`, `fragment` and `installGui`) throw `IllegalStateException`.
 - **Disabling:** you don't have to clean up. Installed GUIs stay. Plugin values show as their placeholder again, lists are empty, and `call` buttons report that the action is missing until the plugin is back. Players without `mygui.creator` see a generic error.
 

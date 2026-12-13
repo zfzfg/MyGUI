@@ -22,7 +22,7 @@ public interface MyGuiApi {
      *
      * @param owner     plugin name
      * @param namespace {@code [a-z0-9_]{1,16}}. GUI ids must start with {@code <namespace>-}.
-     * @throws IllegalArgumentException when the namespace is malformed or taken by another owner
+     * @throws IllegalArgumentException when the owner is null or blank (checked before namespace validation), or when the namespace is malformed or taken by another owner
      */
     GuiExtension register(String owner, String namespace);
 
