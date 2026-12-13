@@ -18,11 +18,11 @@ final class Session {
     /** Separate bucket so suggestion traffic cannot starve clicks, and cannot exceed 5/s. */
     final RateLimiter suggests;
     final ChunkAssembler uploads = new ChunkAssembler(Limits.MAX_OPEN_UPLOADS, Math.max(Limits.MAX_GUI_JSON_BYTES, Limits.MAX_TEXTURE_BYTES));
-    /** Last accepted click per button, for the fixed 250 ms gap. */
+    /** Last accepted click per button, for the fixed 250 ms gap. Row copies key by their template button. */
     final Map<String, Long> lastAttempt = new HashMap<>();
-    /** Last successful run per button, for the optional cooldown. Cleared on quit. */
+    /** Last successful run per button, for the optional cooldown. Row copies key by their template button. Cleared on quit. */
     final Map<String, Long> lastRun = new HashMap<>();
-    /** An {@code asyncAction} still running, per button. Its button stays greyed out and refuses clicks. Stays when the GUI closes, the work goes on. */
+    /** An {@code asyncAction} still running, per button. Its button stays greyed out and refuses clicks, also in every row copy of its template. Stays when the GUI closes, the work goes on. */
     final Map<String, Pending> pending = new HashMap<>();
     /** When each texture last went to this player, so a repeated request cannot flood the connection. */
     final Map<String, Long> texturesSent = new HashMap<>();

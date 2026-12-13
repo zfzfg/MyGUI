@@ -509,6 +509,69 @@ class MyGuiServerTest {
     }
 
     @Test
+    void rowCopiesShareTemplateCooldownAndClickGap() throws Exception {
+        // Row copies are copies of one template button, so they share its cooldown and click gap:
+        // a click on r_btn~1 inside r_btn~0's cooldown must not run, and one inside the 250 ms gap counts as one click.
+        AtomicLong clock = new AtomicLong(5_000_000);
+        server.setClock(clock::get);
+        platform.perms.add(Permissions.CREATOR);
+        platform.perms.add(Permissions.COMMAND_CONSOLE);
+        platform.perms.add(Permissions.PUBLIC);
+        platform.commandAccess.put("tp", CommandAccess.OK);
+        hello();
+
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = "row_cooldown";
+        Element scroll = new Element("scroll_area", ElementType.SCROLL, new Rect(10, 10, 120, 80));
+        scroll.list = new Element.ListConfig("top_kills", 10, 15);
+        gui.elements.add(scroll);
+
+        Element tpBtn = new Element("r_btn", ElementType.BUTTON, new Rect(45, 12, 60, 12));
+        tpBtn.parent = "scroll_area";
+        tpBtn.text = "{row.name}";
+        tpBtn.action = new Action(ActionType.RUN_CONSOLE, null);
+        tpBtn.action.command = "tp %player% {row.name}";
+        tpBtn.action.permission = Permissions.PUBLIC;
+        tpBtn.action.cooldown = 60;
+        gui.elements.add(tpBtn);
+
+        platform.topStats.put("mob_kills", List.of(
+                Map.of("rank", "1", "name", "Notch", "value", "500"),
+                Map.of("rank", "2", "name", "Jeb", "value", "350")
+        ));
+
+        server.guis().save(gui);
+        assertEquals(OpenResult.OK, server.openGui(P, "row_cooldown", false));
+
+        JsonObject first = new JsonObject();
+        first.addProperty("gui", "row_cooldown");
+        first.addProperty("element", "r_btn~0");
+        receive(Protocol.GUI_CLICK, first);
+        assertEquals(List.of("tp Tester Notch"), platform.console);
+
+        // Inside the shared click gap the other row copy counts as the same click: nothing runs, nothing is sent
+        clock.addAndGet(100);
+        int sent = platform.sent.size();
+        JsonObject second = new JsonObject();
+        second.addProperty("gui", "row_cooldown");
+        second.addProperty("element", "r_btn~1");
+        receive(Protocol.GUI_CLICK, second);
+        assertEquals(List.of("tp Tester Notch"), platform.console);
+        assertEquals(sent, platform.sent.size());
+
+        // Past the gap but inside the shared 60 s cooldown the other row copy is refused with the cooldown error
+        clock.addAndGet(900);
+        receive(Protocol.GUI_CLICK, second);
+        assertEquals(List.of("tp Tester Notch"), platform.console);
+        assertEquals("mygui.error.cooldown", last().str("key"));
+
+        // After the cooldown the other row copy runs as before
+        clock.addAndGet(60_000);
+        receive(Protocol.GUI_CLICK, second);
+        assertEquals(List.of("tp Tester Notch", "tp Tester Jeb"), platform.console);
+    }
+
+    @Test
     void rowChainSkipsNullMoreEntryInsteadOfThrowingOnClick() throws Exception {
         // A hand-edited released GUI can hold a null entry in a row button's command chain
         // (GuiCodec.copy keeps null list entries). Clicking the row must skip it, not throw.

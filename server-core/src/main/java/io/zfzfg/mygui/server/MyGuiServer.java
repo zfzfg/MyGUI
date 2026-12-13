@@ -978,7 +978,8 @@ public final class MyGuiServer {
             session.refreshMarked = true;
         }
         long now = now();
-        String clickKey = guiId + "\0" + elementId;
+        // Row copies key by their template, so every copy shares one button's gap, cooldown and pending state
+        String clickKey = guiId + "\0" + clicked.buttonId();
         Long previous = session.lastAttempt.get(clickKey);
         // A clock that went back counts as elapsed time, or every click waits for it to catch up
         if (previous != null && now >= previous && now - previous < Limits.MIN_CLICK_GAP_MS) return;
@@ -1196,10 +1197,13 @@ public final class MyGuiServer {
         });
     }
 
-    /** What is still running looks disabled, also when the view was built anew meanwhile. */
+    /** What is still running looks disabled, also when the view was built anew meanwhile. Row copies grey with their template. */
     private static void markPending(Session session, GuiDefinition view) {
         if (session.pending.isEmpty() || view.elements == null) return;
-        for (Element e : view.elements) if (session.pending.containsKey(view.id + "\0" + e.id)) e.disabled = true;
+        for (Element e : view.elements) {
+            String buttonId = e.rowTemplate != null ? e.rowTemplate : e.id;
+            if (session.pending.containsKey(view.id + "\0" + buttonId)) e.disabled = true;
+        }
     }
 
     /** A reference no value was read for, or an unclosed one. Must not reach the handler as literal text. */
@@ -1318,8 +1322,12 @@ public final class MyGuiServer {
         }
     }
 
-    /** What a click refers to: the element, the action with row data in its commands, and the row a call receives. */
-    private record Clicked(Element element, Action action, Map<String, String> row) {}
+    /**
+     * What a click refers to: the element, the action with row data in its commands, and the row a call receives.
+     * {@code buttonId} is the element's own id, or for a row copy its template's id, so all copies of one
+     * template count as one button for the click gap, the cooldown and a running async action.
+     */
+    private record Clicked(Element element, Action action, Map<String, String> row, String buttonId) {}
 
     /**
      * Finds the target of a click. A row template is never clickable by its own id: only the row copy
@@ -1333,7 +1341,7 @@ public final class MyGuiServer {
             if (isRowTemplate(gui, element) || hasRowPlaceholder(element.action) || hidden.contains(element.id)) return null;
             // bind.visible and whenDenied decide per player, so only what this player was shown counts
             if (session.currentView == null || session.currentView.find(elementId).filter(shown -> clickable(session, shown)).isEmpty()) return null;
-            return new Clicked(element, element.action, Map.of());
+            return new Clicked(element, element.action, Map.of(), elementId);
         }
         if (session.currentView == null) return null;
         Optional<Element> row = session.currentView.find(elementId);
@@ -1344,7 +1352,7 @@ public final class MyGuiServer {
         Map<String, String> data = rowData(session, template.get().parent, row.get().rowIndex);
         if (data == null) return null;
         Action action = rowAction(template.get().action, data);
-        return action == null ? null : new Clicked(row.get(), action, data);
+        return action == null ? null : new Clicked(row.get(), action, data, row.get().rowTemplate);
     }
 
     /**
