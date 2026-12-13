@@ -80,6 +80,59 @@ class DynamicListTest {
     }
 
     @Test
+    void slotsSkipNullRows() {
+        List<String> bad = new ArrayList<>();
+        List<Map<String, String>> rows = new ArrayList<>();
+        rows.add(null);
+        rows.add(Map.of("slot", "0", "name", "a"));
+        rows.add(null);
+        rows.add(Map.of("slot", "2", "name", "c"));
+        List<Map<String, String>> slots = ListExpander.inSlots(rows, 3, bad::add);
+        assertEquals(3, slots.size());
+        assertEquals("a", slots.get(0).get("name"));
+        assertEquals(Map.of(), slots.get(1), "a null row leaves its slot free");
+        assertEquals("c", slots.get(2).get("name"));
+        assertTrue(bad.isEmpty(), "a null row is absent, not a bad row: " + bad);
+        List<Map<String, String>> onlyNull = new ArrayList<>();
+        onlyNull.add(null);
+        assertEquals(List.of(Map.of(), Map.of()), ListExpander.inSlots(onlyNull, 2, bad::add));
+        assertEquals(List.of(Map.of(), Map.of()), ListExpander.inSlots(null, 2, bad::add));
+        assertTrue(bad.isEmpty(), "a null row is absent, not a bad row: " + bad);
+    }
+
+    @Test
+    void expandSkipsNullRows() {
+        Element list = list(null, null);
+        list.list.emptyText = "Nothing";
+        Element c = child("c", ElementType.LABEL, "{row.item}");
+        c.text = "{row.name}";
+        GuiDefinition g = gui(list, c);
+        List<Map<String, String>> rows = new ArrayList<>();
+        rows.add(null);
+        rows.add(Map.of("name", "b", "item", "minecraft:dirt"));
+        rows.add(null);
+        rows.add(Map.of("name", "d", "item", "minecraft:stone"));
+        List<Element> out = expand(g, rows);
+        assertEquals(List.of("list", "c~1", "c~3"), out.stream().map(e -> e.id).toList());
+        assertEquals(1, out.get(1).rowIndex, "a real row keeps its place so clicks read the same row");
+        assertEquals(3, out.get(2).rowIndex);
+        assertEquals("b", out.get(1).text);
+        assertEquals("d", out.get(2).text);
+        assertEquals("minecraft:dirt", out.get(1).item);
+        assertEquals(23, out.get(1).rect.y, "the skipped row leaves its line empty");
+        assertEquals(63, out.get(2).rect.y);
+
+        List<Map<String, String>> onlyNull = new ArrayList<>();
+        onlyNull.add(null);
+        List<Element> empty = expand(g, onlyNull);
+        assertEquals(List.of("list", "list~empty"), empty.stream().map(e -> e.id).toList(),
+                "only null rows show the empty text");
+        assertEquals(List.of("list", "list~empty"),
+                ListExpander.expand(g.elements, s -> null, k -> null).stream().map(e -> e.id).toList(),
+                "a null row list shows the empty text");
+    }
+
+    @Test
     void slotsAreChecked() {
         Element list = list(null, null);
         list.list.slots = list.list.limit;

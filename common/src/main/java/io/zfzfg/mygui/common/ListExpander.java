@@ -62,13 +62,16 @@ public final class ListExpander {
 
     /**
      * Rows of a slot grid in slot order, with empty rows for free slots. Clicks read rows by index, so this has to happen before anything else sees them.
+     * A null row counts as absent: its slot stays free and {@code onBad} is not told.
      *
      * @param onBad told about each row without a free slot in range. It stays out, the others keep their place.
      */
     public static List<Map<String, String>> inSlots(List<Map<String, String>> rows, int slots, Consumer<String> onBad) {
         int size = Math.clamp(slots, 0, Limits.MAX_LIST_LIMIT);
         List<Map<String, String>> out = new ArrayList<>(java.util.Collections.nCopies(size, Map.<String, String>of()));
+        if (rows == null) return out;
         for (Map<String, String> row : rows) {
+            if (row == null) continue;
             String raw = row.get(SLOT_COLUMN);
             int slot;
             try {
@@ -142,9 +145,13 @@ public final class ListExpander {
             // Slot rows are addressed by index. A smaller limit would hide every slot past it, including ones the source filled.
             if (s.list.slots != null) limit = Math.max(limit, Math.clamp(s.list.slots, 1, Limits.MAX_LIST_LIMIT));
             List<Map<String, String>> rows = rowsOf.apply(s);
-            int count = Math.min(rows.size(), limit);
+            int count = rows == null ? 0 : Math.min(rows.size(), limit);
+            int present = 0;
             for (int i = 0; i < count; i++) {
                 Map<String, String> row = rows.get(i);
+                // A data source can hand back null rows. Skip them but keep the index, so later rows keep their place.
+                if (row == null) continue;
+                present++;
                 Function<String, String> resolver = key -> Placeholders.isRow(key)
                         ? row.getOrDefault(key.substring(4), "")
                         : scalar.apply(key);
@@ -168,7 +175,7 @@ public final class ListExpander {
                     out.add(clone);
                 }
             }
-            if (count == 0 && s.list.emptyText != null && !s.list.emptyText.isBlank() && out.size() < Limits.MAX_VIEW_ELEMENTS) out.add(emptyLabel(s, rowHeight));
+            if (present == 0 && s.list.emptyText != null && !s.list.emptyText.isBlank() && out.size() < Limits.MAX_VIEW_ELEMENTS) out.add(emptyLabel(s, rowHeight));
         }
         return out;
     }
