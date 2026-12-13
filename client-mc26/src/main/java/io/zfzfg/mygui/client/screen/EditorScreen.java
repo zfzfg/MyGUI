@@ -16,6 +16,7 @@ import io.zfzfg.mygui.client.core.ValueCatalog;
 import io.zfzfg.mygui.client.core.EditorState;
 import io.zfzfg.mygui.common.PreviewView;
 import io.zfzfg.mygui.client.core.Snapping;
+import io.zfzfg.mygui.client.core.SegmentedButtonLayout;
 import io.zfzfg.mygui.client.core.Skin;
 import io.zfzfg.mygui.client.core.StartLayout;
 import io.zfzfg.mygui.client.core.StyleResolver;
@@ -2758,12 +2759,21 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         }
 
         void buttons(List<Component> labels, List<Runnable> actions, int selected) {
-            int n = labels.size(), bw = (w - (n - 1) * 3) / n;
-            if (!build && fullyVisible(14)) {
-                for (int i = 0; i < n; i++)
-                    ui.button(x + i * (bw + 3), y, bw, 14, labels.get(i), i == selected ? Ui.Kind.SELECTED : Ui.Kind.NORMAL, lock == null, lock, actions.get(i));
+            // Measured in both passes, so the build pass advances by the same height the
+            // draw pass uses. A line that is only partly visible draws no button at all,
+            // so it can neither be clicked nor show a tooltip; a fully visible wrapped
+            // line still can, exactly like a fully visible single row did before.
+            int[] labelWidths = labels.stream().mapToInt(c -> font.width(c.getString())).toArray();
+            SegmentedButtonLayout.Place[] places = SegmentedButtonLayout.place(w, labelWidths);
+            if (!build) {
+                for (int i = 0; i < labels.size(); i++) {
+                    SegmentedButtonLayout.Place p = places[i];
+                    if (!fullyVisibleAt(y + p.y(), SegmentedButtonLayout.BUTTON_H)) continue;
+                    ui.button(x + p.x(), y + p.y(), p.width(), SegmentedButtonLayout.BUTTON_H, labels.get(i),
+                            i == selected ? Ui.Kind.SELECTED : Ui.Kind.NORMAL, lock == null, lock, actions.get(i));
+                }
             }
-            y += 18;
+            y += SegmentedButtonLayout.height(SegmentedButtonLayout.rows(places));
         }
 
         void dropdown(Component current, java.util.function.Supplier<List<ListPopup.Option>> options) {
