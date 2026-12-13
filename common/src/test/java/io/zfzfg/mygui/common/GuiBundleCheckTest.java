@@ -300,6 +300,37 @@ class GuiBundleCheckTest {
     }
 
     @Test
+    void realValuesDriveBoundIconAndItemInThePreview() {
+        String hash = "ab".repeat(32);
+        String authored = "cd".repeat(32);
+        Element button = bound("button", ElementType.BUTTON, b -> b.icon = "ext:demo.icon");
+        button.style.icon = authored;
+        Element image = bound("image", ElementType.IMAGE, b -> b.icon = "ext:demo.icon");
+        Element missingIcon = bound("missingIcon", ElementType.BUTTON, b -> b.icon = "ext:demo.missing");
+        missingIcon.style.icon = authored;
+        Element invalidIcon = bound("invalidIcon", ElementType.BUTTON, b -> b.icon = "ext:demo.badIcon");
+        invalidIcon.style.icon = authored;
+        Element item = bound("item", ElementType.ITEM, b -> b.item = "ext:demo.item");
+        item.item = "minecraft:emerald";
+        Element invalidItem = bound("invalidItem", ElementType.ITEM, b -> b.item = "ext:demo.badItem");
+        invalidItem.item = "minecraft:emerald";
+        Element unbound = bound("unbound", ElementType.ITEM, b -> b.item = "ext:demo.missingItem");
+        Element authoredItem = bound("authoredItem", ElementType.ITEM, b -> b.item = "ext:demo.missingItem");
+        authoredItem.item = "minecraft:emerald";
+        GuiDefinition view = preview(Map.of("ext:demo.icon", hash, "ext:demo.badIcon", "not-a-hash",
+                        "ext:demo.item", "minecraft:diamond", "ext:demo.badItem", "not an item"),
+                button, image, missingIcon, invalidIcon, item, invalidItem, unbound, authoredItem);
+        assertEquals(hash, view.find("button").orElseThrow().style.icon);
+        assertEquals(hash, view.find("image").orElseThrow().style.icon);
+        assertEquals(authored, view.find("missingIcon").orElseThrow().style.icon);
+        assertEquals(authored, view.find("invalidIcon").orElseThrow().style.icon);
+        assertEquals("minecraft:diamond", view.find("item").orElseThrow().item);
+        assertEquals("minecraft:stone", view.find("invalidItem").orElseThrow().item);
+        assertEquals("minecraft:stone", view.find("unbound").orElseThrow().item);
+        assertEquals("minecraft:emerald", view.find("authoredItem").orElseThrow().item);
+    }
+
+    @Test
     void badBoundNumbersKeepTheAuthoredValue() {
         for (String bad : List.of("NaN", "Infinity", "-Infinity", "2147483648", "-2147483648", "1e20")) {
             Element slider = bound("slider", ElementType.SLIDER, b -> b.value = "v");

@@ -2,6 +2,7 @@ package io.zfzfg.mygui.common;
 
 import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.Element;
+import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.model.Style;
 
@@ -79,6 +80,11 @@ public final class PreviewView {
         if (bind.enabled != null && enabledKnown(bind.enabled, element, gui, real)
                 && !"true".equalsIgnoreCase(bound.apply(bind.enabled))) element.disabled = true;
         if (bind.variant != null && real.containsKey(bind.variant)) element.style().variant = Style.VARIANTS.contains(real.get(bind.variant)) ? real.get(bind.variant) : null;
+        // Like the player view: a missing or invalid icon keeps the authored one, an invalid item is cleared to the stone placeholder.
+        if (bind.icon != null && (element.type == ElementType.BUTTON || element.type == ElementType.IMAGE)
+                && real.containsKey(bind.icon) && Ids.isHash(real.get(bind.icon))) element.style().icon = real.get(bind.icon);
+        if (bind.item != null && element.type == ElementType.ITEM && real.containsKey(bind.item))
+            element.item = Ids.isResource(real.get(bind.item)) ? real.get(bind.item) : "minecraft:stone";
     }
 
     /** A real value, or a field the sample row actually holds. A missing sample field says nothing. */
