@@ -396,6 +396,39 @@ class EditorStateModelTest {
                 "the preview click path reads the action type");
     }
 
+    /**
+     * An explicit JSON null background must take the plain defaults on load, like an absent one.
+     * Otherwise the inspector's plain() assignment on first draw marks the GUI changed.
+     */
+    @Test
+    void aNullBackgroundIsNormalizedOnLoadWithoutInventingAChange() throws Exception {
+        GuiDefinition gui = GuiCodec.fromJson(
+                "{\"schema\":9,\"id\":\"broken\",\"background\":null,\"elements\":[]}");
+        assertNull(gui.background, "the import path keeps the explicit null");
+
+        EditorState doc = new EditorState(gui);
+        assertNotNull(doc.gui().background);
+        assertEquals(GuiDefinition.Background.DEFAULT_COLOR, doc.gui().background.color);
+        assertEquals(GuiDefinition.Background.DEFAULT_BORDER, doc.gui().background.border);
+        assertNull(doc.gui().background.color2);
+        assertNull(doc.gui().background.texture);
+        assertNull(doc.gui().background.skin);
+        assertFalse(doc.isDirty(), "loading must not mark the GUI changed");
+
+        // The inspector step at EditorScreen: when the background group opens unlocked and the
+        // background is still null, it assigns plain() before drawing the colour fields.
+        doc.gui().background = GuiDefinition.Background.plain();
+        assertFalse(doc.isDirty(), "the inspector must not invent a change nobody made");
+
+        // A recovered draft goes through the same cleanup, so its null background is plain too.
+        GuiDefinition draft = GuiCodec.fromJson(
+                "{\"schema\":9,\"id\":\"broken\",\"background\":null,\"elements\":[]}");
+        doc.restoreDraft(draft);
+        assertNotNull(doc.gui().background);
+        assertEquals(GuiDefinition.Background.DEFAULT_COLOR, doc.gui().background.color);
+        assertFalse(doc.isDirty(), "restoring an unchanged draft must not invent a change");
+    }
+
     @Test
     void renamingAFieldUpdatesEverythingThatReadsIt() {
         io.zfzfg.mygui.common.model.GuiDefinition g = new io.zfzfg.mygui.common.model.GuiDefinition();

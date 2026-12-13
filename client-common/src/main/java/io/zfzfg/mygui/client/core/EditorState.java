@@ -79,6 +79,7 @@ public final class EditorState {
     static void sanitize(GuiDefinition gui) {
         if (gui.elements == null) gui.elements = new ArrayList<>();
         if (gui.size == null) gui.size = new GuiDefinition.Size(176, 120);
+        if (gui.background == null) gui.background = GuiDefinition.Background.plain();
         gui.elements.removeIf(java.util.Objects::isNull);
         for (Element e : gui.elements) {
             if (e.id == null) e.id = uniqueId(gui, "element");
