@@ -4,7 +4,10 @@ import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.Rect;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -35,18 +38,26 @@ public final class ListExpander {
     public static Set<String> hiddenIds(List<Element> elements) {
         Set<String> hidden = new HashSet<>();
         if (elements == null) return hidden;
-        boolean grew = true;
-        while (grew) {
-            grew = false;
-            for (Element e : elements) {
-                if (e == null || e.id == null || hidden.contains(e.id)) continue;
-                if (Boolean.TRUE.equals(e.hidden)
-                        || (e.parent != null && hidden.contains(e.parent))
-                        || (e.stackIn != null && hidden.contains(e.stackIn))) {
-                    hidden.add(e.id);
-                    grew = true;
-                }
-            }
+        // Index who hangs under which id, then walk down from the hidden seeds.
+        // The old rescan added one chain link per pass over the whole list, so a
+        // hand-edited GUI with a long reversed chain froze every open and click.
+        // Duplicated ids merge by id, as before: any hidden copy marks the id,
+        // and a copy under a hidden parent does the same to its id.
+        Set<String> known = new HashSet<>();
+        for (Element e : elements) if (e != null && e.id != null) known.add(e.id);
+        Map<String, List<String>> children = new HashMap<>();
+        Deque<String> open = new ArrayDeque<>();
+        for (Element e : elements) {
+            if (e == null || e.id == null) continue;
+            if (Boolean.TRUE.equals(e.hidden)) open.addLast(e.id);
+            if (e.parent != null && known.contains(e.parent)) children.computeIfAbsent(e.parent, k -> new ArrayList<>()).add(e.id);
+            if (e.stackIn != null && known.contains(e.stackIn)) children.computeIfAbsent(e.stackIn, k -> new ArrayList<>()).add(e.id);
+        }
+        while (!open.isEmpty()) {
+            String id = open.removeFirst();
+            if (!hidden.add(id)) continue;
+            List<String> under = children.get(id);
+            if (under != null) open.addAll(under);
         }
         return hidden;
     }

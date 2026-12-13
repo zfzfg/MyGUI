@@ -8,9 +8,11 @@ import io.zfzfg.mygui.common.validation.GuiValidator;
 import io.zfzfg.mygui.common.validation.ValidationIssue;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -104,5 +106,53 @@ class NullSafetyTest {
         List<Element> out = ListExpander.expand(new ArrayList<>(java.util.Arrays.asList(list, noRect, good, noId, null)),
                 s -> List.of(Map.of("a", "b")), key -> null);
         assertEquals(List.of("s", "d~0"), out.stream().map(e -> e.id).filter(java.util.Objects::nonNull).toList());
+    }
+
+    @Test
+    void hiddenIdsResolvesALongReversedChainQuickly() {
+        // A hand-edited stored GUI can carry far more elements than the editor allows.
+        // Listed deepest-first, the old rescan added one link per pass over the whole
+        // list, so 20000 links took seconds on every open, refresh and click.
+        int n = 20000;
+        List<Element> elements = new ArrayList<>(n);
+        for (int i = n - 1; i >= 0; i--) {
+            Element e = new Element("e" + i, ElementType.LABEL, new Rect(0, 0, 1, 1));
+            if (i == 0) e.hidden = true;
+            else if (i % 2 == 0) e.stackIn = "e" + (i - 1);
+            else e.parent = "e" + (i - 1);
+            elements.add(e);
+        }
+        Set<String> hidden = assertTimeoutPreemptively(Duration.ofSeconds(5), () -> ListExpander.hiddenIds(elements));
+        assertEquals(n, hidden.size());
+        assertTrue(hidden.contains("e0"));
+        assertTrue(hidden.contains("e" + (n - 1)));
+    }
+
+    @Test
+    void hiddenIdsTerminatesOnParentCyclesAndMergesDuplicates() {
+        // An unseeded cycle hides nothing, and must not spin forever.
+        Element a = new Element("a", ElementType.LABEL, new Rect(0, 0, 1, 1));
+        a.parent = "b";
+        Element b = new Element("b", ElementType.LABEL, new Rect(0, 0, 1, 1));
+        b.stackIn = "a";
+        Element self = new Element("self", ElementType.LABEL, new Rect(0, 0, 1, 1));
+        self.parent = "self";
+        assertEquals(Set.of(), assertTimeoutPreemptively(Duration.ofSeconds(5),
+                () -> ListExpander.hiddenIds(List.of(a, b, self))));
+
+        // A hidden seed travels around the whole cycle, through parent and stackIn alike.
+        a.hidden = true;
+        assertEquals(Set.of("a", "b"), ListExpander.hiddenIds(List.of(a, b, self)));
+
+        // Duplicate ids merge by id: one copy under a hidden parent hides the id,
+        // and everything hanging under that id with it.
+        Element root = new Element("root", ElementType.PANEL, new Rect(0, 0, 1, 1));
+        root.hidden = true;
+        Element copy1 = new Element("x", ElementType.LABEL, new Rect(0, 0, 1, 1));
+        Element copy2 = new Element("x", ElementType.LABEL, new Rect(0, 0, 1, 1));
+        copy2.parent = "root";
+        Element leaf = new Element("leaf", ElementType.LABEL, new Rect(0, 0, 1, 1));
+        leaf.parent = "x";
+        assertEquals(Set.of("root", "x", "leaf"), ListExpander.hiddenIds(List.of(copy1, leaf, copy2, root)));
     }
 }
