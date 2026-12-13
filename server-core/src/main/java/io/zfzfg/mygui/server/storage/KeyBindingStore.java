@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -63,8 +64,11 @@ public final class KeyBindingStore {
         return problems;
     }
 
+    /** Sorted by ref, so the list does not jump around after a reload. */
     public synchronized List<Binding> bindings() {
-        return List.copyOf(active.values());
+        List<Binding> out = new ArrayList<>(active.values());
+        out.sort(Comparator.comparing(Binding::ref));
+        return List.copyOf(out);
     }
 
     public synchronized Binding get(String kind, String id) {

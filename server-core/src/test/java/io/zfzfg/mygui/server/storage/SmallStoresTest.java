@@ -576,6 +576,29 @@ class SmallStoresTest {
                 "after the retry, memory and disk agree");
     }
 
+    @Test
+    void keyBindingsComeInRefOrderBeforeAndAfterReload() throws Exception {
+        Path keyDir = dir.resolve("keys");
+        KeyBindingStore store = new KeyBindingStore(keyDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        assertNull(store.bind(MenuKey.GUI, "bbb", MenuKey.chord("key.keyboard.r", List.of(), false)));
+        assertNull(store.bind(MenuKey.BUILTIN, MenuKey.LOOK, MenuKey.chord("key.keyboard.t", List.of(), false)));
+        assertNull(store.bind(MenuKey.GUI, "aaa", MenuKey.chord("key.keyboard.g", List.of(), false)));
+        assertNull(store.bind(MenuKey.BUILTIN, MenuKey.EDITOR, MenuKey.chord("key.keyboard.h", List.of(), false)));
+
+        List<String> expected = List.of("builtin:editor", "builtin:look", "gui:aaa", "gui:bbb");
+        assertEquals(expected, store.bindings().stream().map(KeyBindingStore.Binding::ref).toList(),
+                "runtime order does not depend on bind order");
+        assertEquals(List.of(), store.loadAll());
+        assertEquals(expected, store.bindings().stream().map(KeyBindingStore.Binding::ref).toList(),
+                "a reload keeps the same order");
+
+        KeyBindingStore again = new KeyBindingStore(keyDir, Logger.getAnonymousLogger());
+        assertEquals(List.of(), again.loadAll());
+        assertEquals(expected, again.bindings().stream().map(KeyBindingStore.Binding::ref).toList(),
+                "a fresh store loads in the same order");
+    }
+
     /** Replaces a file with a non-empty directory, so deleting it fails. */
     private static void block(Path file) throws IOException {
         Files.deleteIfExists(file);
