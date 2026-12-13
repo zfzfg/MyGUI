@@ -45,6 +45,7 @@ public final class EditorLook {
         } catch (IOException e) {
             MyGuiClient.LOG.warn("Could not read editor settings", e);
         }
+        syncToastMotion();
     }
 
     public static void save() {
@@ -70,6 +71,12 @@ public final class EditorLook {
     public static void reset() {
         settings = new EditorSettings();
         save();
+        syncToastMotion();
+    }
+
+    /** Toasts keep their own flag because they also render outside editor screens, where no theme is applied. */
+    private static void syncToastMotion() {
+        Toasts.reducedMotion = settings.reduceMotion;
     }
 
     /** The largest scale at which the editor still fits into the window. */
@@ -93,6 +100,7 @@ public final class EditorLook {
     public static void applyTheme() {
         Theme.apply(settings);
         themed = true;
+        syncToastMotion();
     }
 
     /** Call first in init() of a screen that shows a GUI the way players see it. */

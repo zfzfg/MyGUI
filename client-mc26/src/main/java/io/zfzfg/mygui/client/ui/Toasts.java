@@ -19,6 +19,7 @@ public final class Toasts {
     private record Toast(Component text, Level level, long start) {}
 
     private static final List<Toast> TOASTS = new ArrayList<>();
+    /** Kept in sync with the "reduce motion" setting by {@code EditorLook} on load and on every theme apply. */
     public static boolean reducedMotion = false;
 
     private Toasts() {}

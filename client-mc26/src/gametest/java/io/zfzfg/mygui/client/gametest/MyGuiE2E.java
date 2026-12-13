@@ -23,6 +23,7 @@ import io.zfzfg.mygui.client.screen.VersionsScreen;
 import io.zfzfg.mygui.client.ui.EditorLook;
 import io.zfzfg.mygui.client.ui.ListPopup;
 import io.zfzfg.mygui.client.ui.SuggestPopup;
+import io.zfzfg.mygui.client.ui.Toasts;
 import io.zfzfg.mygui.client.ui.Ui;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.model.Action;
@@ -117,6 +118,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         menuKeyKeepsOldKeyWhenWriteFails(ctx);
         editorSettingsKeepOldFileWhenWriteFails(ctx);
         settingsSkinPopupUsesKeyboardAndWheel(ctx);
+        toastSlideFollowsReduceMotionSetting(ctx);
         guiExportKeepsOldFileWhenTempBlocked(ctx);
         rightsAreCheckedOnTheServer(ctx);
         ctx.runOnClient(mc -> mc.disconnect(new TitleScreen(), false));
@@ -1169,6 +1171,48 @@ public class MyGuiE2E implements FabricClientGameTest {
                 EditorLook.settings().guiSkin = original;
                 EditorLook.save();
                 mc.gui.setScreen(null);
+            });
+            ctx.waitTicks(3);
+        }
+    }
+
+    /**
+     * The toast slide follows the "reduce motion" setting: loading a settings file with it on
+     * sets {@code Toasts.reducedMotion}, and toggling it at runtime (the settings checkbox goes
+     * through {@code applyTheme}) moves the flag both ways. Regression: nothing ever assigned
+     * the flag, so toasts kept sliding 12px over 150ms despite the setting being on.
+     */
+    private void toastSlideFollowsReduceMotionSetting(ClientGameTestContext ctx) {
+        boolean original = ctx.computeOnClient(mc -> EditorLook.settings().reduceMotion);
+        try {
+            ctx.runOnClient(mc -> {
+                EditorLook.settings().reduceMotion = true;
+                EditorLook.save();
+                // Simulate the startup state, then load: the flag must follow the file.
+                Toasts.reducedMotion = false;
+                EditorLook.load();
+                if (!EditorLook.settings().reduceMotion)
+                    throw new AssertionError("loading did not restore reduceMotion=true");
+                if (!Toasts.reducedMotion)
+                    throw new AssertionError("loading reduceMotion=true did not stop the toast slide");
+                // Runtime toggle, as the settings checkbox does it: mutate, save, apply the theme.
+                EditorLook.settings().reduceMotion = false;
+                EditorLook.save();
+                EditorLook.applyTheme();
+                if (Toasts.reducedMotion)
+                    throw new AssertionError("turning reduceMotion off did not bring the toast slide back");
+                EditorLook.settings().reduceMotion = true;
+                EditorLook.save();
+                EditorLook.applyTheme();
+                if (!Toasts.reducedMotion)
+                    throw new AssertionError("turning reduceMotion on at runtime did not stop the toast slide");
+            });
+            ctx.waitTicks(3);
+        } finally {
+            ctx.runOnClient(mc -> {
+                EditorLook.settings().reduceMotion = original;
+                EditorLook.save();
+                EditorLook.applyTheme();
             });
             ctx.waitTicks(3);
         }
