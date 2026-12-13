@@ -108,6 +108,13 @@ class GuiCheckTest {
         assertTrue(check.check(guiWithAccess("{\"mode\":\"bogus\"}")).toString().contains("Invalid access"));
         assertTrue(check.check(guiWithAccess("{}")).toString().contains("Invalid access"));
         assertTrue(check.check(guiWithAccess("{\"permission\":\"demo.use\"}")).toString().contains("Invalid access"));
+        // The mode must match exactly, with no trimming or case-folding, like on the server
+        assertTrue(check.check(guiWithAccess("{\"mode\":\"ALL\"}")).toString().contains("Invalid access"));
+        assertTrue(check.check(guiWithAccess("{\"mode\":\" all\"}")).toString().contains("Invalid access"));
+        assertTrue(check.check(guiWithAccess("{\"mode\":\"all \"}")).toString().contains("Invalid access"));
+        assertTrue(check.check(guiWithAccess("{\"mode\":\"ADMIN\"}")).toString().contains("Invalid access"));
+        assertTrue(check.check(guiWithAccess("{\"mode\":\"Permission\",\"permission\":\"demo.use\"}")).toString().contains("Invalid access"));
+        assertTrue(check.check(guiWithAccess("{\"mode\":\" permission\",\"permission\":\"demo.use\"}")).toString().contains("Invalid access"));
         // Permission mode without a usable node
         assertTrue(check.check(guiWithAccess("{\"mode\":\"permission\"}")).toString().contains("Invalid access"));
         assertTrue(check.check(guiWithAccess("{\"mode\":\"permission\",\"permission\":\"\"}")).toString().contains("Invalid access"));
@@ -128,6 +135,10 @@ class GuiCheckTest {
         assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"all\"}")));
         assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"admin\"}")));
         assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"permission\",\"permission\":\"demo.use\"}")));
+        // The permission node is trimmed and lowercased before validation, like on the server
+        assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"permission\",\"permission\":\" Demo.Use \"}")));
+        assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"permission\",\"permission\":\"DEMO.USE\"}")));
+        assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"permission\",\"permission\":\" demo.use \"}")));
         // GuiAccess.parse ignores the permission field for all and admin, even a non-string one
         assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"all\",\"permission\":\"not a node!\"}")));
         assertEquals(List.of(), check.check(guiWithAccess("{\"mode\":\"admin\",\"permission\":\"\"}")));
