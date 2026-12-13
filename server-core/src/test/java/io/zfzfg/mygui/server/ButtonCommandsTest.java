@@ -343,21 +343,31 @@ class ButtonCommandsTest {
 
     @Test
     void templatesWithUnfillablePlaceholdersAreSkipped() throws Exception {
-        // Only %player% fills in a template at click time. Row, param and plugin values
-        // would run as literal text, closed or not, so reload must skip and list them.
-        Map<String, ActionWhitelist.Entry> raw = Map.of(
-                "row_closed", new ActionWhitelist.Entry("eco give {row.name} 1", true, Permissions.PUBLIC),
-                "row_open", new ActionWhitelist.Entry("eco give {row.name 1", true, Permissions.PUBLIC),
-                "param_closed", new ActionWhitelist.Entry("eco give {param.target} 1", true, Permissions.PUBLIC),
-                "param_open", new ActionWhitelist.Entry("eco give {param.target 1", true, Permissions.PUBLIC),
-                "ext_closed", new ActionWhitelist.Entry("eco give {ext:companion.health} 1", true, Permissions.PUBLIC),
-                "ext_open", new ActionWhitelist.Entry("eco give {ext:companion.health 1", true, Permissions.PUBLIC),
-                "input_closed", new ActionWhitelist.Entry("eco give {input.amount} 1", true, Permissions.PUBLIC),
-                "hello", new ActionWhitelist.Entry("tellraw %player% {\"text\":\"Hallo von MyGUI!\",\"color\":\"green\"}", true, Permissions.PUBLIC),
-                "plain", new ActionWhitelist.Entry("spawn", false, null));
+        // Only %player% fills in a template at click time. Row, param, plugin, papi, stat and
+        // built-in values would run as literal text, closed or not, so reload must skip and list them.
+        Map<String, ActionWhitelist.Entry> raw = new java.util.LinkedHashMap<>();
+        raw.put("row_closed", new ActionWhitelist.Entry("eco give {row.name} 1", true, Permissions.PUBLIC));
+        raw.put("row_open", new ActionWhitelist.Entry("eco give {row.name 1", true, Permissions.PUBLIC));
+        raw.put("param_closed", new ActionWhitelist.Entry("eco give {param.target} 1", true, Permissions.PUBLIC));
+        raw.put("param_open", new ActionWhitelist.Entry("eco give {param.target 1", true, Permissions.PUBLIC));
+        raw.put("ext_closed", new ActionWhitelist.Entry("eco give {ext:companion.health} 1", true, Permissions.PUBLIC));
+        raw.put("ext_open", new ActionWhitelist.Entry("eco give {ext:companion.health 1", true, Permissions.PUBLIC));
+        raw.put("input_closed", new ActionWhitelist.Entry("eco give {input.amount} 1", true, Permissions.PUBLIC));
+        raw.put("papi_closed", new ActionWhitelist.Entry("eco give {papi:vault_eco_balance} 1", true, Permissions.PUBLIC));
+        raw.put("papi_open", new ActionWhitelist.Entry("eco give {papi:vault_eco_balance 1", true, Permissions.PUBLIC));
+        raw.put("stat_closed", new ActionWhitelist.Entry("eco give {stat:deaths} 1", true, Permissions.PUBLIC));
+        raw.put("stat_open", new ActionWhitelist.Entry("eco give {stat:deaths 1", true, Permissions.PUBLIC));
+        raw.put("online_closed", new ActionWhitelist.Entry("eco give {online} 1", true, Permissions.PUBLIC));
+        raw.put("online_open", new ActionWhitelist.Entry("eco give {online 1", true, Permissions.PUBLIC));
+        raw.put("guiid_closed", new ActionWhitelist.Entry("eco give {gui.id} 1", true, Permissions.PUBLIC));
+        raw.put("guiid_open", new ActionWhitelist.Entry("eco give {gui.id 1", true, Permissions.PUBLIC));
+        raw.put("hello", new ActionWhitelist.Entry("tellraw %player% {\"text\":\"Hallo von MyGUI!\",\"color\":\"green\"}", true, Permissions.PUBLIC));
+        raw.put("plain", new ActionWhitelist.Entry("spawn", false, null));
         ActionWhitelist whitelist = new ActionWhitelist();
         assertEquals(java.util.Set.of("row_closed", "row_open", "param_closed", "param_open",
-                "ext_closed", "ext_open", "input_closed"), whitelist.replace(raw));
+                "ext_closed", "ext_open", "input_closed", "papi_closed", "papi_open",
+                "stat_closed", "stat_open", "online_closed", "online_open",
+                "guiid_closed", "guiid_open"), whitelist.replace(raw));
         assertTrue(whitelist.has("hello"), "the shipped tellraw template keeps its JSON braces");
         assertTrue(whitelist.has("plain"));
 
@@ -365,7 +375,12 @@ class ButtonCommandsTest {
         assertTrue(problems.contains("actions: row_closed"), problems.toString());
         assertTrue(problems.contains("actions: param_open"), problems.toString());
         assertTrue(problems.contains("actions: ext_closed"), problems.toString());
+        assertTrue(problems.contains("actions: papi_closed"), problems.toString());
+        assertTrue(problems.contains("actions: stat_open"), problems.toString());
+        assertTrue(problems.contains("actions: online_closed"), problems.toString());
+        assertTrue(problems.contains("actions: guiid_open"), problems.toString());
         assertFalse(server.actions().has("row_closed"));
+        assertFalse(server.actions().has("papi_closed"));
         assertTrue(server.actions().has("hello"));
     }
 

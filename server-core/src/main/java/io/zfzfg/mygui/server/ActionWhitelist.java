@@ -81,8 +81,10 @@ public final class ActionWhitelist {
         String command = CommandText.normalize(entry.command());
         if (CommandText.validate(command) != null) return null;
         // A template has no field rules of its own, and any creator could attach a field with any range.
-        // At click time only %player% fills in a template, so row, param and plugin values would run as literal text.
-        if (Placeholders.hasInputToken(command) || Placeholders.hasContextToken(command) || command.contains("{row.")) return null;
+        // At click time only %player% fills in a template, so row, param, plugin, papi, stat and
+        // built-in values would run as literal text.
+        if (Placeholders.hasInputToken(command) || Placeholders.hasContextToken(command) || command.contains("{row.")
+                || hasPapiStatOrBuiltIn(command)) return null;
         String permission = CommandText.permission(entry.permission());
         if (permission != null && !CommandText.isPermission(permission)) return null;
         String description = entry.description();
@@ -91,6 +93,26 @@ public final class ActionWhitelist {
             if (description.isEmpty() || description.length() > 128 || CommandText.hasControl(description)) description = null;
         }
         return new Entry(command, entry.asConsole(), permission, description);
+    }
+
+    /** Papi, stat and built-in keys, closed or unclosed like the other families. A longer key such as {@code {onlineFoo}} is not built-in. */
+    private static boolean hasPapiStatOrBuiltIn(String command) {
+        for (String key : Placeholders.extract(command)) {
+            if (Placeholders.isPapi(key) || Placeholders.isStat(key) || Placeholders.isBuiltIn(key)) return true;
+        }
+        if (command.contains("{papi:") || command.contains("{stat:")) return true;
+        for (String key : Placeholders.BUILT_IN_SCALARS) {
+            String token = "{" + key;
+            for (int at = command.indexOf(token); at >= 0; at = command.indexOf(token, at + 1)) {
+                int after = at + token.length();
+                if (after >= command.length() || !isKeyChar(command.charAt(after))) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isKeyChar(char c) {
+        return Character.isLetterOrDigit(c) || c == '_' || c == ':' || c == '.' || c == '-';
     }
 
     public Optional<Entry> get(String name) {
