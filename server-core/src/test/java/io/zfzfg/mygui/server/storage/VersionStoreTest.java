@@ -620,6 +620,31 @@ class VersionStoreTest {
         assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
     }
 
+    /** Gson parses string numbers and coerces numbers into String fields, so wrong types must rebuild like every broken index. */
+    @Test
+    void indexWithStringTypedValuesIsRebuiltNotTrusted() throws Exception {
+        release("one");
+        draft("two");
+        String[] brokenIndexes = {
+                "{\"schema\":\"1\",\"next\":\"3\",\"released\":\"1\",\"versions\":[{\"v\":\"1\",\"message\":\"label\"},{\"v\":2}]}",
+                "{\"schema\":1,\"next\":\"3\",\"released\":1,\"versions\":[{\"v\":1,\"message\":\"label\"},{\"v\":2}]}",
+                "{\"schema\":1,\"next\":3,\"released\":1,\"versions\":[{\"v\":1,\"message\":123},{\"v\":2}]}",
+                "{\"schema\":1,\"next\":3,\"released\":1,\"versions\":[{\"v\":1,\"added\":\"2\"},{\"v\":2}]}"
+        };
+        for (int i = 0; i < brokenIndexes.length; i++) {
+            String broken = brokenIndexes[i];
+            Files.writeString(folder().resolve("index.json"), broken);
+
+            assertTrue(restart().contains("shop/index.json"), broken);
+            assertEquals(2, versions.versionCount("shop"), broken);
+            assertEquals("one", versions.get("shop", 1).orElseThrow().title, broken);
+            assertEquals("two", versions.get("shop", 2).orElseThrow().title, broken);
+            assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"), broken);
+            assertNull(versions.meta("shop", 1).message, "rebuilt from the version files, not trusted: " + broken);
+            assertEquals(broken, Files.readString(folder().resolve("index.broken." + i + ".json")), broken);
+        }
+    }
+
     /** A missing versions field must count as broken like an explicit null, not as an empty history. */
     @Test
     void indexWithoutVersionsFieldIsRebuiltNotTrusted() throws Exception {

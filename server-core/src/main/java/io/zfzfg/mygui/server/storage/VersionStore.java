@@ -1,5 +1,10 @@
 package io.zfzfg.mygui.server.storage;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.GuiDiff;
 import io.zfzfg.mygui.common.Ids;
@@ -10,6 +15,7 @@ import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.protocol.Chunks;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
@@ -161,7 +167,9 @@ public final class VersionStore {
     }
 
     private static Index readIndex(Path file) throws IOException {
-        Index index = GuiCodec.GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), Index.class);
+        String json = Files.readString(file, StandardCharsets.UTF_8);
+        requireIndexTypes(json);
+        Index index = GuiCodec.GSON.fromJson(json, Index.class);
         if (index == null || index.versions == null || index.versions.contains(null) || index.schema != 1) throw new IOException("index");
         // Version numbers start at 1 and a version file name holds at most 9 digits, so anything
         // outside that range (or repeated) can never come back from a rebuild. Counting it here
@@ -181,6 +189,55 @@ public final class VersionStore {
         for (int number : versionNumbers(file.getParent()))
             index.next = Math.max(index.next, number + 1);
         return index;
+    }
+
+    /**
+     * Gson parses string numbers ("3") and coerces numbers or booleans into String fields, so a
+     * hand-edited index with wrong types would load as trusted instead of being rebuilt from the
+     * version files. A present field must have the JSON type the writer emits; a missing or null
+     * field keeps the meaning the checks in {@link #readIndex} already gave it. Unknown fields stay ignored.
+     */
+    private static void requireIndexTypes(String json) throws IOException {
+        JsonElement tree;
+        try {
+            tree = JsonParser.parseString(json);
+        } catch (RuntimeException | StackOverflowError e) {
+            throw new IOException("index");
+        }
+        if (!(tree instanceof JsonObject root)) throw new IOException("index");
+        requireIntegral(root, "schema");
+        requireIntegral(root, "next");
+        requireIntegral(root, "released");
+        JsonElement versions = root.get("versions");
+        if (versions == null || versions.isJsonNull()) return;
+        if (!(versions instanceof JsonArray rows)) throw new IOException("index");
+        for (JsonElement row : rows) {
+            if (row.isJsonNull()) continue;
+            if (!(row instanceof JsonObject meta)) throw new IOException("index");
+            for (String field : List.of("v", "added", "removed", "changed", "commands", "commandCount", "consoleCount"))
+                requireIntegral(meta, field);
+            for (String field : List.of("message", "by", "byName", "at", "sha256", "title", "baseHash"))
+                requireString(meta, field);
+        }
+    }
+
+    private static void requireIntegral(JsonObject object, String key) throws IOException {
+        JsonElement field = object.get(key);
+        if (field == null || field.isJsonNull()) return;
+        if (!(field instanceof JsonPrimitive primitive) || !primitive.isNumber()) throw new IOException("index");
+        try {
+            var value = new BigDecimal(primitive.getAsNumber().toString());
+            if (value.stripTrailingZeros().scale() > 0) throw new IOException("index");
+            value.intValueExact();
+        } catch (NumberFormatException | ArithmeticException e) {
+            throw new IOException("index");
+        }
+    }
+
+    private static void requireString(JsonObject object, String key) throws IOException {
+        JsonElement field = object.get(key);
+        if (field == null || field.isJsonNull()) return;
+        if (!(field instanceof JsonPrimitive primitive) || !primitive.isString()) throw new IOException("index");
     }
 
     private void rebuildOrSkip(String id, Path folder, GuiStore guis, List<String> problems) {
