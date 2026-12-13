@@ -259,6 +259,7 @@ Ein Slider, Schalter oder Textfeld löst nie selbst einen Befehl aus. Ein Knopf 
 
 **Regeln:**
 - Felder in einer Listenzeile sind nicht lesbar, weil jede Zeile eine eigene Kopie hat. Ein Knopf in einer Zeile darf ein Feld außerhalb der Liste lesen.
+- Ein Feld, das in der zuletzt gesendeten Ansicht nicht steht (`hidden` oder per `bind.visible` entfernt) oder das `bind.enabled` sperrt (bei Eingaben nur der Schalter, weil `bind.enabled` nur für anklickbare Elemente gilt), bricht den Klick ab (`mygui.error.input_broken`), bevor ein Befehl läuft oder ein `call`-Handler aufgerufen wird — auch wenn ein veränderter Client einen Wert für dieses Feld schickt.
 - `GuiDiff.tuple` enthält Typ, `min`, `max` und `step` jedes gelesenen Felds. Wer ein Feld eines freigegebenen Konsolenbefehls weitet, durchläuft die Rechteprüfung erneut.
 - Der Klick hält alle Regeln selbst ein, weil von Hand geänderte Dateien auch mit Validator-Problemen laden.
 - `actions.yml` lehnt `{input.…}` beim Laden ab. Eine Vorlage legt keine Grenzen fest, und jeder Creator könnte ein Feld mit beliebigem Bereich anhängen.
