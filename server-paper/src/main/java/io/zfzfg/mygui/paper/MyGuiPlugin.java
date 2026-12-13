@@ -33,12 +33,15 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Logger;
 
 public final class MyGuiPlugin extends JavaPlugin implements Listener {
     private MyGuiServer core;
     private Messages messages;
     private StatsCache statsCache;
     private List<String> allowedPapi = new ArrayList<>();
+    /** A {@code papi.allow} that is not a list denies everything; kept apart from the list because an empty list means "allow all". */
+    private boolean papiDenyAll;
     private static final int PAPI_CACHE_LIMIT = 2000;
     private final Map<String, PapiCacheEntry> papiCache = new ConcurrentHashMap<>();
     /** PlaceholderAPI is optional, so there is no compile-time reference. Looked up once, null when it is missing. */
@@ -97,19 +100,41 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
         getServer().getMessenger().unregisterOutgoingPluginChannel(this);
     }
 
+    /** The parsed {@code papi.allow}: the cleaned list, plus whether a malformed value denies everything. */
+    record PapiAllow(List<String> allowed, boolean denyAll) {}
+
     private void loadPapiConfig() {
-        List<String> list = getConfig().getStringList("papi.allow");
-        List<String> cleaned = new ArrayList<>();
-        for (String s : list) {
-            if (s != null && !s.isBlank()) cleaned.add(s.toLowerCase(Locale.ROOT).trim());
-        }
-        this.allowedPapi = Collections.unmodifiableList(cleaned);
+        applyPapiAllow(parsePapiAllow(getConfig(), getLogger()));
         papiCache.clear();
         papiLookedUp = false;
     }
 
+    void applyPapiAllow(PapiAllow parsed) {
+        this.allowedPapi = parsed.allowed();
+        this.papiDenyAll = parsed.denyAll();
+    }
+
+    /**
+     * Reads {@code papi.allow} from the raw value, not via {@code getStringList}: Bukkit reads a
+     * scalar such as {@code allow: vault_eco_balance} as an empty list, which would silently mean
+     * "allow all". A non-list value therefore denies every placeholder and warns, instead.
+     */
+    static PapiAllow parsePapiAllow(ConfigurationSection config, Logger logger) {
+        Object raw = config.get("papi.allow");
+        if (raw == null) return new PapiAllow(List.of(), false);
+        if (!(raw instanceof List<?> list)) {
+            logger.warning("papi.allow in config.yml is not a list (found: " + raw + "); denying all PlaceholderAPI placeholders. Use a YAML list or remove the entry.");
+            return new PapiAllow(List.of(), true);
+        }
+        List<String> cleaned = new ArrayList<>();
+        for (Object entry : list) {
+            if (entry instanceof String s && !s.isBlank()) cleaned.add(s.toLowerCase(Locale.ROOT).trim());
+        }
+        return new PapiAllow(Collections.unmodifiableList(cleaned), false);
+    }
+
     public boolean isPapiAllowed(String identifier) {
-        if (identifier == null) return false;
+        if (identifier == null || papiDenyAll) return false;
         // By default, all placeholders are allowed if allowlist is empty or contains '*'
         if (allowedPapi.isEmpty() || allowedPapi.contains("*")) return true;
         return allowedPapi.contains(identifier.toLowerCase(Locale.ROOT));

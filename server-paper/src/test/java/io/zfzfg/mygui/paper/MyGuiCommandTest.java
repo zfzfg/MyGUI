@@ -9,6 +9,7 @@ import io.zfzfg.mygui.server.storage.VersionStore;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.ComponentLike;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.permissions.Permission;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.StringReader;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
@@ -29,16 +31,20 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * {@code /mygui open} for another player and {@code /mygui versions} must answer
  * {@code no_permission} before they look the GUI up, or the reply tells an
  * unauthorized sender which ids exist (drafts included). {@code /mygui view}
- * must not repeat the no-mod line the core already sent.
+ * must not repeat the no-mod line the core already sent. A scalar {@code papi.allow}
+ * must deny every placeholder instead of reading as the allow-all empty list.
  */
 class MyGuiCommandTest {
     @TempDir
@@ -141,6 +147,67 @@ class MyGuiCommandTest {
         List<String> chat = chat(sender);
         assertEquals(1, chat.size(), "the core and the command must not both send the no-mod line");
         assertTrue(chat.get(0).contains("needs the MyGUI mod"), chat.toString());
+    }
+
+    @Test
+    void scalarPapiAllowDeniesAllAndWarns() throws Exception {
+        List<String> warnings = new ArrayList<>();
+        MyGuiPlugin plugin = pluginWithPapi("papi:\n  allow: vault_eco_balance\n", warnings);
+
+        assertFalse(plugin.isPapiAllowed("vault_eco_balance"), "the scalar value itself must not become an allow-all");
+        assertFalse(plugin.isPapiAllowed("player_ping"));
+        assertEquals(List.of(), plugin.allowedPapi(), "no fake entry may leak into the list sent to clients");
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.get(0).contains("papi.allow"), warnings.toString());
+
+        List<String> starWarnings = new ArrayList<>();
+        MyGuiPlugin starScalar = pluginWithPapi("papi:\n  allow: '*'\n", starWarnings);
+        assertFalse(starScalar.isPapiAllowed("vault_eco_balance"), "a non-list value denies all, also a scalar star");
+        assertEquals(1, starWarnings.size(), starWarnings.toString());
+        assertTrue(starWarnings.get(0).contains("papi.allow"), starWarnings.toString());
+    }
+
+    @Test
+    void listPapiAllowOnlyAllowsListedIdentifiers() throws Exception {
+        List<String> warnings = new ArrayList<>();
+        MyGuiPlugin plugin = pluginWithPapi("papi:\n  allow:\n    - Vault_Eco_Balance\n    - player_ping\n", warnings);
+
+        assertTrue(plugin.isPapiAllowed("vault_eco_balance"));
+        assertTrue(plugin.isPapiAllowed("VAULT_ECO_BALANCE"));
+        assertTrue(plugin.isPapiAllowed("player_ping"));
+        assertFalse(plugin.isPapiAllowed("other_placeholder"));
+        assertEquals(List.of("vault_eco_balance", "player_ping"), plugin.allowedPapi());
+        assertTrue(warnings.isEmpty(), warnings.toString());
+    }
+
+    @Test
+    void emptyUnsetAndStarPapiAllowKeepAllowingAll() throws Exception {
+        for (String yaml : List.of(
+                "papi:\n  allow: []\n",
+                "server-name: test\n",
+                "papi:\n  allow:\n    - '*'\n")) {
+            List<String> warnings = new ArrayList<>();
+            MyGuiPlugin plugin = pluginWithPapi(yaml, warnings);
+            assertTrue(plugin.isPapiAllowed("vault_eco_balance"), yaml);
+            assertTrue(plugin.isPapiAllowed("anything_else"), yaml);
+            assertTrue(warnings.isEmpty(), yaml + warnings);
+        }
+    }
+
+    /** A plugin whose {@code papi.allow} comes from the given config text, warnings collected. */
+    private MyGuiPlugin pluginWithPapi(String yaml, List<String> warnings) throws Exception {
+        Logger logger = Logger.getLogger("mygui-papi-test-" + UUID.randomUUID());
+        logger.setUseParentHandlers(false);
+        logger.addHandler(new Handler() {
+            @Override public void publish(LogRecord record) {
+                warnings.add(record.getMessage());
+            }
+            @Override public void flush() {}
+            @Override public void close() {}
+        });
+        MyGuiPlugin plugin = allocate(MyGuiPlugin.class);
+        plugin.applyPapiAllow(MyGuiPlugin.parsePapiAllow(YamlConfiguration.loadConfiguration(new StringReader(yaml)), logger));
+        return plugin;
     }
 
     private List<String> chat(Player player) {
