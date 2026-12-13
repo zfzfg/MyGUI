@@ -73,6 +73,39 @@ class ValueCatalogTest {
     }
 
     @Test
+    void paramsOnlyInResolvedBindFieldsOrPlaceholderAreOfferedElsewhere() {
+        // bind.enabled is resolved by the server as a bare key, like the other bind fields.
+        for (String field : List.of(BindFields.SELECTED, BindFields.ENABLED, BindFields.VARIANT, BindFields.COUNT)) {
+            GuiDefinition g = gui();
+            ElementType type = BindFields.COUNT.equals(field) ? ElementType.ITEM : ElementType.BUTTON;
+            Element bound = new Element("bound", type, new Rect(0, 0, 10, 10));
+            BindFields.set(bound, field, "param.shipping");
+            Element other = new Element("other", ElementType.LABEL, new Rect(0, 20, 10, 10));
+            g.elements.addAll(List.of(bound, other));
+            assertTrue(CATALOG.keysFor(g, other).contains("param.shipping"), field);
+            assertTrue(CATALOG.callArgKeys(g, other).contains("param.shipping"), field);
+        }
+
+        // A text input's placeholder text is resolved the same way as its text.
+        GuiDefinition g = gui();
+        Element input = new Element("name", ElementType.TEXT_INPUT, new Rect(0, 0, 10, 10));
+        input.placeholder = "Ship to {param.shipping}";
+        Element other = new Element("other", ElementType.LABEL, new Rect(0, 20, 10, 10));
+        g.elements.addAll(List.of(input, other));
+        assertTrue(CATALOG.keysFor(g, other).contains("param.shipping"), "placeholder");
+        assertTrue(CATALOG.callArgKeys(g, other).contains("param.shipping"), "placeholder");
+
+        // selectedValue is literal comparison text, not a resolved key, so it stays unoffered.
+        GuiDefinition g2 = gui();
+        Element tab = new Element("tab", ElementType.BUTTON, new Rect(0, 0, 10, 10));
+        BindFields.set(tab, BindFields.SELECTED_VALUE, "param.shipping");
+        Element other2 = new Element("other2", ElementType.LABEL, new Rect(0, 20, 10, 10));
+        g2.elements.addAll(List.of(tab, other2));
+        assertFalse(CATALOG.keysFor(g2, other2).contains("param.shipping"), "selectedValue stays excluded");
+        assertFalse(CATALOG.callArgKeys(g2, other2).contains("param.shipping"), "selectedValue stays excluded");
+    }
+
+    @Test
     void columnsFallBackToTheCommonOnes() {
         assertEquals(List.of("rank", "name", "ping"), CATALOG.columns("online_players"));
         assertEquals(List.of("rank", "name", "value"), CATALOG.columns("none"));

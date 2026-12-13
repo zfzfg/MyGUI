@@ -150,9 +150,12 @@ public final class ValueCatalog {
         for (Element o : gui.elements) {
             collectParams(keys, o.text);
             collectParams(keys, o.tooltip);
+            collectParams(keys, o.placeholder);
             if (o.action != null && o.action.args != null) o.action.args.values().forEach(v -> collectParams(keys, v));
             if (o.bind != null)
-                for (String key : List.of(BindFields.VALUE, BindFields.MIN, BindFields.MAX, BindFields.VISIBLE, BindFields.ITEM, BindFields.ICON)) {
+                // Every resolved bind field; selectedValue is literal comparison text, not a key.
+                for (String key : List.of(BindFields.VALUE, BindFields.MIN, BindFields.MAX, BindFields.VISIBLE, BindFields.ITEM, BindFields.ICON,
+                        BindFields.SELECTED, BindFields.ENABLED, BindFields.VARIANT, BindFields.COUNT)) {
                     String bound = BindFields.get(o, key);
                     if (Placeholders.isParam(bound)) keys.add(bound);
                 }
