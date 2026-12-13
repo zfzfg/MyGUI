@@ -98,7 +98,7 @@ public final class VersionStore {
         Files.createDirectories(dir);
         List<String> problems = new ArrayList<>();
         try (Stream<Path> stream = Files.list(dir)) {
-            List<Path> folders = stream.filter(Files::isDirectory).toList();
+            List<Path> folders = stream.filter(Files::isDirectory).sorted().toList();
             indexes.clear();
             for (Path folder : folders) {
                 String id = folder.getFileName().toString();

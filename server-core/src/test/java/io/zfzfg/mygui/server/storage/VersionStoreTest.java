@@ -13,9 +13,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -110,6 +114,66 @@ class VersionStoreTest {
         assertEquals("three", versions.released("shop").orElseThrow().title);
         try (var files = Files.list(folder())) {
             assertTrue(files.anyMatch(f -> f.getFileName().toString().startsWith("index.broken")), "the broken index stays for the admin");
+        }
+    }
+
+    /** Problems and rebuild warnings follow folder-name order, not the order the filesystem lists folders in. */
+    @Test
+    void loadProblemsAndRebuildWarningsFollowFolderNameOrder() throws Exception {
+        Path versionsDir = root.resolve("versions");
+        // Created in reverse folder-name order on purpose: invalid ids interleaved with broken indexes.
+        for (String name : List.of("zzz!", "mmm!", "aaa!"))
+            Files.createDirectory(versionsDir.resolve(name));
+        for (String id : List.of("zeta", "mid", "alpha")) {
+            Path folder = versionsDir.resolve(id);
+            Files.createDirectory(folder);
+            GuiDefinition g = gui(id + " title");
+            g.id = id;
+            Files.writeString(folder.resolve("1.json"), GuiCodec.toPrettyJson(g));
+            Files.writeString(folder.resolve("index.json"), "{ broken");
+        }
+
+        Logger log = Logger.getLogger("test-version-order");
+        log.setUseParentHandlers(false);
+        List<String> warnings = Collections.synchronizedList(new ArrayList<>());
+        Handler handler = new Handler() {
+            @Override public void publish(LogRecord record) { warnings.add(record.getMessage()); }
+            @Override public void flush() {}
+            @Override public void close() {}
+        };
+        log.addHandler(handler);
+        try {
+            GuiStore freshGuis = new GuiStore(root.resolve("guis"), log);
+            freshGuis.loadAll();
+            VersionStore store = new VersionStore(versionsDir, log);
+
+            List<String> problems = store.loadAndAdopt(freshGuis);
+
+            assertEquals(List.of("aaa!", "alpha/index.json", "mid/index.json", "mmm!", "zeta/index.json", "zzz!"), problems);
+            assertEquals(List.of(
+                    "Version index alpha is broken and gets rebuilt: index",
+                    "Version index mid is broken and gets rebuilt: index",
+                    "Version index zeta is broken and gets rebuilt: index"),
+                    warnings.stream().filter(w -> w.startsWith("Version index")).toList());
+            for (String id : List.of("alpha", "mid", "zeta")) {
+                assertEquals(1, store.versionCount(id), id);
+                assertEquals(id + " title", store.get(id, 1).orElseThrow().title, id);
+                assertEquals(1, store.latestNumber(id), id);
+                assertNull(store.releasedNumber(id), id);
+                assertTrue(Files.exists(versionsDir.resolve(id).resolve("index.broken.0.json")), id);
+            }
+            for (String name : List.of("aaa!", "mmm!", "zzz!")) {
+                assertTrue(Files.isDirectory(versionsDir.resolve(name)), name);
+                assertFalse(Files.exists(versionsDir.resolve(name).resolve("index.json")), name);
+            }
+
+            VersionStore again = new VersionStore(versionsDir, log);
+            assertEquals(List.of("aaa!", "mmm!", "zzz!"), again.loadAndAdopt(freshGuis),
+                    "a reload reports the same invalid folders in the same order");
+            assertEquals(1, again.versionCount("alpha"));
+            assertEquals("mid title", again.get("mid", 1).orElseThrow().title);
+        } finally {
+            log.removeHandler(handler);
         }
     }
 
