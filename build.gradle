@@ -131,10 +131,12 @@ tasks.register('checkLang') {
         // Runtime-built keys behind a dotted prefix, which the literal check above skips:
         // HelpPopup builds mygui.help.<row> and mygui.help.<row>.keys from its ROWS list,
         // LookScreen builds mygui.look.from.<from> from the server's skinFrom values
-        // plus its own "global" rewrite, and EditorScreen builds mygui.source.<source>
-        // from the names BuiltinDataSources registers. Derive the values from those
-        // sites, so a new row, origin or source without texts fails here instead of
-        // showing raw keys in-game.
+        // plus its own "global" rewrite, EditorScreen builds mygui.source.<source>
+        // from the names BuiltinDataSources registers, and ColorPopup builds
+        // mygui.prop.<suffix> from the settings.<suffix> path EditorSettingsScreen
+        // passes it (settings.canvasColor gives mygui.prop.canvasColor). Derive the
+        // values from those sites, so a new row, origin, source or settings colour
+        // path without texts fails here instead of showing raw keys in-game.
         def builtKeys = []
         def helpFile = sources.find { it.name == 'HelpPopup.java' }
         if (helpFile == null) {
@@ -190,6 +192,24 @@ tasks.register('checkLang') {
             problems << 'code: EditorScreen.java not found; its mygui.source.* keys cannot be checked'
         } else if (!editorScreenFile.getText('UTF-8').contains('"mygui.source."')) {
             problems << 'code: EditorScreen no longer builds mygui.source.<source>; checkLang cannot derive its keys'
+        }
+        def colorPopupFile = sources.find { it.name == 'ColorPopup.java' }
+        if (colorPopupFile == null) {
+            problems << 'code: ColorPopup.java not found; its mygui.prop.* keys cannot be checked'
+        } else if (!colorPopupFile.getText('UTF-8').contains('"mygui.prop."')) {
+            problems << 'code: ColorPopup no longer builds mygui.prop.<suffix>; checkLang cannot derive its keys'
+        }
+        def settingsScreenFile = sources.find { it.name == 'EditorSettingsScreen.java' }
+        if (settingsScreenFile == null) {
+            problems << 'code: EditorSettingsScreen.java not found; its mygui.prop.canvasColor key cannot be checked'
+        } else {
+            def settingsText = settingsScreenFile.getText('UTF-8')
+            def canvasPaths = new LinkedHashSet()
+            (settingsText =~ /"settings\.([a-zA-Z0-9_]+)"/).collect { it[1] }.each { canvasPaths << it }
+            if (canvasPaths.isEmpty() || !settingsText.contains('new ColorPopup')) {
+                problems << 'code: EditorSettingsScreen no longer passes a settings.<suffix> path to ColorPopup; its mygui.prop.canvasColor key cannot be checked'
+            }
+            canvasPaths.each { suffix -> builtKeys << 'mygui.prop.' + suffix }
         }
         builtKeys.each { key ->
             if (!enLang.containsKey(key)) problems << "code: $key is not in en_us.json"
