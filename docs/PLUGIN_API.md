@@ -253,7 +253,7 @@ extension.installGui(readResource("mygui/tasks.json"), version);
 ```
 
 ```json
-{ "elements": [ ], "editPolicy": { "elements": { "tab_tasks": ["text"] } } }
+{ "elements": [ { "id": "tab_tasks", "type": "button", "text": "Tasks", "rect": { "x": 8, "y": 8, "w": 96, "h": 14 } } ], "editPolicy": { "elements": { "tab_tasks": ["text"] } } }
 ```
 
 The page names it with `"include": [{ "fragment": "nav", "dx": 0, "dy": 0 }]`, up to 16 times. Fragment elements lie below the page's own and move by `dx` and `dy`. `dx` and `dy` must be whole numbers within plus or minus 1024 (`-1024` to `1024`; an omitted one counts as 0): install rejects fractional values and absolute values above 1024. A fragment's `editPolicy` can name `elements` and `zones`; only those two are carried over, and any other fields in it are ignored. For `elements`, an entry on the page wins per element, so a fragment entry for an element the page already names is dropped. For `zones`, the fragment's zones are added to the page's zones — duplicates kept — rather than replacing them. Fragments can't include each other. Calling `fragment` again with a name you already used replaces the previous text for that name, so only the latest text is used at install; `GuiCheck.fragment` does the same in unit tests. A null or malformed fragment name, a null fragment text, or a text larger than 512 KiB throws `IllegalArgumentException`, and a refused call stores nothing.
