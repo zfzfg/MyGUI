@@ -85,7 +85,13 @@ public final class ChunkAssembler {
     private void expire() {
         long now = clock.getAsLong();
         for (Iterator<Upload> it = uploads.values().iterator(); it.hasNext(); ) {
-            if (now - it.next().started > Limits.UPLOAD_TIMEOUT_MS) it.remove();
+            Upload u = it.next();
+            // A clock that went back restarts the wait from the stepped-back time, or the upload lingers until the clock catches up plus the timeout
+            if (now < u.started) {
+                u.started = now;
+            } else if (now - u.started > Limits.UPLOAD_TIMEOUT_MS) {
+                it.remove();
+            }
         }
     }
 
@@ -96,7 +102,7 @@ public final class ChunkAssembler {
 
     private static final class Upload {
         final byte[][] parts;
-        final long started;
+        long started;
         int received, bytes;
 
         Upload(int total, long started) {

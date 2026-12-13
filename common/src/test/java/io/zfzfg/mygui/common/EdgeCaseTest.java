@@ -147,6 +147,26 @@ class EdgeCaseTest {
     }
 
     @Test
+    void backwardsClockRestartsUploadWait() throws Exception {
+        AtomicLong clock = new AtomicLong(1_000_000);
+        ChunkAssembler assembler = new ChunkAssembler(2, 100, clock::get);
+        String a = Base64.getEncoder().encodeToString(new byte[]{1});
+        assembler.accept("old", 0, 2, a);
+        assembler.accept("other", 0, 2, a);
+
+        clock.set(0);
+        assertEquals(2, assembler.openUploads(), "a step backwards restarts the wait instead of expiring the uploads");
+        assertThrows(ChunkAssembler.ChunkException.class, () -> assembler.accept("new", 0, 1, a), "both slots are still held");
+
+        clock.addAndGet(Limits.UPLOAD_TIMEOUT_MS);
+        assertEquals(2, assembler.openUploads(), "still alive one timeout after the stepped-back time");
+        clock.addAndGet(1);
+        assertEquals(0, assembler.openUploads(), "expires past the timeout after the stepped-back time, not when the clock catches up to the original start");
+        assembler.accept("new", 0, 1, a);
+        assertTrue(assembler.isComplete("new"), "expired uploads free their slots for a new upload");
+    }
+
+    @Test
     void aBrokenChunkDropsTheWholeUpload() throws Exception {
         ChunkAssembler assembler = new ChunkAssembler(2, 100);
         String a = Base64.getEncoder().encodeToString(new byte[]{1});
