@@ -122,6 +122,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         stackDragAlongAxisLeavesNoUndoStep(ctx);
         invalidFieldEditSurvivesRebuild(ctx);
         spacePanDoesNotSurviveLeavingTheEditor(ctx);
+        shiftMarqueeFollowsFinalRectangle(ctx);
         paintedElementsLookTheSame(ctx);
         saveReleaseOpenClick(ctx);
         conflictOverwriteKeepsConsoleConfirm(ctx);
@@ -1868,6 +1869,78 @@ public class MyGuiE2E implements FabricClientGameTest {
                 throw new AssertionError(e);
             }
         });
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(5);
+    }
+
+    /**
+     * A Shift+marquee drag follows the final rectangle. Regression: the keep set was rebuilt
+     * from the current selection on every drag event, so with Shift it already held the elements
+     * an earlier event had added and the selection only grew; shrinking the rectangle off an
+     * element left it selected instead of returning to the pre-drag selection plus the final hit.
+     */
+    private void shiftMarqueeFollowsFinalRectangle(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> mc.gui.setScreen(new EditorScreen(GUI)));
+        ctx.waitFor(mc -> mc.gui.screen() instanceof EditorScreen && read(mc.gui.screen(), "doc") != null, 200);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            GuiDefinition g = new GuiDefinition();
+            g.id = "e2e_shift_marquee";
+            g.title = "Shift marquee";
+            g.size = new GuiDefinition.Size(220, 150);
+            Element first = new Element("first", ElementType.LABEL, new Rect(20, 20, 100, 12));
+            first.text = "A";
+            Element second = new Element("second", ElementType.LABEL, new Rect(20, 60, 100, 12));
+            second.text = "B";
+            g.elements.add(first);
+            g.elements.add(second);
+            doc.load(g);
+            doc.select("first", false);
+            try {
+                Field dirty = EditorScreen.class.getDeclaredField("inspectorDirty");
+                dirty.setAccessible(true);
+                dirty.setBoolean(mc.gui.screen(), true);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.waitTicks(5);
+        ctx.runOnClient(mc -> {
+            try {
+                EditorScreen screen = (EditorScreen) mc.gui.screen();
+                EditorState doc = (EditorState) read(screen, "doc");
+                Method toScreenX = EditorScreen.class.getDeclaredMethod("toScreenX", double.class);
+                Method toScreenY = EditorScreen.class.getDeclaredMethod("toScreenY", double.class);
+                toScreenX.setAccessible(true);
+                toScreenY.setAccessible(true);
+                // Empty canvas between the two elements; both drag targets stay clear of their edges.
+                int startX = (Integer) toScreenX.invoke(screen, 10.0);
+                int startY = (Integer) toScreenY.invoke(screen, 45.0);
+                int overX = (Integer) toScreenX.invoke(screen, 130.0);
+                int overY = (Integer) toScreenY.invoke(screen, 85.0);
+                int offY = (Integer) toScreenY.invoke(screen, 52.0);
+                MouseButtonInfo shiftLeft = new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOD_SHIFT);
+                screen.mouseClicked(new MouseButtonEvent(startX, startY, shiftLeft), false);
+                if (!"MARQUEE".equals(String.valueOf(read(screen, "drag"))))
+                    throw new AssertionError("a Shift click on empty canvas started " + read(screen, "drag") + " instead of MARQUEE");
+                if (!doc.selection().contains("first") || doc.selection().contains("second"))
+                    throw new AssertionError("the Shift click changed the pre-drag selection: " + doc.selection());
+                // First drag event: the rectangle covers "second", so Shift adds it to the kept "first".
+                screen.mouseDragged(new MouseButtonEvent(overX, overY, shiftLeft), 0, 0);
+                if (!doc.selection().contains("first") || !doc.selection().contains("second"))
+                    throw new AssertionError("the Shift drag over the second element did not select it: " + doc.selection());
+                // Shrinking the rectangle off "second" must drop it again and keep only the pre-drag selection.
+                screen.mouseDragged(new MouseButtonEvent(overX, offY, shiftLeft), 0, 0);
+                if (doc.selection().size() != 1 || !doc.selection().contains("first"))
+                    throw new AssertionError("shrinking the Shift marquee off the second element kept it selected: " + doc.selection());
+                screen.mouseReleased(new MouseButtonEvent(overX, offY, shiftLeft));
+                if (doc.selection().size() != 1 || !doc.selection().contains("first"))
+                    throw new AssertionError("the selection changed on release: " + doc.selection());
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.takeScreenshot("shift_marquee_shrunk");
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(5);
     }

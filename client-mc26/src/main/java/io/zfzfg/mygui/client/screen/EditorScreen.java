@@ -169,6 +169,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     private int dragHandle;
     private ElementType dragType;
     private int marqueeX, marqueeY, marqueeW, marqueeH;
+    /** Selection before a marquee drag; a Shift drag rebuilds from it plus the current rectangle only. */
+    private final Set<String> marqueeKeep = new HashSet<>();
     private List<Snapping.Guide> guides = List.of();
     private long lastNudge;
     private int panX, panY, panStartX, panStartY;
@@ -2975,6 +2977,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             if (!additive) doc.select(null, false);
             inspectorDirty = true;
             drag = Drag.MARQUEE;
+            marqueeKeep.clear();
+            marqueeKeep.addAll(doc.selection());
             marqueeX = (int) event.x();
             marqueeY = (int) event.y();
             marqueeW = marqueeH = 0;
@@ -3086,7 +3090,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                 marqueeY = Math.min(ay, by);
                 marqueeW = Math.abs(bx - ax);
                 marqueeH = Math.abs(by - ay);
-                Set<String> keep = event.hasShiftDown() ? new HashSet<>(doc.selection()) : Set.of();
+                Set<String> keep = event.hasShiftDown() ? marqueeKeep : Set.of();
                 doc.selection().clear();
                 doc.selection().addAll(keep);
                 double gx0 = toGuiX(marqueeX), gy0 = toGuiY(marqueeY), gx1 = toGuiX(marqueeX + marqueeW), gy1 = toGuiY(marqueeY + marqueeH);
@@ -3144,6 +3148,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                         if (gx >= 0) addElement(dragType, gx, gy);
                     }
                 }
+                case MARQUEE -> marqueeKeep.clear();
                 default -> {}
             }
         }
