@@ -229,10 +229,14 @@ public final class Ui {
             return;
         }
         if (lastTooltip == null || !lastTooltip.getString().equals(tooltip.getString())) {
+            long sinceShown = now - lastTooltipShown;
+            // A backwards clock step makes this negative; that is not "just shown", so the usual delay applies.
             // Nach einem gerade gezeigten Tooltip sofort, sonst kurze Verzögerung
-            hoverStart = now - lastTooltipShown < 400 || lastTooltip != null ? now - 500 : now;
+            hoverStart = (sinceShown >= 0 && sinceShown < 400) || lastTooltip != null ? now - 500 : now;
             lastTooltip = tooltip;
         }
+        // A backwards clock step while hovering this control puts hoverStart in the future; restart the 500 ms wait from now.
+        if (now < hoverStart) hoverStart = now;
         if (now - hoverStart < 500) return;
         lastTooltipShown = now;
         g.nextStratum();

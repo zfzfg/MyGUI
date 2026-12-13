@@ -64,7 +64,7 @@ public final class PlayerGuiScreen extends Screen {
     /** "G closes", shown once when a menu key opened this GUI. No animation: it is there, then it is gone. */
     private static final long KEY_HINT_MS = 4_000;
     private String keyHint;
-    private long keyHintUntil;
+    private long keyHintSince;
 
     public PlayerGuiScreen(GuiDefinition gui, JsonObject overrides, boolean mayCustomize) {
         this(gui, overrides, mayCustomize, null, false, 0, null);
@@ -175,7 +175,7 @@ public final class PlayerGuiScreen extends Screen {
     public void showKeyHint(String text) {
         if (text == null || text.isBlank()) return;
         keyHint = text;
-        keyHintUntil = System.currentTimeMillis() + KEY_HINT_MS;
+        keyHintSince = System.currentTimeMillis();
     }
 
     private static String alsoKey(Element element) {
@@ -224,7 +224,9 @@ public final class PlayerGuiScreen extends Screen {
             ui.tooltip(Component.literal(state.value(hov)));
         }
         if (keyHint != null) {
-            if (System.currentTimeMillis() < keyHintUntil) {
+            long elapsed = System.currentTimeMillis() - keyHintSince;
+            // A backwards clock step makes the elapsed time negative; expire the hint at once instead of sticking.
+            if (elapsed >= 0 && elapsed < KEY_HINT_MS) {
                 int w = ui.font.width(keyHint);
                 g.fill(4, height - 18, 12 + w, height - 4, Theme.TOAST_BG);
                 ui.text(keyHint, 8, height - 15, Theme.TEXT);
