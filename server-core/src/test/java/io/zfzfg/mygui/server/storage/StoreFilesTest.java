@@ -27,6 +27,7 @@ import java.util.UUID;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 /** A broken file only affects itself, and a failed write leaves the old file in place. */
 class StoreFilesTest {
@@ -361,6 +362,30 @@ class StoreFilesTest {
         assertTrue(Files.isDirectory(target), "the directory at the target path stays in place");
         assertEquals("keep", Files.readString(child), "the directory contents stay untouched");
         assertFalse(Files.exists(tmp), "a failed move must not leave the temp file behind");
+    }
+
+    /**
+     * A read-only regular temp file passes the non-regular-file guard, so the write
+     * itself fails (as it would on a full disk) instead of the guard refusing it.
+     */
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aFailedAtomicWriteRemovesTheTempFile() throws Exception {
+        Path target = dir.resolve("target.json");
+        Files.writeString(target, "before");
+        Path tmp = dir.resolve("target.json.tmp");
+        Files.writeString(tmp, "blocked");
+        assertTrue(tmp.toFile().setReadOnly(), "the temp file is made read-only");
+        assumeFalse(Files.isWritable(tmp), "root ignores the read-only bit, so the write would succeed");
+
+        try {
+            assertThrows(IOException.class, () -> AtomicFiles.write(target, "content"));
+        } finally {
+            tmp.toFile().setWritable(true);
+        }
+
+        assertEquals("before", Files.readString(target), "the target stays untouched");
+        assertFalse(Files.exists(tmp), "a failed write must not leave the temp file behind");
     }
 
     @Test

@@ -39,8 +39,8 @@ final class AtomicFiles {
         if (Files.exists(tmp, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(tmp)) {
             throw new IOException("Refusing to write temp file that is not a regular file: " + tmp);
         }
-        Files.write(tmp, content);
         try {
+            Files.write(tmp, content);
             try {
                 Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } catch (AtomicMoveNotSupportedException e) {
