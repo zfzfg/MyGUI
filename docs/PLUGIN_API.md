@@ -332,9 +332,11 @@ When your plugin is gone, the locks end: admins can delete the GUI, and the serv
 | Fragments one GUI includes | 16 |
 | `stack` gap and padding | 0 to 64 |
 | `anim` duration and delay | 0 to 2000 ms |
+| `style.scale` | 1 or 2 |
 | Button `cooldown` | 0 to 3600 seconds |
 | GUI `refresh` | 0 or omitted is off, else 1 to 3600 seconds |
 | Command text | At most 1024 characters |
+| `open_url` url | At most 512 characters, http/https with host |
 | Chained commands per button | At most 8 including the first |
 | An `asyncAction` until it counts as failed | 30 seconds |
 | GUI file | 512 KiB, 256 elements, width 16 to 512 and height 16 to 320 |
