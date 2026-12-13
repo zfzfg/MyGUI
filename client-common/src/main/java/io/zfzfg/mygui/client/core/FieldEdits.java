@@ -25,6 +25,10 @@ public final class FieldEdits {
      * @return whether the field takes the value. False while it holds unsaved input.
      */
     public boolean incoming(String id, String value, String local) {
+        // A refresh made before the server saw the click still carries the pre-send value.
+        // While the field still holds the sent value, keep it and keep the pending refusal.
+        String before = beforeSend.get(id);
+        if (before != null && before.equals(value) && local != null && local.equals(known.get(id))) return false;
         boolean unsaved = isUnsaved(id, local);
         known.put(id, value);
         beforeSend.remove(id);

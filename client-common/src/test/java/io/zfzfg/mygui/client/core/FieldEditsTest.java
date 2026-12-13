@@ -66,6 +66,41 @@ class FieldEditsTest {
         assertTrue(edits.isUnsaved("f", "5"));
     }
 
+    /** A refresh made before the server saw the click still carries the pre-send value; it must not overwrite the sent one. */
+    @Test
+    void aStaleRefreshBeforeTheClickAnswerKeepsTheSentValue() {
+        FieldEdits edits = new FieldEdits();
+        edits.remember("f", "1");
+        edits.sent("f", "5");
+        assertFalse(edits.incoming("f", "1", "5"));
+        assertFalse(edits.isUnsaved("f", "5"));
+        // The pending refusal is still there, so it marks the sent value unsaved again
+        edits.refused("f");
+        assertTrue(edits.isUnsaved("f", "5"));
+    }
+
+    @Test
+    void aStaleRefreshDoesNotBlockANewServerValue() {
+        FieldEdits edits = new FieldEdits();
+        edits.remember("f", "1");
+        edits.sent("f", "5");
+        assertFalse(edits.incoming("f", "1", "5"));
+        assertTrue(edits.incoming("f", "7", "5"));
+        assertFalse(edits.isUnsaved("f", "7"));
+    }
+
+    /** The player moved the field on after sending: the pre-send value is not taken either, and the field stays unsaved. */
+    @Test
+    void thePreSendValueIsNotTakenAfterTheFieldMovedOn() {
+        FieldEdits edits = new FieldEdits();
+        edits.remember("f", "1");
+        edits.sent("f", "5");
+        assertFalse(edits.incoming("f", "1", "9"));
+        assertTrue(edits.isUnsaved("f", "9"));
+        edits.refused("f");
+        assertTrue(edits.isUnsaved("f", "9"));
+    }
+
     @Test
     void aFieldComingBackKeepsWhatWasKnown() {
         FieldEdits edits = new FieldEdits();
