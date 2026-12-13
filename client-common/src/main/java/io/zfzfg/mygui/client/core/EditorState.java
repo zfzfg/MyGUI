@@ -84,6 +84,12 @@ public final class EditorState {
             if (e.id == null) e.id = uniqueId(gui, "element");
             if (e.type == null) e.type = ElementType.BUTTON;
             if (e.rect == null) e.rect = new Rect();
+            if (e.playerEditable == null) e.playerEditable = new ArrayList<>();
+            else if (e.playerEditable.stream().anyMatch(java.util.Objects::isNull)) {
+                e.playerEditable = new ArrayList<>(e.playerEditable);
+                e.playerEditable.removeIf(java.util.Objects::isNull);
+            }
+            if (e.action != null && e.action.type == null) e.action.type = ActionType.CLOSE;
         }
     }
 

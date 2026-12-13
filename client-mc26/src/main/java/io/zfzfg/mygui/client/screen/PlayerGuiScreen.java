@@ -367,7 +367,8 @@ public final class PlayerGuiScreen extends Screen {
         if (e.action == null || !inputsValid(e)) return;
         if (previewParent != null) {
             String detail = e.action.url != null ? e.action.url : e.action.command != null ? String.join(" ; ", e.action.commands()) : (e.action.ref == null ? "" : e.action.ref);
-            Toasts.info(Tr.c("mygui.preview.action", Tr.c("mygui.action." + e.action.type.name().toLowerCase(java.util.Locale.ROOT)), detail));
+            String typeName = e.action.type == null ? "close" : e.action.type.name().toLowerCase(java.util.Locale.ROOT);
+            Toasts.info(Tr.c("mygui.preview.action", Tr.c("mygui.action." + typeName), detail));
             return;
         }
         if (e.action.confirm != null && !e.action.confirm.isBlank()) {

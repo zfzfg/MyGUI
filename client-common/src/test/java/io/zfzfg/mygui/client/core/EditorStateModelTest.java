@@ -336,6 +336,20 @@ class EditorStateModelTest {
             doc.contentBottom();
         });
         assertEquals(Set.of("a"), doc.selection());
+
+        GuiDefinition nullEditableAndActionType = GuiCodec.fromJson(
+                "{\"schema\":9,\"id\":\"broken\",\"elements\":["
+                        + "{\"id\":\"buy\",\"type\":\"button\",\"rect\":{\"x\":10,\"y\":10,\"w\":80,\"h\":20},"
+                        + "\"playerEditable\":null,\"action\":{\"type\":null,\"command\":\"say hi\"}}]}");
+        EditorState imported = assertDoesNotThrow(() -> new EditorState(nullEditableAndActionType));
+        Element buy = imported.gui().elements.getFirst();
+        assertNotNull(buy.playerEditable);
+        assertTrue(buy.playerEditable.isEmpty());
+        assertDoesNotThrow(() -> buy.playerEditable.contains("style.color"), "the inspector reads the list");
+        assertNotNull(buy.action);
+        assertEquals(io.zfzfg.mygui.common.model.ActionType.CLOSE, buy.action.type);
+        assertDoesNotThrow(() -> buy.action.type.name().toLowerCase(java.util.Locale.ROOT),
+                "the preview click path reads the action type");
     }
 
     @Test
