@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.client.ui;
 
+import io.zfzfg.mygui.client.core.ColorPopupLayout;
 import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.common.Colors;
 
@@ -15,8 +16,8 @@ public final class ColorPopup implements Popup {
     private static final int[] BASE = {
             0xF9FFFE, 0x9D9D97, 0x474F52, 0x1D1D21, 0xB02E26, 0xF9801D, 0xFED83D, 0x80C71F,
             0x5E7C16, 0x169C9C, 0x3AB3DA, 0x3C44AA, 0x8932B8, 0xC74EBD, 0xF38BAA, 0x835432};
-    private static final int CELL = 10;
-    private static final int COLS = 8;
+    private static final int CELL = ColorPopupLayout.CELL;
+    private static final int COLS = ColorPopupLayout.COLS;
 
     private final int x, y, w, h;
     private final List<String> paths;
@@ -41,10 +42,9 @@ public final class ColorPopup implements Popup {
         this.onPick = onPick;
         this.onClose = onClose;
         this.allowTransparent = allowTransparent;
-        this.w = COLS * (CELL + 2) + 10;
-        int tabs = paths.size() > 1 ? paths.size() * 12 : 0;
+        this.w = ColorPopupLayout.WIDTH;
         this.recent = allowTransparent ? List.copyOf(EditorLook.settings().recentColors) : List.of();
-        this.h = 16 + tabs + 6 * (CELL + 2) + 22 + (recent.isEmpty() ? 0 : CELL + 4);
+        this.h = ColorPopupLayout.height(paths.size(), !recent.isEmpty(), allowTransparent);
         this.x = Math.max(2, Math.min(screenW - w - 2, ax));
         this.y = Math.max(2, Math.min(screenH - h - 2, ay));
     }
@@ -91,10 +91,15 @@ public final class ColorPopup implements Popup {
             }
             by += CELL + 4;
         }
-        int bw = (w - 12) / 2;
-        if (allowTransparent) ui.button(x + 4, by, bw, 13, Tr.c("mygui.color.transparent"), Ui.Kind.NORMAL, true, null, () -> pick(0x00000000));
-        else ui.swatch(x + 4, by + 1, 11, 11, current);
-        ui.button(x + 8 + bw, by, bw, 13, Tr.c("mygui.color.default"), Ui.Kind.NORMAL, true, Tr.c("mygui.color.default.tip"), () -> {
+        // Stacked at full width when both buttons show, so neither label clips (ColorPopupLayout)
+        if (allowTransparent) {
+            var tp = ColorPopupLayout.transparentButton();
+            ui.button(x + tp.x(), by + tp.y(), tp.w(), tp.h(), Tr.c("mygui.color.transparent"), Ui.Kind.NORMAL, true, null, () -> pick(0x00000000));
+        } else {
+            ui.swatch(x + ColorPopupLayout.SIDE, by + 1, ColorPopupLayout.SWATCH, ColorPopupLayout.SWATCH, current);
+        }
+        var dp = ColorPopupLayout.defaultButton(allowTransparent);
+        ui.button(x + dp.x(), by + dp.y(), dp.w(), dp.h(), Tr.c("mygui.color.default"), Ui.Kind.NORMAL, true, Tr.c("mygui.color.default.tip"), () -> {
             onPick.accept(path, null);
             onClose.run();
         });
