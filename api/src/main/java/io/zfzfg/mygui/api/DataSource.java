@@ -9,10 +9,14 @@ public interface DataSource {
     /** Matches {@code Ids.isValid}. A plugin's source starts with {@code <namespace>-}. */
     String name();
 
-    /** Rows for this player. Each row maps column to value. */
+    /**
+     * Rows for this player. Each row maps column to value. Returning {@code null} shows an empty list
+     * (the list's {@code emptyText}, if set). Throwing instead also shows an empty list and logs a
+     * warning naming this source, so a failing source does not break the GUI.
+     */
     List<Map<String, String>> fetch(UUID player, int limit);
 
-    /** Override this when rows depend on the open GUI's parameters. */
+    /** Override this when rows depend on the open GUI's parameters. The same empty-list handling applies to its result. */
     default List<Map<String, String>> fetch(ValueContext context, int limit) {
         return fetch(context.player(), limit);
     }
