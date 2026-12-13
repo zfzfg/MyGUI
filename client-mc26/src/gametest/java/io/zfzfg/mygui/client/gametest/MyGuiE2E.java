@@ -114,6 +114,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         pluginGui(ctx);
         menuKeyKeepsOldKeyWhenWriteFails(ctx);
         editorSettingsKeepOldFileWhenWriteFails(ctx);
+        guiExportKeepsOldFileWhenTempBlocked(ctx);
         rightsAreCheckedOnTheServer(ctx);
         ctx.runOnClient(mc -> mc.disconnect(new TitleScreen(), false));
         ctx.waitTicks(20);
@@ -1110,6 +1111,71 @@ public class MyGuiE2E implements FabricClientGameTest {
                 throw new AssertionError(e);
             }
         });
+        ctx.waitTicks(5);
+    }
+
+    /**
+     * A GUI export whose temp file cannot be written keeps the previous export. Regression:
+     * {@code exportGui()} wrote {@code mygui-exports/<id>.json} in place, so a crash or power
+     * loss mid-write truncated the last good export. The {@code .json.tmp} path as a directory
+     * is the blocked write; without the temp-file detour the second export would succeed and
+     * overwrite the first file, failing the intact check below.
+     */
+    private void guiExportKeepsOldFileWhenTempBlocked(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> mc.gui.setScreen(new EditorScreen(GUI)));
+        ctx.waitFor(mc -> mc.gui.screen() instanceof EditorScreen && read(mc.gui.screen(), "doc") != null, 200);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            GuiDefinition g = new GuiDefinition();
+            g.id = "e2e_export";
+            g.title = "Export one";
+            g.size = new GuiDefinition.Size(220, 150);
+            g.elements.add(new Element("first", ElementType.LABEL, new Rect(4, 4, 100, 12)));
+            doc.load(g);
+            Method export;
+            try {
+                export = EditorScreen.class.getDeclaredMethod("exportGui");
+                export.setAccessible(true);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+            Path dir = mc.gameDirectory.toPath().resolve("mygui-exports");
+            Path file = dir.resolve("e2e_export.json");
+            Path tmp = dir.resolve("e2e_export.json.tmp");
+            try {
+                // A leftover blocker or export from an interrupted run must not fail the baseline.
+                deleteTree(tmp);
+                Files.deleteIfExists(file);
+                Files.createDirectories(dir);
+                export.invoke(mc.gui.screen());
+                if (!Files.exists(file)) throw new AssertionError("the baseline export did not create the file");
+                String intact = Files.readString(file, StandardCharsets.UTF_8);
+                if (!intact.contains("Export one")) throw new AssertionError("the baseline export is not in the file");
+
+                doc.gui().title = "Export two";
+                Files.createDirectories(tmp);
+                export.invoke(mc.gui.screen());
+                if (!intact.equals(Files.readString(file, StandardCharsets.UTF_8)))
+                    throw new AssertionError("a failed export changed mygui-exports/e2e_export.json");
+
+                deleteTree(tmp);
+                export.invoke(mc.gui.screen());
+                String replaced = Files.readString(file, StandardCharsets.UTF_8);
+                if (intact.equals(replaced) || !replaced.contains("Export two"))
+                    throw new AssertionError("the retried export after unblocking did not replace the file");
+            } catch (IOException | ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            } finally {
+                try {
+                    deleteTree(tmp);
+                    Files.deleteIfExists(file);
+                } catch (IOException | RuntimeException e) {
+                    // The next run clears a leftover blocker and export before its baseline.
+                }
+            }
+        });
+        ctx.waitTicks(5);
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(5);
     }
 
