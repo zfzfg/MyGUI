@@ -418,6 +418,38 @@ class PlayerViewLeakTest {
     }
 
     @Test
+    void aNegativeNestedRowIndexDoesNotBreakThePlayerView() {
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = "v";
+        Element outer = new Element("outer", ElementType.SCROLL, new Rect(0, 0, 100, 50));
+        outer.list = new Element.ListConfig("rows", 5, 12);
+        outer.list.slots = 3;
+        // A hand-edited file can carry this: a list scroll inside a slots list with a negative rowIndex.
+        Element inner = new Element("inner", ElementType.SCROLL, new Rect(0, 0, 90, 40));
+        inner.parent = "outer";
+        inner.list = new Element.ListConfig("rows", 5, 12);
+        inner.rowIndex = -1;
+        inner.action = new Action(ActionType.CLOSE, null);
+        Element button = new Element("btn", ElementType.BUTTON, new Rect(0, 0, 10, 10));
+        button.parent = "inner";
+        button.action = new Action(ActionType.CLOSE, null);
+        gui.elements.addAll(List.of(outer, inner, button));
+        DataSourceRegistry sources = new DataSourceRegistry();
+        sources.register(new DataSource() {
+            public String name() { return "rows"; }
+            public List<Map<String, String>> fetch(java.util.UUID player, int limit) {
+                return List.of(Map.of("slot", "0", "name", "a"));
+            }
+        });
+
+        GuiDefinition view = assertDoesNotThrow(() -> PlayerView.of(gui, TestServer.PLAYER, null, new FakePlatform(), sources, null));
+
+        assertNotNull(view.find("inner").orElseThrow().action,
+                "a negative rowIndex is not a free slot, so the action stays");
+        assertNull(view.find("inner~1").orElseThrow().action, "a real free slot still loses its action");
+    }
+
+    @Test
     void playerViewDoesNotSendTheListSource() {
         GuiDefinition gui = new GuiDefinition();
         gui.id = "v";

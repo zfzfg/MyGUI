@@ -39,7 +39,7 @@ public final class PreviewView {
         Element list = gui.find(element.parent).orElse(null);
         if (list == null || list.list == null || list.list.slots == null) return false;
         List<Map<String, String>> rows = sampleRows(list);
-        return element.rowIndex < rows.size() && rows.get(element.rowIndex).isEmpty();
+        return element.rowIndex >= 0 && element.rowIndex < rows.size() && rows.get(element.rowIndex).isEmpty();
     }
 
     /** The sample row behind a row copy, or empty when there is none. */

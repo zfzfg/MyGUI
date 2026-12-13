@@ -159,6 +159,24 @@ class DynamicListTest {
     }
 
     @Test
+    void thePreviewDoesNotCrashOnANegativeNestedRowIndex() {
+        Element outer = list(null, null);
+        outer.list.slots = 3;
+        // A hand-edited file can carry this: a list scroll inside a slots list with a negative rowIndex.
+        Element inner = new Element("inner", ElementType.SCROLL, new Rect(0, 0, 90, 40));
+        inner.parent = "list";
+        inner.list = new Element.ListConfig("rows", 5, 12);
+        inner.rowIndex = -1;
+        inner.action = new Action(ActionType.CLOSE, null);
+        Element button = new Element("c", ElementType.BUTTON, new Rect(2, 3, 10, 10));
+        button.parent = "inner";
+        button.action = new Action(ActionType.CLOSE, null);
+        GuiDefinition view = assertDoesNotThrow(() -> PreviewView.sample(gui(outer, inner, button)));
+        assertNotNull(view.find("inner").orElseThrow().action,
+                "a negative rowIndex is not a free slot, so the action stays");
+    }
+
+    @Test
     void onlyANumberThatMeansSomethingIsShownAsCount() {
         assertEquals("12", Element.Bindings.shownCount("12"));
         assertEquals("12", Element.Bindings.shownCount("0012"));

@@ -157,7 +157,7 @@ public final class PlayerView {
         Element list = gui.find(element.parent).orElse(null);
         if (list == null || list.list == null || list.list.slots == null) return false;
         List<Map<String, String>> rows = listData.get(element.parent);
-        return rows != null && element.rowIndex < rows.size() && rows.get(element.rowIndex).isEmpty();
+        return rows != null && element.rowIndex >= 0 && element.rowIndex < rows.size() && rows.get(element.rowIndex).isEmpty();
     }
 
     /** Fails closed, because a missing value must not reveal or enable anything. */
