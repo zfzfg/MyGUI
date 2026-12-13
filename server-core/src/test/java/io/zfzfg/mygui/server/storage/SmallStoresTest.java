@@ -3195,4 +3195,37 @@ class SmallStoresTest {
         assertEquals(List.of(), identity.load());
         assertEquals(id, identity.id(), "the unpadded file loads clean again");
     }
+
+    @Test
+    void anOversizedPlayerFileIsBrokenBySizeAloneAndLoadsOnceUnpadded() throws Exception {
+        UUID player = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        Path file = dir.resolve(player + ".json");
+        String valid = "{\"shop\":{\"buy\":{\"style.color\":\"#FF000000\"}}}";
+        // A valid file padded past the bound with trailing spaces: only the size check can refuse it.
+        String padded = valid + " ".repeat((int) PlayerDataStore.MAX_FILE_BYTES + 1 - valid.length());
+        Files.writeString(file, padded);
+        Files.writeString(dir.resolve(other + ".json"), "{\"bank\":{\"save\":{\"style.color\":\"#FF00FF00\"}}}");
+        PlayerDataStore store = new PlayerDataStore(dir, Logger.getAnonymousLogger());
+
+        assertTrue(store.forGui(player, "shop").isEmpty(), "refused before parsing, so the stored colour is not read");
+        assertNull(store.skin(player, "shop"), "the player still works without adjustments");
+        assertThrows(IOException.class, () -> store.set(player, "shop", "buy", "style.color", "#FF111111"),
+                "the oversized file is not overwritten");
+        assertThrows(IOException.class, () -> store.setSkin(player, "shop", "oak"),
+                "the oversized file is not overwritten");
+        assertThrows(IOException.class, () -> store.reset(player, null), "the oversized file is not overwritten");
+        assertEquals(padded, Files.readString(file), "the oversized file stays for the admin");
+        assertEquals(PlayerDataStore.MAX_FILE_BYTES + 1, Files.size(file));
+        assertEquals("#FF00FF00", store.forGui(other, "bank").getAsJsonObject("save").get("style.color").getAsString(),
+                "another player's file still loads");
+
+        // Repaired while the player is away: after rejoin the unpadded file loads and writes again.
+        store.unload(player);
+        Files.writeString(file, valid);
+        assertEquals("#FF000000", store.forGui(player, "shop").getAsJsonObject("buy").get("style.color").getAsString(),
+                "the unpadded file loads clean again after rejoin");
+        store.set(player, "shop", "buy", "style.color", "#FF111111");
+        assertEquals("#FF111111", store.forGui(player, "shop").getAsJsonObject("buy").get("style.color").getAsString());
+    }
 }

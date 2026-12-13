@@ -5,7 +5,9 @@ import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Ids;
+import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.Skins;
+import io.zfzfg.mygui.common.model.Style;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -31,6 +33,20 @@ public final class PlayerDataStore {
      * Absent means "follow the server". {@code flat} forces the plain look.
      */
     public static final String SKIN = "$skin";
+
+    /**
+     * Largest player file refused on load. This store writes compact JSON of validated
+     * values only: at most {@link Limits#MAX_GUIS} GUI entries (the server refuses a new
+     * GUI past that), each with a GUI id and element ids of at most 32 characters
+     * ({@link Ids}), a skin id of at most 11 characters ({@link Skins}), at most
+     * {@link Limits#MAX_ELEMENTS} elements, per element the four paths in
+     * {@link Style#PLAYER_EDITABLE} (longest key 16 characters, colour values of at most
+     * 9 characters) and one persisted value (a canonical number of at most 11 characters).
+     * All of it is ASCII, so even a maximal file stays below 22 MiB compact; 32 MiB leaves
+     * room for hand formatting, while a planted file past it is refused by size alone,
+     * before it is read or parsed.
+     */
+    static final long MAX_FILE_BYTES = 32 * 1024 * 1024L;
 
     private final Path dir;
     private final Logger logger;
@@ -115,7 +131,7 @@ public final class PlayerDataStore {
         return cache.computeIfAbsent(player, p -> {
             Path f = dir.resolve(p + ".json");
             try {
-                var tree = JsonParser.parseString(AtomicFiles.readString(f));
+                var tree = JsonParser.parseString(AtomicFiles.readString(f, MAX_FILE_BYTES));
                 // Copy here so a deeply nested file is broken at load, not on the first read or write that copies it.
                 if (tree.isJsonObject()) return tree.getAsJsonObject().deepCopy();
                 logger.warning("Player file " + f + " is no JSON object. It stays as it is and is not used.");
