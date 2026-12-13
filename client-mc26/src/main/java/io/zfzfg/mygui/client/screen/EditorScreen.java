@@ -184,6 +184,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     private boolean syncing;
     private String editingField;
     private final Map<String, EditBox> fields = new HashMap<>();
+    /** Invalid text per edit scope, kept across rebuilds from a resize or another screen; absent while the field follows the model. */
+    private final Map<String, String> invalidFields = new HashMap<>();
     private EditBox newIdField;
     /** Typed start-screen id, null while untouched so the field follows the suggestion on rebuilds. */
     private String newIdText;
@@ -294,6 +296,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         );
         loading = false;
         popup = null;
+        invalidFields.clear();
         syncCanvasTop();
         fitZoom();
         inspectorScroll = layerScroll = 0;
@@ -404,6 +407,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                     if (sentGui != null) captureBaseline(sentGui);
                     else captureBaseline();
                     versionMessage = "";
+                    invalidFields.keySet().removeIf(scope -> scope.startsWith("ver.msg"));
                     if (env.bool("unchanged")) Toasts.info(Tr.c("mygui.editor.save.unchanged"));
                     else if (env.bool("released")) Toasts.success(Tr.c("mygui.editor.save.released", env.integer("version", docVersion)));
                     else Toasts.success(Tr.c("mygui.editor.save.draft", env.integer("version", docVersion)));
@@ -666,6 +670,9 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             layerScroll = 0;
         });
         addRenderableWidget(search);
+        // Invalid text belongs to the selection it was typed on; another selection shows the model instead.
+        String suffix = selectionSuffix();
+        invalidFields.keySet().removeIf(scope -> !scopeSuffix(scope).equals(suffix));
         inspector(true);
     }
 
@@ -864,6 +871,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             doc = null;
             draft = null;
             newIdText = null;
+            invalidFields.clear();
             inspectorDirty = true;
         };
         if (doc != null && doc.isDirty()) {
@@ -897,12 +905,14 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     private void undo() {
         doc.undo();
         editingField = null;
+        invalidFields.clear();
         inspectorDirty = true;
     }
 
     private void redo() {
         doc.redo();
         editingField = null;
+        invalidFields.clear();
         inspectorDirty = true;
     }
 
@@ -1036,6 +1046,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         Runnable restoreDraft = () -> {
             doc.restoreDraft(draft);
             draft = null;
+            invalidFields.clear();
             inspectorDirty = true;
         };
         // Ask first: one misclick on Discard would lose the only copy of the draft. Cancel and Esc keep it.
@@ -2473,6 +2484,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     private void mutate(Runnable change) {
         doc.checkpoint();
         editingField = null;
+        invalidFields.clear();
         change.run();
         doc.dropCheckpointIfUnchanged();
         doc.revalidate();
@@ -2760,6 +2772,14 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             if (lock != null) {
                 box.setEditable(false);
                 box.setTextColorUneditable(Theme.TEXT_DISABLED);
+            } else if (doc != null) {
+                // A rebuild from a resize or another screen recreates this widget; restore invalid
+                // typed text for this field and selection instead of the model value.
+                String invalid = invalidFields.get(editScope(key));
+                if (invalid != null) {
+                    box.setValue(invalid);
+                    box.setTextColor(Theme.ERROR);
+                }
             }
             fields.put(key, box);
             addRenderableWidget(box);
@@ -2770,17 +2790,20 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     /** Eingabe in einem Feld: ein Undo-Schritt pro Feld-Bearbeitung, ungültige Werte rot. */
     private void edit(String key, EditBox box, java.util.function.Supplier<Boolean> apply) {
         if (syncing || doc == null) return;
+        String scope = editScope(key);
         if ("ver.msg".equals(key)) {
-            box.setTextColor(apply.get() ? 0xFFE0E0E0 : Theme.ERROR);
+            boolean ok = apply.get();
+            box.setTextColor(ok ? 0xFFE0E0E0 : Theme.ERROR);
+            rememberInvalid(scope, box, ok);
             return;
         }
-        String scope = editScope(key);
         if (!scope.equals(editingField)) {
             doc.checkpoint();
             editingField = scope;
         }
         boolean ok = apply.get();
         box.setTextColor(ok ? 0xFFE0E0E0 : Theme.ERROR);
+        rememberInvalid(scope, box, ok);
         // An invalid or unchanged value leaves the document at the checkpoint: drop that dead
         // undo step and end the run, so the next value checkpoints again and one undo still
         // restores the value from before this field was edited.
@@ -2794,9 +2817,24 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
      * the id, so renaming the selected element does not split its edit run.
      */
     private String editScope(String key) {
-        StringBuilder scope = new StringBuilder(key);
-        for (Element e : doc.selected()) scope.append('\0').append(System.identityHashCode(e));
-        return scope.toString();
+        return key + selectionSuffix();
+    }
+
+    private String selectionSuffix() {
+        StringBuilder suffix = new StringBuilder();
+        for (Element e : doc.selected()) suffix.append('\0').append(System.identityHashCode(e));
+        return suffix.toString();
+    }
+
+    private static String scopeSuffix(String scope) {
+        int separator = scope.indexOf('\0');
+        return separator < 0 ? "" : scope.substring(separator);
+    }
+
+    /** Keeps invalid text for a widget rebuild; a valid value follows the model again. */
+    private void rememberInvalid(String scope, EditBox box, boolean ok) {
+        if (ok) invalidFields.remove(scope);
+        else invalidFields.put(scope, box.getValue());
     }
 
     /** Werte nach Ziehen auf der Fläche in die Felder übernehmen, ohne Undo-Schritte auszulösen. */
@@ -2813,7 +2851,11 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     private void set(String key, int v) {
         EditBox b = fields.get(key);
-        if (b != null && !b.isFocused()) b.setValue(String.valueOf(v));
+        if (b != null && !b.isFocused()) {
+            // The synced model value replaces any invalid text typed in this field.
+            if (doc != null) invalidFields.remove(editScope(key));
+            b.setValue(String.valueOf(v));
+        }
     }
 
     // ── Eingabe ─────────────────────────────────────────────────────────────────

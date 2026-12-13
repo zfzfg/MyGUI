@@ -111,6 +111,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         suggestPopupStaysOnScreen(ctx);
         fieldEditsUndoApart(ctx);
         invalidFieldEditLeavesNoUndoStep(ctx);
+        invalidFieldEditSurvivesRebuild(ctx);
         paintedElementsLookTheSame(ctx);
         saveReleaseOpenClick(ctx);
         versionDeleteNamesTheVersion(ctx);
@@ -983,6 +984,141 @@ public class MyGuiE2E implements FabricClientGameTest {
         });
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(5);
+    }
+
+    /**
+     * Invalid inspector text survives a widget rebuild. Regression: a resize, and returning from the
+     * preview, the settings or the converter, recreate every EditBox from the model, and text that
+     * never reached the model (a lone "-" in a number field) vanished with its red marking while the
+     * user was mid-correction. The same field on another selection, and after undo, shows the model.
+     */
+    @SuppressWarnings("unchecked")
+    private void invalidFieldEditSurvivesRebuild(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> mc.gui.setScreen(new EditorScreen(GUI)));
+        ctx.waitFor(mc -> mc.gui.screen() instanceof EditorScreen && read(mc.gui.screen(), "doc") != null, 200);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            GuiDefinition g = new GuiDefinition();
+            g.id = "e2e_invalid_rebuild";
+            g.title = "Invalid rebuild";
+            g.size = new GuiDefinition.Size(220, 150);
+            Element first = new Element("first", ElementType.LABEL, new Rect(4, 4, 100, 12));
+            first.text = "A";
+            Element second = new Element("second", ElementType.LABEL, new Rect(20, 20, 100, 12));
+            second.text = "B";
+            g.elements.add(first);
+            g.elements.add(second);
+            doc.load(g);
+            doc.select("first", false);
+            try {
+                Field dirty = EditorScreen.class.getDeclaredField("inspectorDirty");
+                dirty.setAccessible(true);
+                dirty.setBoolean(mc.gui.screen(), true);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.waitTicks(5);
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.x");
+            if (box == null || !"4".equals(box.getValue()))
+                throw new AssertionError("no x field with the starting value: " + (box == null ? null : box.getValue()));
+            mc.gui.screen().setFocused(box);
+            box.setFocused(true);
+            box.setValue("-");
+            if (textColor(box) != Theme.ERROR)
+                throw new AssertionError("the invalid value was not marked red: " + Integer.toHexString(textColor(box)));
+        });
+        // The resize and return-from-another-screen path: repositionElements marks the widgets dirty.
+        ctx.runOnClient(mc -> {
+            try {
+                Method reposition = EditorScreen.class.getDeclaredMethod("repositionElements");
+                reposition.setAccessible(true);
+                reposition.invoke(mc.gui.screen());
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.waitTicks(5);
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.x");
+            if (box == null || !"-".equals(box.getValue()))
+                throw new AssertionError("the invalid value did not survive the rebuild: " + (box == null ? null : box.getValue()));
+            if (textColor(box) != Theme.ERROR)
+                throw new AssertionError("the invalid value lost its red marking on rebuild: " + Integer.toHexString(textColor(box)));
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            if (doc.gui().find("first").orElseThrow().rect.x != 4)
+                throw new AssertionError("the rebuild wrote the invalid value into the document");
+            // Still editable after the rebuild: a valid value applies and clears the marking.
+            mc.gui.screen().setFocused(box);
+            box.setFocused(true);
+            box.setValue("9");
+            if (doc.gui().find("first").orElseThrow().rect.x != 9)
+                throw new AssertionError("the valid value after the rebuild did not apply");
+            if (textColor(box) == Theme.ERROR)
+                throw new AssertionError("the valid value stayed marked red");
+        });
+        // Same field, another selection: the model value shows, also when the first element comes back.
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.x");
+            box.setValue("-");
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            doc.select("second", false);
+            try {
+                Field dirty = EditorScreen.class.getDeclaredField("inspectorDirty");
+                dirty.setAccessible(true);
+                dirty.setBoolean(mc.gui.screen(), true);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.waitTicks(5);
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.x");
+            if (box == null || !"20".equals(box.getValue()) || textColor(box) == Theme.ERROR)
+                throw new AssertionError("the selection change did not replace the invalid value: " + (box == null ? null : box.getValue()));
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            doc.select("first", false);
+            try {
+                Field dirty = EditorScreen.class.getDeclaredField("inspectorDirty");
+                dirty.setAccessible(true);
+                dirty.setBoolean(mc.gui.screen(), true);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.waitTicks(5);
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.x");
+            if (box == null || !"9".equals(box.getValue()))
+                throw new AssertionError("returning to the element revived the invalid value: " + (box == null ? null : box.getValue()));
+            mc.gui.screen().setFocused(box);
+            box.setFocused(true);
+            box.setValue("-");
+        });
+        // Undo replaces the field from the model; the invalid text does not come back.
+        undoEditor(ctx);
+        ctx.waitTicks(5);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("first").orElseThrow();
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.x");
+            if (e.rect.x != 4 || box == null || !"4".equals(box.getValue()))
+                throw new AssertionError("undo did not replace the field from the model: x=" + e.rect.x
+                        + ", field=" + (box == null ? null : box.getValue()));
+        });
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(5);
+    }
+
+    private static int textColor(EditBox box) {
+        try {
+            Field color = EditBox.class.getDeclaredField("textColor");
+            color.setAccessible(true);
+            return color.getInt(box);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
     }
 
     private void undoEditor(ClientGameTestContext ctx) {
