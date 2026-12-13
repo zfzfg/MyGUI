@@ -861,6 +861,38 @@ class PluginApiTest {
     }
 
     @Test
+    void hugeCatalogTextsAreClippedSoTheEditorListArrives() throws Exception {
+        String huge = "x".repeat(2_000_000);
+        ext.action("huge", new ActionInfo(huge, huge, null), click -> ClickResult.ok());
+        ext.action("plain", new ActionInfo(null, null, null), click -> ClickResult.ok());
+        ext.values(new ValueSource() {
+            @Override
+            public String value(String key, ValueContext context) {
+                return null;
+            }
+
+            @Override
+            public List<io.zfzfg.mygui.api.ValueInfo> catalog() {
+                return List.of(new io.zfzfg.mygui.api.ValueInfo("health", huge, huge),
+                        new io.zfzfg.mygui.api.ValueInfo("plain", null, null));
+            }
+        });
+        t.platform.perms.add(Permissions.CREATOR);
+        t.receive(Protocol.EDITOR_LIST, new JsonObject());
+        assertEquals(Protocol.EDITOR_LIST_RESULT, t.last().type());
+        JsonObject catalog = t.last().obj("catalog");
+        Map<String, JsonObject> actions = new HashMap<>();
+        catalog.getAsJsonArray("actions").forEach(row -> actions.put(row.getAsJsonObject().get("ref").getAsString(), row.getAsJsonObject()));
+        String clipped = "x".repeat(Limits.MAX_TEXT_LENGTH);
+        assertEquals(clipped, actions.get("demo:huge").get("label").getAsString());
+        assertEquals(clipped, actions.get("demo:huge").get("description").getAsString());
+        assertEquals("demo:plain", actions.get("demo:plain").get("label").getAsString(), "a null label still falls back to the ref");
+        assertFalse(actions.get("demo:plain").has("description"), "a null description is still omitted");
+        assertEquals("[{\"key\":\"ext:demo.health\",\"label\":\"" + clipped + "\",\"sample\":\"" + clipped + "\"},"
+                + "{\"key\":\"ext:demo.plain\",\"label\":\"ext:demo.plain\"}]", catalog.get("values").toString());
+    }
+
+    @Test
     void aStackOverflowingCatalogStaysLocal() throws Exception {
         ext.values(new ValueSource() {
             @Override

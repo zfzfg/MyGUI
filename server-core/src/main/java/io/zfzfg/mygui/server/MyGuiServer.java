@@ -1742,8 +1742,8 @@ public final class MyGuiServer {
             for (ExtensionRegistry.RegisteredAction action : extension.actions()) {
                 JsonObject row = new JsonObject();
                 row.addProperty("ref", action.ref());
-                row.addProperty("label", action.info().label() == null ? action.ref() : action.info().label());
-                if (action.info().description() != null) row.addProperty("description", action.info().description());
+                row.addProperty("label", action.info().label() == null ? action.ref() : Placeholders.clip(action.info().label(), Limits.MAX_TEXT_LENGTH));
+                if (action.info().description() != null) row.addProperty("description", Placeholders.clip(action.info().description(), Limits.MAX_TEXT_LENGTH));
                 String needed = action.permission() == null ? Permissions.COMMAND_CONSOLE : action.permission();
                 row.addProperty("hasPermission", platform.hasPermission(viewer, needed));
                 out.add(row);
@@ -1763,8 +1763,8 @@ public final class MyGuiServer {
                     if (!Placeholders.isExt(key) || !Placeholders.isValidSyntax(key) || !extension.namespace().equals(Placeholders.extNamespace(key))) continue;
                     JsonObject row = new JsonObject();
                     row.addProperty("key", key);
-                    row.addProperty("label", info.label() == null ? key : info.label());
-                    if (info.sample() != null) row.addProperty("sample", info.sample());
+                    row.addProperty("label", info.label() == null ? key : Placeholders.clip(info.label(), Limits.MAX_TEXT_LENGTH));
+                    if (info.sample() != null) row.addProperty("sample", Placeholders.clip(info.sample(), Limits.MAX_TEXT_LENGTH));
                     out.add(row);
                 }
             } catch (RuntimeException | LinkageError | StackOverflowError e) {
