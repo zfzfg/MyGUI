@@ -384,6 +384,81 @@ class VersionStoreTest {
         assertEquals(3, versions.save(gui("three"), null, "u", "n", false, null, guis::save).version());
     }
 
+    /** Deleting the latest version file must not lose it forever: re-saving the same GUI restores it under the same number. */
+    @Test
+    void unchangedSaveRestoresAMissingLatestVersionFile() throws Exception {
+        assertEquals(VersionStore.Status.SAVED, versions.save(withCommand("one", "warp one"), null, "u", "n", true, null, guis::save).status());
+        assertEquals(1, versions.knownTuples("shop").size());
+        Files.delete(folder().resolve("1.json"));
+        assertTrue(versions.get("shop", 1).isEmpty());
+        assertTrue(versions.knownTuples("shop").isEmpty(), "the missing file drops its tuples until it is restored");
+
+        VersionStore.Outcome outcome = versions.save(withCommand("one", "warp one"), null, "u", "n", false, null, guis::save);
+
+        assertEquals(VersionStore.Status.UNCHANGED, outcome.status());
+        assertEquals(1, outcome.version(), "restoring keeps the version number");
+        assertTrue(outcome.published());
+        assertTrue(Files.isRegularFile(folder().resolve("1.json")), "the file is restored from the saved GUI");
+        assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+        assertEquals(1, versions.knownTuples("shop").size());
+
+        assertTrue(restart().isEmpty(), "the restored file loads clean");
+        assertEquals(1, versions.versionCount("shop"), "no new version was created");
+        assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+    }
+
+    /** The release branch of an unchanged save must restore the file too, not only publish the GUI from memory. */
+    @Test
+    void releasingAnUnchangedSaveRestoresAMissingLatestVersionFile() throws Exception {
+        release("one");
+        draft("two");
+        Files.delete(folder().resolve("2.json"));
+        assertTrue(versions.get("shop", 2).isEmpty());
+
+        VersionStore.Outcome outcome = versions.save(gui("two"), null, "u", "n", true, null, guis::save);
+
+        assertEquals(VersionStore.Status.SAVED, outcome.status());
+        assertEquals(2, outcome.version());
+        assertTrue(outcome.published());
+        assertTrue(Files.isRegularFile(folder().resolve("2.json")), "the file is restored from the saved GUI");
+        assertEquals("two", versions.get("shop", 2).orElseThrow().title);
+        assertEquals(Integer.valueOf(2), versions.releasedNumber("shop"));
+        assertEquals("two", guis.get("shop").orElseThrow().title);
+
+        assertTrue(restart().isEmpty(), "the restored file loads clean");
+        assertEquals(2, versions.versionCount("shop"), "no new version was created");
+        assertEquals("two", versions.get("shop", 2).orElseThrow().title);
+        assertEquals("two", versions.released("shop").orElseThrow().title);
+    }
+
+    /** A directory at the version path is left in place: restoring only ever fills a truly missing file. */
+    @Test
+    void aDirectoryAtTheLatestVersionPathIsNotOverwritten() throws Exception {
+        release("one");
+        draft("two");
+        Path blocked = folder().resolve("2.json");
+        Files.delete(blocked);
+        Files.createDirectory(blocked);
+        Files.writeString(blocked.resolve("child.txt"), "keep");
+
+        VersionStore.Outcome outcome = versions.save(gui("two"), null, "u", "n", false, null, guis::save);
+
+        assertEquals(VersionStore.Status.UNCHANGED, outcome.status());
+        assertEquals(2, outcome.version());
+        assertTrue(Files.isDirectory(blocked), "the directory is not overwritten");
+        assertEquals("keep", Files.readString(blocked.resolve("child.txt")));
+        assertTrue(versions.get("shop", 2).isEmpty(), "a directory cannot be read as a version");
+
+        VersionStore.Outcome released = versions.save(gui("two"), null, "u", "n", true, null, guis::save);
+
+        assertEquals(VersionStore.Status.SAVED, released.status());
+        assertEquals(2, released.version());
+        assertTrue(released.published());
+        assertTrue(Files.isDirectory(blocked), "the release branch leaves the directory in place too");
+        assertEquals("keep", Files.readString(blocked.resolve("child.txt")));
+        assertEquals("two", guis.get("shop").orElseThrow().title, "publishing still uses the GUI from memory");
+    }
+
     @Test
     void oneGuiThatCannotBeWrittenDoesNotStopTheOthers() throws Exception {
         release("one");

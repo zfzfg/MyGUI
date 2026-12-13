@@ -481,6 +481,11 @@ public final class VersionStore {
         }
         VersionMeta latest = meta(index, highest(index));
         if (latest != null && hash.equals(latest.sha256)) {
+            // The index can name a version whose file an admin deleted by hand. The GUI handed in
+            // here has the same hash, so it can fill the gap under the same number. An existing
+            // entry stays untouched: a broken file or a directory is reported, never overwritten.
+            Path latestFile = file(id, latest.v);
+            if (!Files.exists(latestFile)) AtomicFiles.write(latestFile, GuiCodec.toPrettyJson(gui));
             if (release && (index.released == null || index.released != latest.v)) {
                 index.released = latest.v;
                 publish.publish(read(id, latest.v).orElse(gui));
