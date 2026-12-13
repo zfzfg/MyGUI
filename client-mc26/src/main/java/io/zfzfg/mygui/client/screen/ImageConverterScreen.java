@@ -6,6 +6,7 @@ import io.zfzfg.mygui.client.core.ConverterPreviewFit;
 import io.zfzfg.mygui.client.core.ConverterScroll;
 import io.zfzfg.mygui.client.core.ImageLibrary;
 import io.zfzfg.mygui.client.core.RowScroll;
+import io.zfzfg.mygui.client.core.SegmentedButtonLayout;
 import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.client.core.image.ImageConverter;
 import io.zfzfg.mygui.client.core.image.ImageConverter.Mode;
@@ -62,8 +63,13 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
     private int libraryScroll;
     // List geometry and visible row count from the last render, for the wheel hit test (like srcX/srcY below).
     private int libX, libY, libW, libH, libRows;
-    /** Scroll offset of the settings column; 0 while everything fits (246px and up). */
+    /** Scroll offset of the settings column; 0 while everything fits. */
     private int settingsScroll;
+    /**
+     * Content height measured by the last render (wrapping depends on language and
+     * column width); starts at the classic-width {@link ConverterScroll#CONTENT_H}.
+     */
+    private int settingsContentH = ConverterScroll.CONTENT_H;
     // Settings column geometry from the last render, for the wheel hit test.
     private int setX, setW, setBottom;
     private String uploadRequest;
@@ -359,27 +365,33 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
     private int row(int x, int y, int w, Component label, List<Component> options, int selected, Consumer<Integer> pick) {
         // Clipped to the column so a long label stays on screen in a narrowed settings column.
         ui.text(ui.clip(label.getString(), w), x, y, Theme.TEXT_MUTED);
-        // A row cut by the scrolling area still shows its label, but its buttons take no clicks.
-        boolean active = ConverterScroll.fullyVisible(y, 23, height);
-        y += 10;
-        if (active) {
-            int n = options.size(), bw = (w - (n - 1) * 2) / n;
-            for (int i = 0; i < n; i++) {
-                int idx = i;
-                ui.button(x + i * (bw + 2), y, bw, 13, options.get(i), i == selected ? Ui.Kind.SELECTED : Ui.Kind.NORMAL, source != null, null, () -> {
-                    pick.accept(idx);
-                    rerender();
-                });
-            }
+        // Labels that do not fit the equal split get label-sized buttons that wrap
+        // to a second line instead of clipping (SegmentedButtonLayout, as in the
+        // editor inspector). A button line cut by the scrolling area still shows
+        // its label, but its buttons take no clicks; a fully visible wrapped line
+        // can be clicked like a single row could before.
+        int[] labelWidths = options.stream().mapToInt(c -> font.width(c.getString())).toArray();
+        SegmentedButtonLayout.Place[] places = SegmentedButtonLayout.place(w, labelWidths);
+        int buttonsY = y + 10;
+        for (int i = 0; i < options.size(); i++) {
+            SegmentedButtonLayout.Place p = places[i];
+            if (!ConverterScroll.fullyVisible(buttonsY + p.y(), 13, height, settingsContentH)) continue;
+            int idx = i;
+            ui.button(x + p.x(), buttonsY + p.y(), p.width(), 13, options.get(i), i == selected ? Ui.Kind.SELECTED : Ui.Kind.NORMAL, source != null, null, () -> {
+                pick.accept(idx);
+                rerender();
+            });
         }
-        return y + 17;
+        // One line advances exactly as before (buttons plus 4px); each wrapped
+        // line adds one SegmentedButtonLayout row step.
+        return buttonsY + SegmentedButtonLayout.height(SegmentedButtonLayout.rows(places)) - 1;
     }
 
     private int stepper(int x, int y, int w, Component label, String value, boolean enabled, Runnable minus, Runnable plus) {
         ui.text(ui.clip(label.getString(), w), x, y + 3, enabled ? Theme.TEXT_MUTED : Theme.TEXT_DISABLED);
         ui.text(value, x + w - 46 + (30 - font.width(value)) / 2, y + 3, enabled ? Theme.TEXT : Theme.TEXT_DISABLED);
         // As in row(): a partly visible stepper shows its value, but the buttons stay inert.
-        if (ConverterScroll.fullyVisible(y, 13, height)) {
+        if (ConverterScroll.fullyVisible(y, 13, height, settingsContentH)) {
             ui.button(x + w - 62, y, 14, 13, Component.literal("−"), Ui.Kind.NORMAL, enabled && source != null, null, () -> { minus.run(); rerender(); });
             ui.button(x + w - 14, y, 14, 13, Component.literal("+"), Ui.Kind.NORMAL, enabled && source != null, null, () -> { plus.run(); rerender(); });
         }
@@ -387,13 +399,14 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
     }
 
     private void renderSettings(GuiGraphicsExtractor g, int x, int y, int w) {
-        // Below 246px the rows scroll as one area (ConverterScroll); a resize pulls the
-        // offset back to what still fits. At 246px and up the scroll stays 0, the scissor
-        // covers the whole column and every row sits at its classic spot.
-        settingsScroll = ConverterScroll.clamp(settingsScroll, height);
+        // When the measured content does not fit, the rows scroll as one area
+        // (ConverterScroll); a resize pulls the offset back to what still fits.
+        // When everything fits the scroll stays 0, the scissor covers the whole
+        // column and every row sits at its classic spot.
+        settingsScroll = ConverterScroll.clamp(settingsScroll, height, settingsContentH);
         setX = x;
         setW = w;
-        setBottom = ConverterScroll.viewBottom(height);
+        setBottom = ConverterScroll.viewBottom(height, settingsContentH);
         g.enableScissor(x, ConverterScroll.VIEW_TOP, x + w, setBottom);
         y -= settingsScroll;
         List<Component> sizes = new ArrayList<>();
@@ -403,16 +416,18 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
             if (ImageConverter.SIZES[i] == s.size) sel = i;
         }
         y = row(x, y, w, Tr.c("mygui.converter.size"), sizes, sel, i -> s.size = ImageConverter.SIZES[i]);
+        int modeTop = y;
         y = row(x, y, w, Tr.c("mygui.converter.mode"), List.of(Tr.c("mygui.converter.mode.contain"), Tr.c("mygui.converter.mode.crop"), Tr.c("mygui.converter.mode.stretch")),
                 s.mode.ordinal(), i -> s.mode = Mode.values()[i]);
-        if (ConverterScroll.fullyVisible(y - 27, 23, height) && ui.hover(x, y - 17, w, 13)) ui.tooltip(Tr.c("mygui.converter.mode.tip"));
+        if (ConverterScroll.fullyVisible(modeTop, y - modeTop - 4, height, settingsContentH) && ui.hover(x, modeTop + 10, w, y - modeTop - 14)) ui.tooltip(Tr.c("mygui.converter.mode.tip"));
         y = stepper(x, y, w, Tr.c("mygui.converter.zoom"), String.format(Locale.ROOT, "%.2f×", s.zoom), s.mode == Mode.CROP,
                 () -> s.zoom = Math.max(1, s.zoom - .25), () -> s.zoom = Math.min(8, s.zoom + .25));
         y = stepper(x, y, w, Tr.c("mygui.converter.padding"), s.padding + " %", true,
                 () -> s.padding = Math.max(0, s.padding - 2), () -> s.padding = Math.min(30, s.padding + 2));
+        int samplingTop = y;
         y = row(x, y, w, Tr.c("mygui.converter.sampling"), List.of(Tr.c("mygui.converter.sampling.smooth"), Tr.c("mygui.converter.sampling.nearest")),
                 s.smooth ? 0 : 1, i -> s.smooth = i == 0);
-        if (ConverterScroll.fullyVisible(y - 27, 23, height) && ui.hover(x, y - 17, w, 13)) ui.tooltip(Tr.c("mygui.converter.sampling.tip"));
+        if (ConverterScroll.fullyVisible(samplingTop, y - samplingTop - 4, height, settingsContentH) && ui.hover(x, samplingTop + 10, w, y - samplingTop - 14)) ui.tooltip(Tr.c("mygui.converter.sampling.tip"));
         List<Component> levels = new ArrayList<>();
         int lsel = 0;
         for (int i = 0; i < ImageConverter.COLOR_LEVELS.length; i++) {
@@ -427,7 +442,7 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
         ui.separator(x, y, w);
         y += 5;
         // A partly visible key row shows its box and colour, but takes no clicks.
-        if (ConverterScroll.fullyVisible(y, 11, height)) {
+        if (ConverterScroll.fullyVisible(y, 11, height, settingsContentH)) {
             ui.checkbox(x, y, w, Tr.c("mygui.converter.key"), s.key, () -> {
                 s.key = !s.key;
                 rerender();
@@ -438,7 +453,7 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
         y += 14;
         int key = 0xFF000000 | s.keyColor;
         ui.swatch(x, y, 14, 13, key);
-        if (ConverterScroll.fullyVisible(y, 13, height)) {
+        if (ConverterScroll.fullyVisible(y, 13, height, settingsContentH)) {
             int sy = y;
             ui.region(x, y, 14, 13, e -> popup = new ColorPopup(x - 40, sy + 15, width, height, List.of("style.color"), "style.color", key,
                     (p, c) -> {
@@ -457,6 +472,9 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
         y += 17;
         y = stepper(x, y, w, Tr.c("mygui.converter.tolerance"), String.valueOf(s.tolerance), s.key,
                 () -> s.tolerance = Math.max(0, s.tolerance - 5), () -> s.tolerance = Math.min(180, s.tolerance + 5));
+        // The stepper returned 17px (13px row plus 4px gap); undo the scroll shift
+        // to measure the content height the next frame clamps and scrolls by.
+        settingsContentH = y + settingsScroll - 4 - ConverterScroll.VIEW_TOP;
         ui.wrapped(Tr.c("mygui.converter.honest"), x, y + 2, w, Theme.TEXT_DISABLED);
         g.disableScissor();
         settingsScrollBar(g, x, w);
@@ -464,10 +482,10 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
 
     /** Thumb of the scrolling settings, only while the rows do not all fit. */
     private void settingsScrollBar(GuiGraphicsExtractor g, int x, int w) {
-        int max = ConverterScroll.maxScroll(height);
+        int max = ConverterScroll.maxScroll(height, settingsContentH);
         if (max == 0) return;
-        int viewH = ConverterScroll.viewHeight(height);
-        int barH = Math.max(8, viewH * viewH / ConverterScroll.CONTENT_H);
+        int viewH = ConverterScroll.viewHeight(height, settingsContentH);
+        int barH = Math.max(8, viewH * viewH / Math.max(1, settingsContentH));
         int barY = ConverterScroll.VIEW_TOP + Math.max(0, viewH - barH) * settingsScroll / max;
         g.fill(x + w + 1, barY, x + w + 3, Math.min(setBottom, barY + barH), Theme.LINE_STRONG);
     }
@@ -535,7 +553,7 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
             return true;
         }
         if (x >= setX && x < setX + setW && y >= ConverterScroll.VIEW_TOP && y < setBottom) {
-            settingsScroll = ConverterScroll.scrollBy(settingsScroll, height, -(int) Math.round(scrollY * 18));
+            settingsScroll = ConverterScroll.scrollBy(settingsScroll, height, -(int) Math.round(scrollY * 18), settingsContentH);
             return true;
         }
         if (x >= libX && y >= libY && x < libX + libW && y < libY + libH) {
