@@ -483,6 +483,28 @@ class MenuKeyPlanTest {
                 "releasing the main key re-arms it in the editor too");
     }
 
+    /** Reachable when a server key equals a player's own-menu key: the server duplicate check covers server bindings only. */
+    @Test
+    void onePressFiresOnlyTheFirstOfTwoRowsOnTheSameChord() {
+        List<MenuKeyPlan.Row> rows = rowsOf(menu("gui", "shop", "Shop", "g"), menu("gui", "warps", "Warps", "g"));
+        Set<String> g = Set.of("key.keyboard.g");
+
+        MenuKeyPlan.Tick first = tick(rows, Set.of(), g, false, false, false, true);
+        assertEquals("gui:shop", first.fire().ref());
+        assertEquals(Set.of("gui:shop", "gui:warps"), first.held(), "the row on the same chord counts as held by this press");
+
+        MenuKeyPlan.Tick stillHeld = tick(rows, first.held(), g, false, false, false, true);
+        assertNull(stillHeld.fire(), "one press must not fire the second menu on the same chord on the next tick");
+        assertEquals(Set.of("gui:shop", "gui:warps"), stillHeld.held());
+
+        MenuKeyPlan.Tick released = tick(rows, stillHeld.held(), Set.of(), false, false, false, true);
+        assertNull(released.fire());
+        assertTrue(released.held().isEmpty(), "releasing the key re-arms both rows");
+
+        MenuKeyPlan.Tick refired = tick(rows, released.held(), g, false, false, false, true);
+        assertEquals("gui:shop", refired.fire().ref(), "a fresh press fires the first row again, and only it");
+    }
+
     @Test
     void onlyTheFirstMatchingRowFiresAndBadRowsAreSkipped() {
         List<MenuKeyPlan.Row> rows = rowsOf(menu("gui", "shop", "Shop", "g"), menu("gui", "warps", "Warps", "r"));

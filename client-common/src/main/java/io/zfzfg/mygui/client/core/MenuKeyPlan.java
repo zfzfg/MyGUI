@@ -176,6 +176,8 @@ public final class MenuKeyPlan {
      * modifiers are now: tapping Shift while holding the menu key must not forget it, or releasing
      * Shift would fire it again. Only releasing the main key re-arms it. Firing needs the exact
      * modifiers, the main key down, and the row not already held; at most the first such row fires.
+     * Rows bound to the fired chord count as held too, so one press fires only the first of them and
+     * the others re-arm only when the main key is released. A row on a different chord still fires on a following tick.
      * With {@code firing} false (editor, GUI list, Designs) nothing fires, and held is only pruned:
      * the key that opened the screen stays held there, so its repeat does not count as a new press.
      * {@code held} is not changed; the caller takes {@link Tick#held} over.
@@ -183,12 +185,14 @@ public final class MenuKeyPlan {
     public static Tick tick(List<Row> rows, Set<String> held, Predicate<String> mainKeyDown,
                             boolean shift, boolean ctrl, boolean alt, boolean firing) {
         Set<String> still = new LinkedHashSet<>();
+        List<Row> down = new ArrayList<>();
         Row fire = null;
         if (rows != null) for (Row row : rows) {
             if (row == null || !row.fires() || row.effective() == null || row.effective().off()) continue;
             MenuKey.Chord chord = row.effective();
             if (mainKeyDown == null || !mainKeyDown.test(chord.key())) continue;
             still.add(row.ref());
+            down.add(row);
             if (fire != null || !firing || (held != null && held.contains(row.ref()))) continue;
             if (chord.modifiers().contains("shift") != shift || chord.modifiers().contains("ctrl") != ctrl
                     || chord.modifiers().contains("alt") != alt) continue;
@@ -196,7 +200,10 @@ public final class MenuKeyPlan {
         }
         Set<String> next = new LinkedHashSet<>();
         if (held != null) for (String ref : held) if (still.contains(ref)) next.add(ref);
-        if (fire != null) next.add(fire.ref());
+        if (fire != null) {
+            next.add(fire.ref());
+            for (Row row : down) if (row.effective().sameBinding(fire.effective())) next.add(row.ref());
+        }
         return new Tick(Collections.unmodifiableSet(next), fire);
     }
 
