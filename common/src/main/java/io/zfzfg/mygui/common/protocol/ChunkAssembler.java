@@ -43,9 +43,10 @@ public final class ChunkAssembler {
         }
         if (u.parts.length != total) throw fail(uploadId, "total changed");
         if (u.parts[seq] != null) throw fail(uploadId, "duplicate seq");
+        if (base64 == null) throw fail(uploadId, "invalid base64");
         byte[] data;
         try {
-            data = Base64.getDecoder().decode(base64 == null ? "" : base64);
+            data = Base64.getDecoder().decode(base64);
         } catch (IllegalArgumentException e) {
             throw fail(uploadId, "invalid base64");
         }

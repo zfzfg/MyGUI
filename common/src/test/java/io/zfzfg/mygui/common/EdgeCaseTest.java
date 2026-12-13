@@ -185,6 +185,23 @@ class EdgeCaseTest {
     }
 
     @Test
+    void nullBase64ChunkIsRejectedLikeInvalidBase64() throws Exception {
+        ChunkAssembler assembler = new ChunkAssembler(2, 100);
+        assertThrows(ChunkAssembler.ChunkException.class, () -> assembler.accept("u1", 0, 1, null));
+        assertEquals(0, assembler.openUploads());
+        assertNull(assembler.complete("u1"));
+
+        String a = Base64.getEncoder().encodeToString(new byte[]{1});
+        assembler.accept("u2", 0, 2, a);
+        assertThrows(ChunkAssembler.ChunkException.class, () -> assembler.accept("u2", 1, 2, null));
+        assertEquals(0, assembler.openUploads(), "a null chunk drops the whole upload");
+        assertNull(assembler.complete("u2"));
+
+        assembler.accept("empty", 0, 1, "");
+        assertArrayEquals(new byte[0], assembler.complete("empty"), "an empty string still completes a zero-length upload");
+    }
+
+    @Test
     void commandTextHandlesSlashesControlsAndUnicode() {
         assertEquals("warp a", CommandText.normalize("  // / warp a "));
         assertEquals("", CommandText.normalize(" / "));
