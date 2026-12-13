@@ -246,6 +246,21 @@ class VersionsRowLayoutTest {
     }
 
     @Test
+    void messagelessRowIsNotTheEmptyList() {
+        // The server omits {@code message} when a version was saved without one (the
+        // common case), so the row must show the no-message placeholder, not the
+        // empty-list text "No versions yet." that an empty history shows.
+        for (String message : new String[] {null, "", "   ", "\t"}) {
+            assertTrue(VersionsRowLayout.isMessageless(message),
+                    "a missing or blank message counts as no message");
+        }
+        for (String message : new String[] {"Sprecher", "  padded  ", "v1"}) {
+            assertFalse(VersionsRowLayout.isMessageless(message),
+                    "'" + message + "' is a real message");
+        }
+    }
+
+    @Test
     void totalWidthCountsOneGapBetweenNeighbours() {
         assertEquals(0, VersionsRowLayout.totalWidth(new int[0]));
         assertEquals(54, VersionsRowLayout.totalWidth(new int[] {54}));

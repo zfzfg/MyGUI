@@ -116,6 +116,16 @@ public final class VersionsRowLayout {
         return new Layout(stacked, height, height + ROW_GAP, stacked ? STACKED_BUTTON_Y : BESIDE_BUTTON_Y);
     }
 
+    /**
+     * Whether a version row was saved without a message. The server stores a blank
+     * message as {@code null} and omits the field then, which is the common case for
+     * saves without a version message; the caller shows the no-message placeholder
+     * for such a row, not the empty-history text.
+     */
+    public static boolean isMessageless(String message) {
+        return message == null || message.isBlank();
+    }
+
     /** Scrollable content height for {@code rows}; the last row's bottom stays inside it. */
     public static int contentHeight(int rows, Layout layout) {
         return rows <= 0 ? 0 : rows * layout.rowStep() + 2;

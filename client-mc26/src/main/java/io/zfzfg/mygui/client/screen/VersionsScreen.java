@@ -86,7 +86,8 @@ public final class VersionsScreen extends Screen implements ClientSession.Listen
     private void drawRow(JsonObject row, int y, VersionsRowLayout.Layout layout, boolean active) {
         int version = row.get("v").getAsInt();
         boolean live = row.has("released") && row.get("released").getAsBoolean();
-        String message = row.has("message") ? row.get("message").getAsString() : Tr.s("mygui.versions.none");
+        String sent = row.has("message") && row.get("message").isJsonPrimitive() ? row.get("message").getAsString() : null;
+        String message = VersionsRowLayout.isMessageless(sent) ? Tr.s("mygui.versions.no_message") : sent;
         String who = row.has("byName") ? row.get("byName").getAsString() : "";
         String when = row.has("at") ? row.get("at").getAsString() : "";
         JsonObject changes = row.has("changes") && row.get("changes").isJsonObject() ? row.getAsJsonObject("changes") : new JsonObject();

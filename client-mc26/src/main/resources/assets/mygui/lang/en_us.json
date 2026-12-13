@@ -367,6 +367,7 @@
   "mygui.versions.delete": "Delete",
   "mygui.versions.released": "RELEASED",
   "mygui.versions.none": "No versions yet.",
+  "mygui.versions.no_message": "No message",
   "mygui.versions.changes": "%s changed, %s commands new",
   "mygui.versions.delete.title": "Delete version",
   "mygui.versions.delete.body": "Version %s will be deleted and can't be restored.",
