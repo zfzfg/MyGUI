@@ -74,8 +74,10 @@ import net.minecraft.resources.Identifier;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -3152,7 +3154,14 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         try {
             Path file = minecraft.gameDirectory.toPath().resolve("mygui-exports").resolve(doc.gui().id + ".json");
             Files.createDirectories(file.getParent());
-            Files.writeString(file, GuiCodec.toPrettyJson(doc.gui()), StandardCharsets.UTF_8);
+            // Through a temporary file, so a crash mid-write leaves the previous export intact.
+            Path tmp = file.resolveSibling(doc.gui().id + ".json.tmp");
+            Files.writeString(tmp, GuiCodec.toPrettyJson(doc.gui()), StandardCharsets.UTF_8);
+            try {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+            }
             Toasts.success(Tr.c("mygui.editor.gui.exported", "mygui-exports/" + file.getFileName()));
         } catch (IOException e) {
             Toasts.error(Tr.c("mygui.editor.gui.export_failed"));
