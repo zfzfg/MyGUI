@@ -255,6 +255,52 @@ class SmallStoresTest {
     }
 
     @Test
+    void nullGuiElementOrPathIsRejectedAndLeavesPlayerDataUnchanged() throws Exception {
+        UUID player = UUID.randomUUID();
+        PlayerDataStore store = new PlayerDataStore(dir, Logger.getAnonymousLogger());
+        store.set(player, "shop", "buy", "style.color", "#FF000000");
+        Path file = dir.resolve(player + ".json");
+        byte[] before = Files.readAllBytes(file);
+        String beforeView = store.forGui(player, "shop").toString();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> store.set(player, null, "buy", "style.color", "#FF111111"));
+        assertThrows(IllegalArgumentException.class,
+                () -> store.set(player, "shop", null, "style.color", "#FF111111"));
+        assertThrows(IllegalArgumentException.class,
+                () -> store.set(player, "bank", null, "style.color", "#FF111111"),
+                "a null elementId for a new GUI must not add that GUI to the cache");
+        assertThrows(IllegalArgumentException.class,
+                () -> store.set(player, "shop", "buy", null, "#FF111111"));
+        assertThrows(IllegalArgumentException.class,
+                () -> store.set(player, "shop", "save", null, "#FF111111"),
+                "a null path for a new element must not add that element to the cache");
+        assertThrows(IllegalArgumentException.class,
+                () -> store.setValue(player, null, "volume", "5"));
+        assertThrows(IllegalArgumentException.class,
+                () -> store.setValue(player, "shop", null, "5"));
+        assertThrows(IllegalArgumentException.class,
+                () -> store.setValue(player, "bank", null, "5"));
+
+        assertArrayEquals(before, Files.readAllBytes(file), "a rejected call writes no file");
+        assertEquals(beforeView, store.forGui(player, "shop").toString(), "a rejected call changes no cached view");
+        assertTrue(store.forGui(player, "bank").isEmpty());
+
+        // A later write must not flush a phantom entry a rejected call left in the cache.
+        store.setValue(player, "shop", "volume", "5");
+        String written = Files.readString(file);
+        assertFalse(written.contains("\"bank\""), written);
+        assertFalse(written.contains("\"save\""), written);
+
+        // Valid calls, including removal through a null value, behave as before.
+        store.setValue(player, "shop", "volume", null);
+        assertFalse(store.forGui(player, "shop").has("volume"));
+        store.set(player, "shop", "buy", "style.color", null);
+        assertTrue(store.forGui(player, "shop").isEmpty());
+        assertFalse(Files.exists(file), "an empty file is not kept");
+    }
+
+    @Test
     void resetForOneGuiKeepsTheOtherGuiAndRemovesTheFileWhenEmpty() throws Exception {
         UUID player = UUID.randomUUID();
         PlayerDataStore store = new PlayerDataStore(dir, Logger.getAnonymousLogger());
