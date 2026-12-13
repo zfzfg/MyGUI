@@ -560,6 +560,93 @@ class VersionStoreTest {
         }
     }
 
+    /** A folder swapped for a link after the load must not be read through: the loaded index stays, the target never comes back. */
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void readsThroughALinkSwappedInAfterLoadReturnEmpty() throws Exception {
+        assertEquals(VersionStore.Status.SAVED,
+                versions.save(withCommand("one", "warp one"), null, "u", "n", true, null, guis::save).status());
+        assertEquals(VersionStore.Status.SAVED,
+                versions.save(withCommand("two", "warp two"), null, "u", "n", false, null, guis::save).status());
+
+        Logger log = Logger.getLogger("test-linked-folder-after-load");
+        log.setUseParentHandlers(false);
+        List<String> warnings = Collections.synchronizedList(new ArrayList<>());
+        Handler handler = new Handler() {
+            @Override public void publish(LogRecord record) { warnings.add(record.getMessage()); }
+            @Override public void flush() {}
+            @Override public void close() {}
+        };
+        log.addHandler(handler);
+        try {
+            GuiStore freshGuis = new GuiStore(root.resolve("guis"), log);
+            freshGuis.loadAll();
+            VersionStore store = new VersionStore(root.resolve("versions"), log);
+            assertTrue(store.loadAndAdopt(freshGuis).isEmpty(), "the history is loaded before the swap");
+
+            assertEquals("one", store.released("shop").orElseThrow().title);
+            assertEquals("two", store.latest("shop").orElseThrow().title);
+            assertEquals(2, store.knownTuples("shop").size());
+            assertEquals(1, store.releasedTuples("shop").size());
+
+            Path external = root.resolve("external");
+            Files.createDirectory(external);
+            Files.writeString(external.resolve("1.json"), GuiCodec.toPrettyJson(withCommand("External", "warp external")));
+            Files.writeString(external.resolve("2.json"), GuiCodec.toPrettyJson(withCommand("ExternalTwo", "warp external-two")));
+            Path moved = root.resolve("shop-moved");
+            Files.move(folder(), moved);
+            Files.createSymbolicLink(folder(), external);
+
+            assertTrue(store.get("shop", 1).isEmpty(), "version 1 must not come from the linked folder");
+            assertTrue(store.get("shop", 2).isEmpty());
+            assertTrue(store.latest("shop").isEmpty());
+            assertTrue(store.released("shop").isEmpty());
+            for (VersionStore.VersionMeta meta : store.history("shop"))
+                assertTrue(store.get("shop", meta.v).isEmpty(), "no history row reads through the link");
+            assertTrue(store.knownTuples("shop").isEmpty(), "no tuple of the linked versions is known");
+            assertTrue(store.releasedTuples("shop").isEmpty());
+            assertEquals(1, linkedFolderWarnings(warnings), warnings.toString());
+
+            assertThrows(IOException.class,
+                    () -> store.save(withCommand("three", "warp three"), null, "u", "n", true, null, freshGuis::save));
+            assertEquals("External", GuiCodec.fromJson(Files.readString(external.resolve("1.json"))).title,
+                    "the linked folder stays untouched");
+            assertFalse(Files.exists(external.resolve("3.json")), "save must not write into the linked folder");
+
+            Files.delete(folder());
+            Files.move(moved, folder());
+            assertEquals("one", store.released("shop").orElseThrow().title, "the real history reads normally again");
+            assertEquals("two", store.latest("shop").orElseThrow().title);
+            assertEquals(2, store.knownTuples("shop").size());
+            assertEquals(1, linkedFolderWarnings(warnings), warnings.toString());
+
+            Files.move(folder(), moved);
+            Files.createSymbolicLink(folder(), external);
+            assertTrue(store.get("shop", 1).isEmpty());
+            assertEquals(2, linkedFolderWarnings(warnings), warnings.toString());
+
+            Files.delete(folder());
+            assertTrue(store.get("shop", 1).isEmpty(), "a missing folder reads empty");
+            assertTrue(store.latest("shop").isEmpty());
+            assertTrue(store.released("shop").isEmpty());
+            assertTrue(store.knownTuples("shop").isEmpty());
+            Files.writeString(folder(), "not a directory");
+            assertTrue(store.get("shop", 1).isEmpty(), "a regular file blocking the folder reads empty");
+            assertTrue(store.latest("shop").isEmpty());
+            assertTrue(store.knownTuples("shop").isEmpty());
+            assertEquals(2, linkedFolderWarnings(warnings), warnings.toString());
+
+            Files.delete(folder());
+            Files.move(moved, folder());
+        } finally {
+            log.removeHandler(handler);
+        }
+    }
+
+    private static long linkedFolderWarnings(List<String> warnings) {
+        return warnings.stream().filter(w -> w != null && w.startsWith("Version folder shop is a symbolic link")).count();
+    }
+
     /** An admin `mkdir` accident at the index path rebuilds and preserves like every broken index. */
     @Test
     void directoryAtIndexJsonIsRebuiltAndPreservedLikeABrokenIndex() throws Exception {

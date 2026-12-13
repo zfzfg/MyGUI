@@ -21,6 +21,7 @@ import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -89,6 +90,8 @@ public final class VersionStore {
     private final Map<String, Index> indexes = new TreeMap<>();
     /** Fingerprint of each version file already reported unreadable, keyed by {@code id/version}. */
     private final Map<String, ReportedUnreadable> reportedUnreadable = new HashMap<>();
+    /** Fingerprint of each history folder link already reported, keyed by GUI id: one warning per unchanged link, not per version read. */
+    private final Map<String, ReportedUnreadable> reportedLinkedFolder = new HashMap<>();
 
     private record ReportedUnreadable(long size, FileTime modified) {}
 
@@ -544,6 +547,7 @@ public final class VersionStore {
         // Only after the folder is gone: a failed delete must keep the history in memory, matching the files.
         indexes.remove(id);
         reportedUnreadable.keySet().removeIf(key -> key.startsWith(id + "/"));
+        reportedLinkedFolder.remove(id);
         return had;
     }
 
@@ -691,6 +695,17 @@ public final class VersionStore {
     }
 
     private Optional<GuiDefinition> read(String id, int version) {
+        Path folder = dir.resolve(id);
+        if (Files.exists(folder, LinkOption.NOFOLLOW_LINKS) && !isRealDirectory(folder)) {
+            // A folder swapped for a link (or another non-folder entry) after the load must
+            // not be read through: the loaded index stays, but nothing behind the entry is
+            // returned. A missing folder reads empty below as before, and a regular file
+            // blocking the folder stays silent; only a link is worth one warning.
+            if (Files.isSymbolicLink(folder)) warnLinkedFolder(id, folder);
+            else reportedLinkedFolder.remove(id);
+            return Optional.empty();
+        }
+        reportedLinkedFolder.remove(id);
         Path file = file(id, version);
         String key = id + "/" + version;
         if (!Files.exists(file)) {
@@ -727,6 +742,23 @@ public final class VersionStore {
         if (current != null && current.equals(reportedUnreadable.get(key))) return;
         log.warning("Version " + id + "/" + version + " unreadable: " + detail);
         if (current != null) reportedUnreadable.put(key, current);
+    }
+
+    /** Warns once per unchanged history folder link; a recreated or repointed link warns again. */
+    private void warnLinkedFolder(String id, Path folder) {
+        ReportedUnreadable current = linkFingerprint(folder);
+        if (current != null && current.equals(reportedLinkedFolder.get(id))) return;
+        log.warning("Version folder " + id + " is a symbolic link and is not read: " + folder);
+        if (current != null) reportedLinkedFolder.put(id, current);
+    }
+
+    private static ReportedUnreadable linkFingerprint(Path folder) {
+        try {
+            var attributes = Files.readAttributes(folder, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            return new ReportedUnreadable(attributes.size(), attributes.lastModifiedTime());
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     private static ReportedUnreadable fingerprint(Path file) {
