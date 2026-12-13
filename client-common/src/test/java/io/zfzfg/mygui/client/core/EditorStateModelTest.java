@@ -3,9 +3,11 @@ package io.zfzfg.mygui.client.core;
 import io.zfzfg.mygui.common.FuzzGui;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.model.EditPolicy;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
+import io.zfzfg.mygui.common.model.Rect;
 import io.zfzfg.mygui.common.validation.GuiValidator;
 import org.junit.jupiter.api.Test;
 
@@ -261,6 +263,48 @@ class EditorStateModelTest {
         doc.copy();
         doc.paste();
         assertEquals(Limits.MAX_ELEMENTS, doc.gui().elements.size(), "paste must not pass the limit");
+    }
+
+    @Test
+    void aPasteThatAddsNothingKeepsTheSelection() {
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = "model";
+        gui.size = new GuiDefinition.Size(300, 200);
+        gui.elements.add(new Element("zone", ElementType.PANEL, new Rect(100, 100, 100, 80)));
+        gui.elements.add(new Element("outside_a", ElementType.BUTTON, new Rect(0, 0, 40, 12)));
+        gui.elements.add(new Element("outside_b", ElementType.BUTTON, new Rect(0, 20, 40, 12)));
+        EditPolicy policy = new EditPolicy();
+        policy.zones.add("zone");
+        gui.editPolicy = policy;
+        EditorState doc = new EditorState(gui);
+
+        doc.select("outside_a", false);
+        doc.select("outside_b", true);
+        doc.copy();
+        doc.select("zone", false);
+        assertEquals(2, doc.paste(), "both copies land outside every zone");
+        assertEquals(Set.of("zone"), doc.selection(), "nothing was added, so the selection stays");
+        assertEquals(3, doc.gui().elements.size());
+
+        // One copy outside, one inside: the added copy alone is selected.
+        Element outside = new Element("outside_c", ElementType.BUTTON, new Rect(0, 40, 40, 12));
+        Element inside = new Element("inside", ElementType.BUTTON, new Rect(120, 120, 40, 12));
+        assertEquals(1, doc.insert(List.of(outside, inside)));
+        assertEquals(Set.of("custom_inside_1"), doc.selection(), "a paste that adds a copy selects exactly that copy");
+        assertEquals(4, doc.gui().elements.size());
+    }
+
+    @Test
+    void aPasteAtTheElementLimitKeepsTheSelection() {
+        EditorState doc = new EditorState(start());
+        for (int i = 0; i < Limits.MAX_ELEMENTS; i++) doc.add(ElementType.PANEL, 5, 5, null);
+        String kept = doc.gui().elements.get(1).id;
+        doc.select(doc.gui().elements.getFirst().id, false);
+        doc.copy();
+        doc.select(kept, false);
+        assertEquals(0, doc.paste());
+        assertEquals(Set.of(kept), doc.selection(), "nothing was added, so the selection stays");
+        assertEquals(Limits.MAX_ELEMENTS, doc.gui().elements.size());
     }
 
     /** A file edited by hand opens in the editor with its problems marked. It must not take the screen down. */

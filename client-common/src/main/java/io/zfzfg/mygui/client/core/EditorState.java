@@ -434,13 +434,17 @@ public final class EditorState {
     /**
      * Adds copies of elements, from the clipboard or a saved block, and selects them.
      * On a plugin's GUI each copy gets the custom prefix and has to land in a zone.
+     * When no copy can be added, the previous selection stays unchanged.
      *
      * @return how many were left out for lying outside every zone
      */
     public int insert(List<Element> source) {
         if (source.isEmpty()) return 0;
-        selection.clear();
         int outside = 0;
+        // The old selection gives way only once a copy is actually added, so a paste
+        // that adds nothing (every copy outside a zone, or the element limit reached)
+        // leaves it untouched instead of losing it with no undo step to restore it.
+        boolean selectionReplaced = false;
         // A pasted group is a new group, or the copy would select together with its original
         Map<String, String> groups = new HashMap<>();
         Map<String, String> ids = new HashMap<>();
@@ -461,6 +465,10 @@ public final class EditorState {
             e.rect.y += PASTE_OFFSET;
             gui.elements.add(e);
             added.add(e);
+            if (!selectionReplaced) {
+                selection.clear();
+                selectionReplaced = true;
+            }
             selection.add(e.id);
         }
         // Copied together, a button keeps reading its own copy of the field, and a row its own list
