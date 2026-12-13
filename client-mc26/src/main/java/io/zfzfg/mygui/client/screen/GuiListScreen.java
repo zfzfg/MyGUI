@@ -115,7 +115,7 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
                 rowY += 14;
             }
             for (JsonObject row : entry.getValue()) {
-                if (rowY + rowHeight > y && rowY < y + view) drawRow(row, rowY, view + y);
+                if (rowY + rowHeight > y && rowY < y + view) drawRow(row, rowY, rowY >= y && rowY + rowHeight <= y + view);
                 rowY += rowStep;
             }
         }
@@ -145,7 +145,7 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         return out;
     }
 
-    private void drawRow(JsonObject row, int y, int limit) {
+    private void drawRow(JsonObject row, int y, boolean active) {
         String id = row.get("id").getAsString();
         String title = row.has("title") ? row.get("title").getAsString() : "";
         int console = row.has("consoleCount") ? row.get("consoleCount").getAsInt() : 0;
@@ -165,14 +165,16 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         if (provider != null) {
             String badge = Tr.s(providerActive ? "mygui.list.provider" : "mygui.list.provider_inactive", provider);
             ui.text(ui.clip(badge, 140), 370, y + 16, providerActive ? Theme.ACCENT : Theme.WARNING);
-            if (ui.hover(370, y + 16, 140, 10)) ui.tooltip(Tr.c(providerActive ? "mygui.list.provider.tip" : "mygui.plugin.inactive", provider));
+            if (active && ui.hover(370, y + 16, 140, 10)) ui.tooltip(Tr.c(providerActive ? "mygui.list.provider.tip" : "mygui.plugin.inactive", provider));
         } else if (!by.isEmpty()) {
             ui.text(ui.clip(Tr.s("mygui.list.by", by), 140), 370, y + 16, Theme.TEXT_DISABLED);
         }
         if (warn) {
             ui.text("!", width - 18, y + 4, Theme.WARNING);
-            if (ui.hover(width - 22, y, 16, 16)) ui.tooltip(warningTip(row));
+            if (active && ui.hover(width - 22, y, 16, 16)) ui.tooltip(warningTip(row));
         }
+        // The scissor only hides a partial row; its buttons would still take clicks below the view or under the bar.
+        if (!active) return;
         boolean editorOpen = !row.has("editorOpen") || row.get("editorOpen").getAsBoolean();
         // A plugin GUI only opens for what its policy releases, and the label says so
         boolean reset = provider != null && providerActive;
@@ -234,7 +236,7 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
             ui.button(cursor, buttonY, accessW, 14, access, Ui.Kind.NORMAL, true, null, () -> startAccess(row));
             cursor += accessW + 4;
         }
-        if (ClientSession.canVersions() && buttonY < limit)
+        if (ClientSession.canVersions())
             ui.button(cursor, buttonY, versionsW, 14, versions, Ui.Kind.GHOST, true, null,
                     () -> minecraft.gui.setScreen(new VersionsScreen(editor, id)));
     }
