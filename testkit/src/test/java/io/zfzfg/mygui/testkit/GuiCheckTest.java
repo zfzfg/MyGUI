@@ -28,6 +28,10 @@ class GuiCheckTest {
         return "{\"id\":\"s\",\"type\":\"scroll\",\"rect\":{\"x\":0,\"y\":40,\"w\":10,\"h\":10},\"list\":{\"source\":\"" + source + "\",\"limit\":5,\"rowHeight\":12}}";
     }
 
+    private static String dialogButton(String field, String text) {
+        return button("{\"type\":\"call\",\"ref\":\"demo:go\",\"" + field + "\":\"" + text + "\"}");
+    }
+
     @Test
     void whatThePluginRegistersPasses() {
         GuiCheck check = GuiCheck.forNamespace("demo").actions("go").values().lists("demo-rows");
@@ -156,6 +160,29 @@ class GuiCheckTest {
         // Unlike actions()/values(), lists() and guis() take full names
         assertEquals(List.of(), GuiCheck.forNamespace("demo").lists("other-rows").check(gui(scroll("other-rows"))));
         assertEquals(List.of(), GuiCheck.forNamespace("demo").guis("other-panel").check(gui(button("{\"type\":\"open_gui\",\"ref\":\"other-panel\"}"))));
+    }
+
+    @Test
+    void confirmAndFeedbackExtAndParamNamesAreCheckedLikeLabels() {
+        // confirm/confirmYes/confirmNo/feedback resolve placeholders like a label, so GuiValidator checks them:
+        // an unknown ext namespace and a malformed param key are named, an unknown key in the known
+        // namespace and a well-formed param name pass to runtime (literal text / empty)
+        GuiCheck check = GuiCheck.forNamespace("demo").actions("go").values();
+        for (String field : List.of("confirm", "confirmYes", "confirmNo", "feedback")) {
+            String other = check.check(gui(dialogButton(field, "{ext:other.hp}"))).toString();
+            assertTrue(other.contains("mygui.validation.ext_unknown"), field + ": " + other);
+            assertTrue(other.contains("other.hp"), field + ": " + other);
+            String badParam = check.check(gui(dialogButton(field, "{param.BAD}"))).toString();
+            assertTrue(badParam.contains("mygui.validation.placeholder_unknown"), field + ": " + badParam);
+            assertTrue(badParam.contains("param.BAD"), field + ": " + badParam);
+            assertEquals(List.of(), check.check(gui(dialogButton(field, "{ext:demo.nope}"))), field);
+            assertEquals(List.of(), check.check(gui(dialogButton(field, "{param.ok}"))), field);
+        }
+        // Without values(), even the own namespace is unknown to GuiCheck
+        String own = GuiCheck.forNamespace("demo").actions("go")
+                .check(gui(dialogButton("feedback", "{ext:demo.nope}"))).toString();
+        assertTrue(own.contains("mygui.validation.ext_unknown"), own);
+        assertTrue(own.contains("demo.nope"), own);
     }
 
     @Test

@@ -33,10 +33,13 @@ import java.util.regex.Pattern;
  * {@code actions(...)}, {@code values()}, {@code lists(...)} and {@code guis(...)}, while the server tests the real
  * registrations. A declared but unregistered action, value, list or GUI therefore passes {@code GuiCheck} and fails
  * {@code installGui} on the server, so the declarations must mirror exactly what {@code register(...)} installs.
- * Checks that need the running server also stay unchecked: {@code actions.yml} templates, whether a texture hash
- * is stored, PlaceholderAPI availability and the {@code papi.allow} list for {@code {papi:...}} placeholders, and
- * the {@code {ext:...}} and {@code {param:...}} names inside {@code confirm}, {@code confirmYes}, {@code confirmNo}
- * and {@code feedback} texts, which {@code GuiValidator} does not placeholder-check even though they resolve at runtime.
+ * Checks that need the running server also stay unchecked here: {@code actions.yml} templates, whether a texture
+ * hash is stored, and PlaceholderAPI availability and the {@code papi.allow} list for {@code {papi:...}}
+ * placeholders (the server checks those at install). The {@code {ext:...}} and {@code {param:...}} names inside
+ * {@code confirm}, {@code confirmYes}, {@code confirmNo} and {@code feedback} texts are placeholder-checked here
+ * like in a label: an {@code {ext:...}} namespace that is not this check's own declared namespace
+ * ({@code values()}) and a malformed {@code {param:...}} key are named, as is a bogus generic key, while an
+ * unknown key inside the known namespace and a well-formed {@code {param:...}} pass to runtime.
  *
  * <p>{@code actions(...)} declares {@code action(...)} and {@code asyncAction(...)} ids alike, because the server keeps
  * both in one map, and only for this namespace; {@code values()} likewise covers only this namespace. A call or
