@@ -16,10 +16,10 @@ public interface DataSource {
 
     /**
      * Rows for this player. Each row maps column to value. Returning {@code null} shows an empty list
-     * (the list's {@code emptyText}, if set). Throwing a {@code RuntimeException} (or failing with a
-     * {@code LinkageError}) instead also shows an empty list and logs a warning naming this source, so a
-     * failing source does not break the GUI. Other {@code Error}s, such as an {@code AssertionError}, are
-     * not caught and propagate. A {@code null} row is
+     * (the list's {@code emptyText}, if set). Throwing a {@code RuntimeException}, failing with a
+     * {@code LinkageError} or throwing a {@code StackOverflowError} instead also shows an empty list and
+     * logs a warning naming this source, so a failing source does not break the GUI. Other {@code Error}s,
+     * such as an {@code AssertionError}, are not caught and propagate. A {@code null} row is
      * skipped and the remaining rows shift up; entries with a {@code null} key or value are dropped
      * and the rest of the row is kept. Either way the GUI stays whole.
      */
@@ -33,8 +33,9 @@ public interface DataSource {
     /**
      * Row keys this source fills. The editor offers them as {@code {row.<key>}}. The default is
      * {@code rank}, {@code name} and {@code value}. Returning {@code null} or throwing a
-     * {@code RuntimeException} (or failing with a {@code LinkageError}) offers no row keys for this
-     * source and logs a warning; other sources are unaffected. Invalid column names are dropped, and a
+     * {@code RuntimeException}, failing with a {@code LinkageError} or throwing a
+     * {@code StackOverflowError} offers no row keys for this source and logs a warning; other sources
+     * are unaffected. Invalid column names are dropped, and a
      * {@code null} entry is filtered out individually, like an invalid name, without a warning; the
      * remaining columns are still offered.
      */

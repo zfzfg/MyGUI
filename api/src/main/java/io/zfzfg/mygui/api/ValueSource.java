@@ -8,9 +8,9 @@ public interface ValueSource {
      * The value for the bare {@code key}, or null to keep the placeholder visible. The key is the bare key
      * without the {@code ext:<namespace>.} prefix, so the full placeholder is {@code {ext:<namespace>.<key>}}.
      * Must not reveal anything this player may not see.
-     * Throwing a {@code RuntimeException} (or failing with a {@code LinkageError}) keeps the placeholder
-     * visible and is logged at most once a minute. Other {@code Error}s, such as an {@code AssertionError},
-     * are not caught and propagate.
+     * Throwing a {@code RuntimeException}, failing with a {@code LinkageError} or throwing a
+     * {@code StackOverflowError} keeps the placeholder visible and is logged at most once a minute.
+     * Other {@code Error}s, such as an {@code AssertionError}, are not caught and propagate.
      */
     String value(String key, ValueContext context);
 
@@ -18,8 +18,9 @@ public interface ValueSource {
      * What the editor offers to insert. Each key is the bare key or the full form for this namespace,
      * {@code ext:<namespace>.<key>}; null entries, null keys, foreign namespaces and bad syntax are
      * silently left out. A null label falls back to the full key, and a null sample is omitted. Returning
-     * {@code null} or throwing a {@code RuntimeException} (or failing with a {@code LinkageError}) offers
-     * no values for this namespace and logs a warning; other namespaces are unaffected.
+     * {@code null} or throwing a {@code RuntimeException}, failing with a {@code LinkageError} or throwing
+     * a {@code StackOverflowError} offers no values for this namespace and logs a warning; other
+     * namespaces are unaffected.
      */
     default List<ValueInfo> catalog() {
         return List.of();
