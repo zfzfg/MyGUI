@@ -51,9 +51,10 @@ final class AtomicFiles {
         Path parent = target.getParent();
         if (parent != null) Files.createDirectories(parent);
         Path tmp = target.resolveSibling(target.getFileName().toString() + ".tmp");
-        // A fifo at the temp path would block forever opening it for writing, so refuse
-        // any existing non-regular temp file instead of writing to it.
-        if (Files.exists(tmp, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(tmp)) {
+        // A fifo at the temp path would block forever opening it for writing, and a
+        // symlink there would let the write follow the link and overwrite its target,
+        // so refuse any existing temp path that is not itself a regular file.
+        if (Files.exists(tmp, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(tmp, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Refusing to write temp file that is not a regular file: " + tmp);
         }
         try {
