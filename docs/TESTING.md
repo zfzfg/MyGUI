@@ -28,7 +28,7 @@ Aussagen wie „kein Paket“ und „jedes GUI“ sind so genau, wie die Tests r
 
 | Art | Wo | Läuft bei | Dauer |
 |---|---|---|---|
-| Unit- und Regeltests | `common`, `server-core`, `client-common` | `./gradlew build` | Sekunden |
+| Unit- und Regeltests | `api`, `common`, `server-core`, `client-common`, `testkit`, `server-paper`, `sample-plugin` | `./gradlew build` | Sekunden |
 | Fuzz- und Modelltests mit festen Seeds | `HostileInputTest`, `ProtocolFuzzTest`, `EditorStateModelTest`, `TextureStoreTest` | `./gradlew build` | Sekunden |
 | Konsistenz von Texten und Ressourcen | `checkLang` in `build.gradle` | `./gradlew build` | Sekunden |
 | Abdeckungsgrenzen (JaCoCo) | `coverageFloor` in `build.gradle` | `./gradlew build` | Sekunden |
