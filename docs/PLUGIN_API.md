@@ -269,11 +269,11 @@ Everything is put in place at install, so a changed fragment counts as an update
 | `UPDATED_WITHOUT_CHANGES` | The merged result was invalid, so your file went live. The admin's version stays in the history. | New released version. |
 | `CONFLICT` | The id exists and belongs to no plugin or another plugin, or its provider files are damaged. Nothing was touched. | 0, even if a released GUI with this id is live. |
 | `REJECTED` | The file is invalid, too large or lacks the namespace. Also when the GUI holds its maximum of versions with a message, in which case the update comes with a later start; when the server already holds the maximum of 512 GUIs and a new GUI is installed (`The server holds the maximum of 512 GUIs`); or when the GUI could not be stored (`Could not store the GUI: ...`). | 0, except for too many versions: currently released version (0 if none is released yet). The store-failure and maximum-GUIs causes return 0. |
-| `SKIPPED` | `providers.skip-install` names your plugin. Returned without checking the file at all while your plugin is listed there, so even a null, invalid or access-broken file returns `SKIPPED` silently. | 0. |
+| `SKIPPED` | `providers.skip-install` names your plugin. The skip check runs first, before every file check (bundle, `access` and validation), so even a null, invalid or access-broken file returns `SKIPPED` with no problems named. | 0. |
 
 Do not read `version()` 0 as "no GUI is live": for `CONFLICT` and most `REJECTED` results a released GUI with that id can still be shown to players.
 
-`installGui` doesn't throw for a bad file: the result and the log name the problem — except for `SKIPPED`, which is returned without checking the file at all while your plugin is listed in `providers.skip-install`, so a bad file is neither named nor logged then.
+`installGui` doesn't throw for a bad file: the result and the log name the problem — except for `SKIPPED`, which is returned without checking the file at all while your plugin is listed in `providers.skip-install`, so a bad file is neither named nor logged then. `GuiCheck` has no skip-install concept, so it still reports the file problems that a skipped `installGui` never names.
 
 What an update dropped is also shown in the editor when an admin opens the GUI, until the next update.
 
