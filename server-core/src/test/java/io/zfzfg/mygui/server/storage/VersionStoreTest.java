@@ -113,6 +113,35 @@ class VersionStoreTest {
         }
     }
 
+    /** An admin `mkdir` accident at the index path rebuilds and preserves like every broken index. */
+    @Test
+    void directoryAtIndexJsonIsRebuiltAndPreservedLikeABrokenIndex() throws Exception {
+        release("one");
+        draft("two");
+        Path indexDir = folder().resolve("index.json");
+        Files.delete(indexDir);
+        Files.createDirectory(indexDir);
+        Files.writeString(indexDir.resolve("child.txt"), "keep");
+
+        List<String> problems = restart();
+
+        assertTrue(problems.contains("shop/index.json"), problems.toString());
+        assertEquals(2, versions.versionCount("shop"));
+        assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+        assertEquals("two", versions.get("shop", 2).orElseThrow().title);
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertEquals("one", versions.released("shop").orElseThrow().title);
+        Path preserved = folder().resolve("index.broken.0.json");
+        assertTrue(Files.isDirectory(preserved), "the former directory stays for the admin");
+        assertEquals("keep", Files.readString(preserved.resolve("child.txt")));
+        assertTrue(Files.isRegularFile(folder().resolve("index.json")), "a rewritten index is in place");
+
+        assertTrue(restart().isEmpty(), "the rebuilt index loads clean on the next start");
+        assertEquals(2, versions.versionCount("shop"));
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertFalse(Files.exists(folder().resolve("index.broken.1.json")), "a clean load preserves nothing new");
+    }
+
     @Test
     void aVersionsDirectoryReplacedByAFileKeepsTheHistory() throws Exception {
         release("one");
