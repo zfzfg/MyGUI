@@ -275,6 +275,21 @@ class StoreFilesTest {
     }
 
     @Test
+    void aFailedAtomicMoveRemovesTheTempFile() throws Exception {
+        Path target = dir.resolve("target.json");
+        Files.createDirectory(target);
+        Path child = target.resolve("keep.txt");
+        Files.writeString(child, "keep");
+        Path tmp = dir.resolve("target.json.tmp");
+
+        assertThrows(IOException.class, () -> AtomicFiles.write(target, "content"));
+
+        assertTrue(Files.isDirectory(target), "the directory at the target path stays in place");
+        assertEquals("keep", Files.readString(child), "the directory contents stay untouched");
+        assertFalse(Files.exists(tmp), "a failed move must not leave the temp file behind");
+    }
+
+    @Test
     void atomicWriteToParentlessPathRoundTrips() throws Exception {
         Path bare = Path.of("atomic-files-parentless-" + UUID.randomUUID() + ".json");
         Path tmp = bare.resolveSibling(bare.getFileName().toString() + ".tmp");
