@@ -341,7 +341,7 @@ When your plugin is gone, the locks end: admins can delete the GUI, and the serv
      skip-install: [YourPlugin]
    ```
 
-   `installGui` now returns `SKIPPED` without checking the file at all while your plugin is listed there, so even a null, invalid or access-broken file returns `SKIPPED` silently and ids such as `demo-panel` stay free to edit. Your plugin still has to be running, because the editor needs its actions and values.
+   A single plugin name as a plain scalar counts as that one plugin (trimmed), for example `skip-install: YourPlugin`. A missing entry, a blank scalar (`''`) or an empty list (`[]`) skips nothing. A non-string scalar such as `123` warns in the log and is ignored, so it skips nothing; in a list, each non-string entry likewise warns and is ignored while the string entries still count. `installGui` now returns `SKIPPED` without checking the file at all while your plugin is listed there, so even a null, invalid or access-broken file returns `SKIPPED` silently and ids such as `demo-panel` stay free to edit. Your plugin still has to be running, because the editor needs its actions and values.
 2. Build the GUI in the editor and export it. The file lands in `.minecraft/mygui-exports/`.
 3. Add `editPolicy` and `access`, then put the file into your jar, for example under `resources/mygui/`.
 4. Delete the GUI you built on the server and remove the skip entry. Otherwise `installGui` reports `CONFLICT`, because a GUI with that id exists and belongs to no plugin.

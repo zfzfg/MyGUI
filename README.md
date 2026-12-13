@@ -98,7 +98,7 @@ Andere Plugins können fertige GUIs mitbringen und eigene Werte, Listen und Butt
 - **Plugin-GUIs bearbeiten:** Das Plugin legt fest, was du ändern darfst, und gesperrte Teile zeigen ein Schloss. In freigegebenen Bereichen kannst du eigene Elemente ergänzen. Ein Plugin-Update behält nur freigegebene Änderungen, die ältere Fassung bleibt im Verlauf. Solange das Plugin läuft, kannst du die GUI nicht löschen, aber auf den Stand des Plugins zurücksetzen.
 - **Plugin-Updates:** Was ein Update von deinen Änderungen verworfen hat, zeigt der Editor beim Öffnen der GUI.
 - **Für Plugin-Autoren:** Zustände über `bind` (`selected`, `enabled`, `variant`, `count`), Fortschrittsbalken, feste Slot-Raster, Stapel, Fragmente, langsame Aktionen und die Prüfung ohne Server (`testkit`) beschreibt [docs/PLUGIN_API.md](docs/PLUGIN_API.md).
-- **`providers.skip-install` in `plugins/MyGUI/config.yml`:** Plugin-Namen, deren GUIs nicht installiert oder aktualisiert werden. So kannst du beim Bauen dieselben IDs frei bearbeiten.
+- **`providers.skip-install` in `plugins/MyGUI/config.yml`:** Plugin-Namen, deren GUIs nicht installiert oder aktualisiert werden. So kannst du beim Bauen dieselben IDs frei bearbeiten. Erlaubt sind eine YAML-Liste (`[DeinPlugin, …]`) oder ein einzelner Plugin-Name als einfacher String (`skip-install: DeinPlugin`, getrimmt) für genau dieses eine Plugin. Fehlt der Eintrag, ist er leer (`''`) oder eine leere Liste (`[]`), wird nichts übersprungen. Ein Wert, der kein String ist (z. B. `123`), schreibt eine Warnung ins Log und wird ignoriert, sodass nichts übersprungen wird; in einer Liste warnt jeder Nicht-String-Eintrag und wird ignoriert, während die String-Einträge weiter zählen.
 
 ### Eingaben: Slider, Schalter und Textfelder
 
