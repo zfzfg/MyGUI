@@ -64,15 +64,17 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             msg.send(sender, "usage");
             return;
         }
+        boolean forOther = args.length >= 3;
+        // The admin check comes first: resolving first would tell a sender without
+        // the right which ids exist (drafts included) by not-found versus denied.
+        if (forOther && !sender.hasPermission(Permissions.ADMIN)) {
+            deny(sender);
+            return;
+        }
         String gui = resolve(sender, args[1]);
         if (gui == null) return;
-        boolean forOther = args.length >= 3;
         Player target;
         if (forOther) {
-            if (!sender.hasPermission(Permissions.ADMIN)) {
-                deny(sender);
-                return;
-            }
             target = Bukkit.getPlayerExact(args[2]);
             if (target == null) {
                 msg.send(sender, "player_not_found", args[2]);
@@ -278,14 +280,21 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             msg.send(sender, "usage");
             return;
         }
-        String gui = resolve(sender, args[1]);
-        if (gui == null) return;
         boolean deleting = args.length >= 3 && "delete".equalsIgnoreCase(args[2]);
+        // Both rights are checked before the id is resolved, so a sender without
+        // them cannot tell existing ids (drafts included) from missing ones.
         if (deleting) {
             if (!canDelete(sender)) {
                 deny(sender);
                 return;
             }
+        } else if (!sender.hasPermission(Permissions.VERSIONS)) {
+            deny(sender);
+            return;
+        }
+        String gui = resolve(sender, args[1]);
+        if (gui == null) return;
+        if (deleting) {
             if (args.length < 4) {
                 msg.send(sender, "usage");
                 return;
@@ -308,10 +317,6 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             } catch (IOException e) {
                 msg.send(sender, "storage_error", e.getMessage());
             }
-            return;
-        }
-        if (!sender.hasPermission(Permissions.VERSIONS)) {
-            deny(sender);
             return;
         }
         if (!plugin.core().versions().has(gui)) {
@@ -353,8 +358,9 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             }
         }
         var result = plugin.core().view(player.getUniqueId(), gui, version);
-        if (result != null) plugin.messages().send(sender, messageKey(result.key()), result.args());
-        else plugin.messages().send(sender, "view_opening", version == 0 ? plugin.core().versions().latestNumber(gui) : version, gui);
+        // The core already sends the no-mod chat line itself (like the packet path).
+        if (result == null) plugin.messages().send(sender, "view_opening", version == 0 ? plugin.core().versions().latestNumber(gui) : version, gui);
+        else if (!"mygui.error.no_mod".equals(result.key())) plugin.messages().send(sender, messageKey(result.key()), result.args());
     }
 
     private void release(CommandSender sender, String[] args) {
