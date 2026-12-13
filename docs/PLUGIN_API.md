@@ -155,7 +155,7 @@ It's the normal GUI JSON, with `editPolicy` and the optional `access` at the top
 
 ### `editPolicy`
 
-Without an `editPolicy`, or with empty lists, the server refuses every change an admin tries to save, and the editor does not open. Creators can still set the pixel design for themselves or as the server default. That choice is stored beside the GUI, so an update of your file does not clear it and you do not have to release `background` or `style` for it. Ship at least an empty `editPolicy`: the editor only shows locks when the GUI has one.
+Without an `editPolicy`, or with empty lists, the server refuses every change an admin tries to save, and the editor does not open. Creators can still set the pixel design for themselves or as the server default. That choice is stored beside the GUI, so an update of your file does not clear it and you do not have to release `background` or `style` for it. You do not need to ship an empty `editPolicy` for that: if you omit it, the server fills in an empty one, which behaves like empty release lists. Ship an `editPolicy` only to release groups or zones.
 
 | Field | Meaning |
 |---|---|
