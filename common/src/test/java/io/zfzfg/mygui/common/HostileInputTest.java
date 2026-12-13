@@ -1,6 +1,7 @@
 package io.zfzfg.mygui.common;
 
 import io.zfzfg.mygui.common.validation.ValidationContext;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.GuiDefinition;
@@ -117,6 +118,27 @@ class HostileInputTest {
                     () -> EnvelopeCodec.decode(plainPacket("{\"p\":1,\"t\":\"x\",\"body\":{\"a\":" + nested + "}}"), Limits.MAX_SERVERBOUND_PACKET), "depth " + depth);
             exercise("{\"schema\":6,\"id\":\"x\",\"elements\":" + nested + "}", "depth " + depth);
         }
+    }
+
+    @Test
+    void deepTreeIsRefusedByFromTree() throws Exception {
+        JsonArray nested = new JsonArray();
+        for (int i = 0; i < 5_000; i++) {
+            JsonArray wrapper = new JsonArray();
+            wrapper.add(nested);
+            nested = wrapper;
+        }
+        JsonObject root = new JsonObject();
+        root.addProperty("schema", 6);
+        root.addProperty("id", "x");
+        root.add("elements", nested);
+        var e = assertThrows(GuiCodec.CodecException.class, () -> GuiCodec.fromTree(root));
+        assertEquals("mygui.error.json_invalid", e.key);
+        assertEquals("mygui.error.json_invalid",
+                assertThrows(GuiCodec.CodecException.class, () -> GuiCodec.fromJson("{")).key);
+        // Normal trees stay unchanged.
+        GuiDefinition gui = GuiCodec.fromJson(FuzzGui.RICH);
+        assertEquals("rich", GuiCodec.fromTree(GuiCodec.toTree(gui)).id);
     }
 
     @Test

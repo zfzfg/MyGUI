@@ -32,34 +32,37 @@ public final class GuiCodec {
     public static GuiDefinition fromJson(String json) throws CodecException {
         try {
             return fromTree(JsonParser.parseString(json));
-        } catch (JsonParseException | IllegalStateException e) {
-            throw new CodecException("mygui.error.json_invalid", e.getMessage());
-        } catch (StackOverflowError e) {
-            // Files have no depth limit, unlike packets. Copying a very deep tree must not take the caller down.
-            throw new CodecException("mygui.error.json_invalid", "too deep");
+        } catch (JsonParseException | IllegalStateException | StackOverflowError e) {
+            // Files have no depth limit, unlike packets. A tree nested too deeply must not take the caller down.
+            throw new CodecException("mygui.error.json_invalid", e instanceof StackOverflowError ? "too deep" : e.getMessage());
         }
     }
 
     public static GuiDefinition fromTree(JsonElement tree) throws CodecException {
-        if (tree == null || !tree.isJsonObject()) throw new CodecException("mygui.error.json_invalid", "no object");
-        JsonObject obj = tree.getAsJsonObject().deepCopy();
-        boolean hasSchema = obj.has("schema");
-        int schema;
         try {
-            schema = hasSchema ? obj.get("schema").getAsInt() : 0;
-        } catch (RuntimeException e) {
-            throw new CodecException("mygui.error.json_invalid", "schema");
-        }
-        // Only a missing field means a schema 0 draft. An explicit 0 or below is a broken file, like in the sibling stores.
-        if (hasSchema && schema < 1) throw new CodecException("mygui.error.json_invalid", "schema");
-        if (schema > GuiDefinition.SCHEMA) throw new CodecException("mygui.error.schema_newer", String.valueOf(schema));
-        obj = SchemaMigrator.migrate(obj, schema);
-        try {
-            GuiDefinition gui = GSON.fromJson(obj, GuiDefinition.class);
-            if (gui == null) throw new CodecException("mygui.error.json_invalid", "empty");
-            return gui;
-        } catch (JsonParseException | IllegalStateException | NumberFormatException | UnsupportedOperationException e) {
-            throw new CodecException("mygui.error.json_invalid", e.getMessage());
+            if (tree == null || !tree.isJsonObject()) throw new CodecException("mygui.error.json_invalid", "no object");
+            JsonObject obj = tree.getAsJsonObject().deepCopy();
+            boolean hasSchema = obj.has("schema");
+            int schema;
+            try {
+                schema = hasSchema ? obj.get("schema").getAsInt() : 0;
+            } catch (RuntimeException e) {
+                throw new CodecException("mygui.error.json_invalid", "schema");
+            }
+            // Only a missing field means a schema 0 draft. An explicit 0 or below is a broken file, like in the sibling stores.
+            if (hasSchema && schema < 1) throw new CodecException("mygui.error.json_invalid", "schema");
+            if (schema > GuiDefinition.SCHEMA) throw new CodecException("mygui.error.schema_newer", String.valueOf(schema));
+            obj = SchemaMigrator.migrate(obj, schema);
+            try {
+                GuiDefinition gui = GSON.fromJson(obj, GuiDefinition.class);
+                if (gui == null) throw new CodecException("mygui.error.json_invalid", "empty");
+                return gui;
+            } catch (JsonParseException | IllegalStateException | NumberFormatException | UnsupportedOperationException e) {
+                throw new CodecException("mygui.error.json_invalid", e.getMessage());
+            }
+        } catch (StackOverflowError e) {
+            // Direct callers hand us trees the parser never saw. Deep-copying or reading one must not leak past the declared exception.
+            throw new CodecException("mygui.error.json_invalid", "too deep");
         }
     }
 
