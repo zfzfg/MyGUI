@@ -215,6 +215,31 @@ class StoreFilesTest {
     }
 
     @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aGuiDeleteRemovesSymlinksToANonEmptyDirectory() throws Exception {
+        Files.writeString(dir.resolve("shop.json"), guiJson("shop", ""));
+        GuiStore store = new GuiStore(dir, Logger.getLogger("test"));
+        store.loadAll();
+        assertTrue(store.has("shop"));
+
+        Path target = dir.resolve("target-dir");
+        Files.createDirectory(target);
+        Files.writeString(target.resolve("keep.txt"), "keep");
+        Path file = dir.resolve("shop.json");
+        Files.delete(file);
+        Files.createSymbolicLink(file, target);
+        Path meta = dir.resolve("shop.meta.json");
+        Files.createSymbolicLink(meta, target);
+
+        assertTrue(store.delete("shop"));
+        assertFalse(store.has("shop"), "the GUI is forgotten");
+        assertFalse(Files.exists(file, LinkOption.NOFOLLOW_LINKS), "the GUI link is removed");
+        assertFalse(Files.exists(meta, LinkOption.NOFOLLOW_LINKS), "the meta link is removed");
+        assertTrue(Files.isDirectory(target), "the link target stays in place");
+        assertEquals("keep", Files.readString(target.resolve("keep.txt")), "the link target contents stay untouched");
+    }
+
+    @Test
     void aFailedGuiSaveLeavesMemoryAtTheOldGui() throws Exception {
         GuiStore store = new GuiStore(dir, Logger.getLogger("test"));
         store.loadAll();

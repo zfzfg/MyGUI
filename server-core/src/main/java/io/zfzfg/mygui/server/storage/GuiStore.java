@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -138,10 +139,14 @@ public final class GuiStore {
         return had || removed;
     }
 
-    /** Fails before a delete when the path cannot be removed, so a two-file delete removes both or neither. */
+    /**
+     * Fails before a delete when the path cannot be removed, so a two-file delete removes both or neither.
+     * Checked without following links: deleting a symlink removes the link itself, never its target,
+     * so a link to a non-empty directory does not block the delete.
+     */
     private static void checkDeletable(Path path) throws IOException {
-        if (!Files.exists(path)) return;
-        if (Files.isDirectory(path)) {
+        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return;
+        if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
             try (Stream<Path> children = Files.list(path)) {
                 if (children.findAny().isPresent()) throw new DirectoryNotEmptyException(path.toString());
             }
