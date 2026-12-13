@@ -213,6 +213,54 @@ class SmallStoresTest {
     }
 
     @Test
+    void aDirectoryAtPlayerFileIsBrokenAndStaysInPlace() throws Exception {
+        UUID player = UUID.randomUUID();
+        Path file = dir.resolve(player + ".json");
+        Logger log = Logger.getLogger("test-player-data-directory");
+        List<String> warnings = new ArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                warnings.add(record.getMessage());
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        log.addHandler(handler);
+        log.setUseParentHandlers(false);
+        try {
+            PlayerDataStore missing = new PlayerDataStore(dir, log);
+            assertTrue(missing.forGui(player, "shop").isEmpty(), "a genuinely missing file loads empty");
+            assertTrue(warnings.isEmpty(), "a genuinely missing file is not reported: " + warnings);
+
+            Files.createDirectory(file);
+            PlayerDataStore store = new PlayerDataStore(dir, log);
+            assertTrue(store.forGui(player, "shop").isEmpty());
+            assertTrue(warnings.stream().anyMatch(message -> message.contains(file.toString()) && message.contains("broken")),
+                    warnings.toString());
+            assertThrows(IOException.class, () -> store.set(player, "shop", "buy", "style.color", "#FF000000"));
+            assertThrows(IOException.class, () -> store.reset(player, null));
+            assertTrue(Files.isDirectory(file), "the directory stays in place for the admin");
+            assertTrue(store.forGui(player, "shop").isEmpty());
+
+            // Repaired while the player is away
+            store.unload(player);
+            Files.delete(file);
+            Files.writeString(file, "{}");
+            store.set(player, "shop", "buy", "style.color", "#FF000000");
+            assertFalse(store.forGui(player, "shop").isEmpty());
+        } finally {
+            log.removeHandler(handler);
+        }
+    }
+
+    @Test
     void aWrongShapeInsideAReadableFileIsReplaced() throws Exception {
         UUID player = UUID.randomUUID();
         Files.writeString(dir.resolve(player + ".json"), "{\"shop\":5}");

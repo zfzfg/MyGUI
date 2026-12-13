@@ -104,8 +104,9 @@ public final class PlayerDataStore {
     private JsonObject load(UUID player) {
         return cache.computeIfAbsent(player, p -> {
             Path f = dir.resolve(p + ".json");
+            // Only a genuinely missing file is empty; anything present that is not a readable file is broken below.
+            if (Files.notExists(f)) return new JsonObject();
             try {
-                if (!Files.isRegularFile(f)) return new JsonObject();
                 var tree = JsonParser.parseString(Files.readString(f, StandardCharsets.UTF_8));
                 // Copy here so a deeply nested file is broken at load, not on the first read or write that copies it.
                 if (tree.isJsonObject()) return tree.getAsJsonObject().deepCopy();
