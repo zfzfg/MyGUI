@@ -1,5 +1,7 @@
 package io.zfzfg.mygui.api;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -22,8 +24,13 @@ public sealed interface ClickResult {
     /** Closes the GUI. The button's {@code feedback} and {@code cooldown} also apply; {@code closeAfter} adds nothing, because the GUI is already closed. */
     record Close() implements ClickResult {}
 
-    /** Opens the GUI after its normal access check. On success the button's {@code feedback} and {@code cooldown} also apply, but {@code closeAfter} does not close the GUI just opened. Bad params and a failed open start neither. */
-    record Open(String guiId, Map<String, String> params) implements ClickResult {}
+    /** Opens the GUI after its normal access check. On success the button's {@code feedback} and {@code cooldown} also apply, but {@code closeAfter} does not close the GUI just opened. Bad params and a failed open start neither. A null {@code params} map counts as empty. The map is copied and made unmodifiable at construction, so changing the caller's map afterwards does not change what opens. */
+    record Open(String guiId, Map<String, String> params) implements ClickResult {
+        public Open {
+            // LinkedHashMap, not Map.copyOf: null keys or values inside the map must reach the server, which rejects them as bad params.
+            params = params == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(params));
+        }
+    }
 
     static ClickResult ok() {
         return new Ok();
@@ -49,7 +56,7 @@ public sealed interface ClickResult {
         return new Close();
     }
 
-    /** Opens the GUI after its normal access check. On success the button's {@code feedback} and {@code cooldown} also apply, but {@code closeAfter} does not close the GUI just opened. Bad params and a failed open start neither. */
+    /** Opens the GUI after its normal access check. On success the button's {@code feedback} and {@code cooldown} also apply, but {@code closeAfter} does not close the GUI just opened. Bad params and a failed open start neither. A null {@code params} map counts as empty. */
     static ClickResult open(String guiId, Map<String, String> params) {
         return new Open(guiId, params);
     }

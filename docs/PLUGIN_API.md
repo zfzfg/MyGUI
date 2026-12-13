@@ -91,7 +91,7 @@ private ClickResult bump(ClickContext click) {
 | `error(text)` | The action counts as not done: the text shows, with no cooldown and no feedback. |
 | `fieldError(elementId, text)` | Like `error` (no cooldown and no feedback), and it also marks that field when the action reads it. The field keeps what the player typed. |
 | `close()` | Closes the GUI, and the button's `feedback` and `cooldown` also apply. `closeAfter` adds nothing, because the GUI is already closed. |
-| `open(guiId, params)` | Opens that GUI after its normal access check. On success the button's `feedback` and `cooldown` also apply, but `closeAfter` does not close the GUI just opened. Params that break the limits show a generic error and go to the log. |
+| `open(guiId, params)` | Opens that GUI after its normal access check. On success the button's `feedback` and `cooldown` also apply, but `closeAfter` does not close the GUI just opened. Params that break the limits show a generic error and go to the log. A null `params` map counts as empty. |
 
 An `error`, a `fieldError`, bad params for `open` and a failed `open` start neither feedback nor cooldown.
 
@@ -123,7 +123,7 @@ MyGUI copies the rows when it builds a view. A click reads that copy, so `ClickC
 OpenResult result = api.open(player, "demo-panel", Map.of("crate", "alpha"));
 ```
 
-Parameters live only on the server, and no client packet can set or change them. Texts read them with `{param.crate}`, and an unknown key is empty. `open_gui` buttons pass the current parameters on, so tabs work without extra code. `hasMod(player)` says whether the player's client has a compatible MyGUI mod; without it, no GUI can open. `open` throws `IllegalArgumentException` when parameters break the limits. It returns `NO_MOD`, `NOT_FOUND`, `NO_PERMISSION`, `NOT_RELEASED` or `OK`, and sends no chat message for any non-`OK` result, so telling the player is the caller's job.
+Parameters live only on the server, and no client packet can set or change them. Texts read them with `{param.crate}`, and an unknown key is empty. `open_gui` buttons pass the current parameters on, so tabs work without extra code. `hasMod(player)` says whether the player's client has a compatible MyGUI mod; without it, no GUI can open. A null `params` map counts as empty, for `api.open` and for `ClickResult.open` alike. `ClickResult.open` copies the map when it is created, so changing your map afterwards does not change what opens. `open` throws `IllegalArgumentException` when parameters break the limits. It returns `NO_MOD`, `NOT_FOUND`, `NO_PERMISSION`, `NOT_RELEASED` or `OK`, and sends no chat message for any non-`OK` result, so telling the player is the caller's job.
 
 `refresh(player)` and `refreshGui(guiId)` rebuild open GUIs on the next tick and send only what changed. `close` and `toast` do what they say.
 
