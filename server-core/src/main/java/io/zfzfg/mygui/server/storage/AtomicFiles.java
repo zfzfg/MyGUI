@@ -16,7 +16,8 @@ final class AtomicFiles {
     }
 
     static void write(Path target, byte[] content) throws IOException {
-        Files.createDirectories(target.getParent());
+        Path parent = target.getParent();
+        if (parent != null) Files.createDirectories(parent);
         Path tmp = target.resolveSibling(target.getFileName().toString() + ".tmp");
         Files.write(tmp, content);
         try {

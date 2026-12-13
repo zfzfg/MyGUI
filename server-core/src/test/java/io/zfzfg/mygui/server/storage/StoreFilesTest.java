@@ -212,6 +212,22 @@ class StoreFilesTest {
                 "the cache must not keep the unsaved value");
     }
 
+    @Test
+    void atomicWriteToParentlessPathRoundTrips() throws Exception {
+        Path bare = Path.of("atomic-files-parentless-" + UUID.randomUUID() + ".json");
+        Path tmp = bare.resolveSibling(bare.getFileName().toString() + ".tmp");
+        try {
+            AtomicFiles.write(bare, "parentless");
+            assertEquals("parentless", Files.readString(bare));
+            AtomicFiles.write(bare, "again".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            assertEquals("again", Files.readString(bare));
+            assertFalse(Files.exists(tmp), "temp file must be moved away");
+        } finally {
+            Files.deleteIfExists(bare);
+            Files.deleteIfExists(tmp);
+        }
+    }
+
     private static byte[] png() throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB), "png", out);
