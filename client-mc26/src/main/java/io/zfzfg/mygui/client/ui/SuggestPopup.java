@@ -3,6 +3,7 @@ package io.zfzfg.mygui.client.ui;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.zfzfg.mygui.client.core.Theme;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -69,8 +70,12 @@ public final class SuggestPopup implements Popup {
             int idx = i + scroll;
             if (idx >= options.size()) break;
             int ry = y + 2 + i * ROW;
-            if (idx == cursor || ui.hover(x + 1, ry, w - 2, ROW)) g.fill(x + 1, ry, x + w - 1, ry + ROW, Theme.SURFACE_RAISED);
-            ui.text(ui.clip(options.get(idx), w - 10), x + 4, ry + 2, Theme.TEXT);
+            boolean hov = ui.hover(x + 1, ry, w - 2, ROW);
+            if (idx == cursor || hov) g.fill(x + 1, ry, x + w - 1, ry + ROW, Theme.SURFACE_RAISED);
+            String full = options.get(idx);
+            String clipped = ui.clip(full, w - 10);
+            ui.text(clipped, x + 4, ry + 2, Theme.TEXT);
+            if (hov && !clipped.equals(full)) ui.tooltip(Component.literal(full));
             int chosen = idx;
             ui.region(x + 1, ry, w - 2, ROW, e -> choose(chosen));
         }

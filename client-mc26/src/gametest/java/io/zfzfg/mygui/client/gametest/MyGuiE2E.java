@@ -120,6 +120,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         lockedCheckboxShowsClippedLabel(ctx);
         listPopupStartsOnTheSelectedOption(ctx);
         listPopupShowsClippedLabelOnHover(ctx);
+        suggestPopupShowsClippedLabelOnHover(ctx);
         suggestPopupStaysOnScreen(ctx);
         fieldEditsUndoApart(ctx);
         undoRedoWhileFieldFocused(ctx);
@@ -400,6 +401,27 @@ public class MyGuiE2E implements FabricClientGameTest {
 
         ListPopupProbeScreen() {
             super(Component.literal("E2E list popup"));
+        }
+
+        @Override
+        public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partial) {
+            ui.begin(g, probeMx, probeMy);
+            if (popup != null) popup.render(ui);
+            tooltip = (Component) readField(ui, "tooltip");
+            ui.end();
+        }
+    }
+
+    /** Draws one SuggestPopup at a synthetic mouse position and captures the tooltip it sets that frame. */
+    private static final class SuggestPopupProbeScreen extends Screen {
+        final Ui ui = new Ui();
+        SuggestPopup popup;
+        int probeMx = 15;
+        int probeMy = 15;
+        Component tooltip;
+
+        SuggestPopupProbeScreen() {
+            super(Component.literal("E2E suggest popup"));
         }
 
         @Override
@@ -763,6 +785,68 @@ public class MyGuiE2E implements FabricClientGameTest {
             Component tip = ((ListPopupProbeScreen) mc.gui.screen()).tooltip;
             if (tip != null) throw new AssertionError("an unhovered clipped option set a tooltip: " + tip.getString());
         });
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(3);
+    }
+
+    /**
+     * A clipped suggestion row shows its full text on hover, like Ui.button.
+     * Regression: SuggestPopup clips every option to its (inspector-field-wide) width but never
+     * set a tooltip, so two long placeholder keys or command suggestions differing only at the
+     * end (an {@code ext:} or {@code papi:} key, a long command name) were indistinguishable.
+     * A fully visible or unhovered row sets no tooltip, as before. The probe captures the
+     * tooltip a drawn frame sets; drawing and hovering in the editor are checked by hand.
+     */
+    private void suggestPopupShowsClippedLabelOnHover(ClientGameTestContext ctx) {
+        String longLabel = "{ext:shop.a_very_long_reward_key_that_keeps_going_past_the_field}";
+        List<String> picked = new ArrayList<>();
+        boolean[] closed = {false};
+        ctx.runOnClient(mc -> {
+            SuggestPopupProbeScreen probe = new SuggestPopupProbeScreen();
+            probe.popup = new SuggestPopup(10, 10, 100, () -> closed[0] = true, picked::add);
+            probe.popup.setOptions(List.of(longLabel));
+            if (mc.font.width(longLabel) <= 90)
+                throw new AssertionError("the long suggestion is not clipped at popup w=100: font=" + mc.font.width(longLabel));
+            mc.gui.setScreen(probe);
+        });
+        ctx.waitTicks(3);
+        ctx.runOnClient(mc -> {
+            Component tip = ((SuggestPopupProbeScreen) mc.gui.screen()).tooltip;
+            if (tip == null || !longLabel.equals(tip.getString()))
+                throw new AssertionError("hovering a clipped suggestion did not set the full-text tooltip: " + tip);
+        });
+
+        // A fully visible suggestion sets no tooltip.
+        ctx.runOnClient(mc -> ((SuggestPopupProbeScreen) mc.gui.screen()).popup.setOptions(List.of("Short")));
+        ctx.waitTicks(3);
+        ctx.runOnClient(mc -> {
+            Component tip = ((SuggestPopupProbeScreen) mc.gui.screen()).tooltip;
+            if (tip != null) throw new AssertionError("a fully visible suggestion set a tooltip: " + tip.getString());
+        });
+
+        // A clipped suggestion away from the mouse sets no tooltip.
+        ctx.runOnClient(mc -> {
+            SuggestPopupProbeScreen probe = (SuggestPopupProbeScreen) mc.gui.screen();
+            probe.popup.setOptions(List.of(longLabel));
+            probe.probeMx = 500;
+            probe.probeMy = 500;
+        });
+        ctx.waitTicks(3);
+        ctx.runOnClient(mc -> {
+            Component tip = ((SuggestPopupProbeScreen) mc.gui.screen()).tooltip;
+            if (tip != null) throw new AssertionError("an unhovered clipped suggestion set a tooltip: " + tip.getString());
+        });
+
+        // Keyboard selection is unchanged: Down then Enter picks the second suggestion and closes.
+        ctx.runOnClient(mc -> {
+            SuggestPopupProbeScreen probe = (SuggestPopupProbeScreen) mc.gui.screen();
+            probe.popup.setOptions(List.of(longLabel, "Short"));
+            probe.popup.keyPressed(new KeyEvent(InputConstants.KEY_DOWN, InputConstants.KEY_DOWN, 0));
+            probe.popup.keyPressed(new KeyEvent(InputConstants.KEY_RETURN, 13, 0));
+            if (!closed[0] || !picked.equals(List.of("Short")))
+                throw new AssertionError("Down + Enter did not pick the second suggestion: " + picked);
+        });
+        ctx.waitTicks(3);
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(3);
     }
