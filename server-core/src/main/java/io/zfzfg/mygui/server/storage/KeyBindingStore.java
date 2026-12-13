@@ -47,20 +47,34 @@ public final class KeyBindingStore {
     }
 
     public synchronized List<String> loadAll() throws IOException {
-        Files.createDirectories(root.resolve("gui"));
-        Files.createDirectories(root.resolve("builtin"));
         List<String> problems = new ArrayList<>();
         List<Path> files = new ArrayList<>();
-        try (var gui = Files.list(root.resolve("gui"))) {
-            gui.filter(path -> path.getFileName().toString().endsWith(".json")).forEach(files::add);
+        // One unusable subfolder (a regular file where the directory belongs) must not hide the
+        // other one. Only when neither loads is the whole load a failure: then the last-known
+        // state stays in memory, as with the sibling stores.
+        IOException failure = null;
+        int failed = 0;
+        for (String folder : List.of("gui", "builtin")) {
+            Path subdir = root.resolve(folder);
+            try {
+                Files.createDirectories(subdir);
+                try (var stream = Files.list(subdir)) {
+                    stream.filter(path -> path.getFileName().toString().endsWith(".json")).forEach(files::add);
+                }
+            } catch (IOException e) {
+                failed++;
+                if (failure == null) failure = e;
+                else failure.addSuppressed(e);
+                problems.add(folder);
+                log.warning("Menu key directory " + folder + " is broken and stays as it is: " + e.getMessage());
+            }
         }
-        try (var builtin = Files.list(root.resolve("builtin"))) {
-            builtin.filter(path -> path.getFileName().toString().endsWith(".json")).forEach(files::add);
-        }
+        if (failed == 2) throw failure;
         files.sort(Path::compareTo);
         active.clear();
         broken.clear();
         for (Path file : files) read(file, problems);
+        problems.sort(String::compareTo);
         return problems;
     }
 

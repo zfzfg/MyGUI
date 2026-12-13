@@ -1685,6 +1685,75 @@ class SmallStoresTest {
     }
 
     @Test
+    void aRegularFileAtTheGuiMenuKeyDirectoryDoesNotHideTheBuiltinBindings() throws Exception {
+        Path keyDir = dir.resolve("keys");
+        Files.createDirectories(keyDir);
+        Files.writeString(keyDir.resolve("gui"), "not a directory");
+        Path builtinDir = Files.createDirectories(keyDir.resolve("builtin"));
+        Files.writeString(builtinDir.resolve("editor.json"), "{\"schema\":1,\"key\":\"key.keyboard.h\",\"modifiers\":[]}");
+        KeyBindingStore store = new KeyBindingStore(keyDir, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("gui"), store.loadAll());
+        assertNotNull(store.get(MenuKey.BUILTIN, MenuKey.EDITOR), "the builtin binding still loads");
+        assertEquals("key.keyboard.h", store.get(MenuKey.BUILTIN, MenuKey.EDITOR).chord().key());
+        assertNull(store.get(MenuKey.GUI, "shop"));
+        assertEquals("not a directory", Files.readString(keyDir.resolve("gui")), "the regular file stays in place");
+
+        Files.delete(keyDir.resolve("gui"));
+        Path guiDir = Files.createDirectories(keyDir.resolve("gui"));
+        Files.writeString(guiDir.resolve("shop.json"), "{\"schema\":1,\"key\":\"key.keyboard.r\",\"modifiers\":[]}");
+        assertEquals(List.of(), store.loadAll(), "after the directory is back, loading reflects the disk");
+        assertEquals("key.keyboard.r", store.get(MenuKey.GUI, "shop").chord().key());
+        assertNotNull(store.get(MenuKey.BUILTIN, MenuKey.EDITOR));
+    }
+
+    @Test
+    void aRegularFileAtTheBuiltinMenuKeyDirectoryDoesNotHideTheGuiBindings() throws Exception {
+        Path keyDir = dir.resolve("keys");
+        Files.createDirectories(keyDir);
+        Files.writeString(keyDir.resolve("builtin"), "not a directory");
+        Path guiDir = Files.createDirectories(keyDir.resolve("gui"));
+        Files.writeString(guiDir.resolve("shop.json"), "{\"schema\":1,\"key\":\"key.keyboard.r\",\"modifiers\":[]}");
+        KeyBindingStore store = new KeyBindingStore(keyDir, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("builtin"), store.loadAll());
+        assertNotNull(store.get(MenuKey.GUI, "shop"), "the gui binding still loads");
+        assertEquals("key.keyboard.r", store.get(MenuKey.GUI, "shop").chord().key());
+        assertNull(store.get(MenuKey.BUILTIN, MenuKey.EDITOR));
+        assertEquals("not a directory", Files.readString(keyDir.resolve("builtin")), "the regular file stays in place");
+
+        Files.delete(keyDir.resolve("builtin"));
+        Path builtinDir = Files.createDirectories(keyDir.resolve("builtin"));
+        Files.writeString(builtinDir.resolve("editor.json"), "{\"schema\":1,\"key\":\"key.keyboard.h\",\"modifiers\":[]}");
+        assertEquals(List.of(), store.loadAll(), "after the directory is back, loading reflects the disk");
+        assertEquals("key.keyboard.h", store.get(MenuKey.BUILTIN, MenuKey.EDITOR).chord().key());
+        assertNotNull(store.get(MenuKey.GUI, "shop"));
+    }
+
+    @Test
+    void regularFilesAtBothMenuKeyDirectoriesKeepTheLastKnownBindings() throws Exception {
+        Path keyDir = dir.resolve("keys");
+        KeyBindingStore store = new KeyBindingStore(keyDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        assertNull(store.bind(MenuKey.GUI, "shop", MenuKey.chord("key.keyboard.r", List.of(), false)));
+        assertNull(store.bind(MenuKey.BUILTIN, MenuKey.EDITOR, MenuKey.chord("key.keyboard.h", List.of(), false)));
+
+        Path movedGui = replaceDirWithFile(keyDir.resolve("gui"));
+        Path movedBuiltin = replaceDirWithFile(keyDir.resolve("builtin"));
+        assertThrows(IOException.class, store::loadAll);
+        assertEquals("key.keyboard.r", store.get(MenuKey.GUI, "shop").chord().key(),
+                "a failed reload keeps the last-known gui binding");
+        assertEquals("key.keyboard.h", store.get(MenuKey.BUILTIN, MenuKey.EDITOR).chord().key(),
+                "a failed reload keeps the last-known builtin binding");
+
+        restoreDir(keyDir.resolve("gui"), movedGui);
+        restoreDir(keyDir.resolve("builtin"), movedBuiltin);
+        assertEquals(List.of(), store.loadAll());
+        assertNotNull(store.get(MenuKey.GUI, "shop"));
+        assertNotNull(store.get(MenuKey.BUILTIN, MenuKey.EDITOR));
+    }
+
+    @Test
     void aDeeplyNestedItemBindingIsBrokenAndDoesNotStopTheOthers() throws Exception {
         Path itemDir = dir.resolve("items");
         Files.createDirectories(itemDir);
