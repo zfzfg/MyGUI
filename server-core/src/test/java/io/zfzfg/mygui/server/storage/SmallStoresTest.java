@@ -565,6 +565,32 @@ class SmallStoresTest {
     }
 
     @Test
+    void aBlockedBindingDoesNotStopRemoveGuiFromDroppingTheOthers() throws Exception {
+        Path itemDir = dir.resolve("items");
+        ItemBindingStore store = new ItemBindingStore(itemDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.bind("apple", "shop");
+        store.bind("zebra", "shop");
+        Path blocked = itemDir.resolve("apple.json");
+        Path other = itemDir.resolve("zebra.json");
+        block(blocked); // apple sorts before zebra, so removeGui meets the failure first
+
+        assertThrows(IOException.class, () -> store.removeGui("shop"),
+                "the first failure is thrown only after every binding was attempted");
+        assertEquals("shop", store.guiOf("apple"), "the blocked binding stays in memory");
+        assertTrue(Files.isDirectory(blocked));
+        assertNull(store.guiOf("zebra"), "the binding after the blocked one is dropped from memory");
+        assertFalse(Files.exists(other), "the binding after the blocked one is dropped from disk");
+        assertEquals(List.of("apple"), store.materials());
+
+        unblock(blocked);
+        store.removeGui("shop");
+        assertNull(store.guiOf("apple"), "a retry after unblocking drops the blocked binding too");
+        assertTrue(store.materials().isEmpty());
+        assertFalse(Files.exists(blocked));
+    }
+
+    @Test
     void aFailedKeyClearKeepsTheBinding() throws Exception {
         Path keyDir = dir.resolve("keys");
         KeyBindingStore store = new KeyBindingStore(keyDir, Logger.getAnonymousLogger());
