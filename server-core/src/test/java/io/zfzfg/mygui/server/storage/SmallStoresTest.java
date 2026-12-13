@@ -237,6 +237,19 @@ class SmallStoresTest {
     }
 
     @Test
+    void nullPlayerIsRejectedAndWritesNoFile() throws Exception {
+        PlayerDataStore store = new PlayerDataStore(dir, Logger.getAnonymousLogger());
+        assertTrue(store.forGui(null, "shop").isEmpty(), "forGui(null) reads as empty, like skin(null) reads as unset");
+        assertThrows(IllegalArgumentException.class,
+                () -> store.set(null, "shop", "buy", "style.color", "#FF000000"));
+        assertThrows(IllegalArgumentException.class, () -> store.setSkin(null, "shop", "oak"));
+        assertThrows(IllegalArgumentException.class, () -> store.setValue(null, "shop", "volume", "5"));
+        assertThrows(IllegalArgumentException.class, () -> store.reset(null, "shop"));
+        assertThrows(IllegalArgumentException.class, () -> store.reset(null, null));
+        assertFalse(Files.exists(dir.resolve("null.json")), "no shared null.json file is written");
+    }
+
+    @Test
     void resetForOneGuiKeepsTheOtherGuiAndRemovesTheFileWhenEmpty() throws Exception {
         UUID player = UUID.randomUUID();
         PlayerDataStore store = new PlayerDataStore(dir, Logger.getAnonymousLogger());

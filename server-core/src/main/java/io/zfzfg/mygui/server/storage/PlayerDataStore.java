@@ -44,12 +44,14 @@ public final class PlayerDataStore {
     }
 
     public synchronized JsonObject forGui(UUID player, String guiId) {
+        if (player == null) return new JsonObject();
         JsonObject all = load(player);
         return all.has(guiId) && all.get(guiId).isJsonObject() ? all.getAsJsonObject(guiId).deepCopy() : new JsonObject();
     }
 
     /** @param value Farbe oder {@code null} zum Zurücksetzen */
     public synchronized void set(UUID player, String guiId, String elementId, String path, String value) throws IOException {
+        if (player == null) throw new IllegalArgumentException("player");
         JsonObject all = load(player);
         JsonObject gui = child(all, guiId);
         JsonObject element = child(gui, elementId);
@@ -71,6 +73,7 @@ public final class PlayerDataStore {
 
     /** {@code null} removes the personal design. Does not touch element colours or stored values. */
     public synchronized void setSkin(UUID player, String guiId, String skin) throws IOException {
+        if (player == null) throw new IllegalArgumentException("player");
         if (!Ids.isValid(guiId) || (skin != null && !Skins.isValid(skin))) throw new IllegalArgumentException("skin");
         JsonObject all = load(player);
         JsonObject gui = child(all, guiId);
@@ -82,6 +85,7 @@ public final class PlayerDataStore {
 
     /** A field's last value. Skips the write when nothing changed, so closing a GUI costs no disk access. */
     public synchronized void setValue(UUID player, String guiId, String elementId, String value) throws IOException {
+        if (player == null) throw new IllegalArgumentException("player");
         JsonObject all = load(player);
         if (all.get(guiId) instanceof JsonObject gui && gui.get(elementId) instanceof JsonObject element
                 && element.get(VALUE) instanceof JsonPrimitive old && old.getAsString().equals(value)) return;
@@ -89,6 +93,7 @@ public final class PlayerDataStore {
     }
 
     public synchronized void reset(UUID player, String guiId) throws IOException {
+        if (player == null) throw new IllegalArgumentException("player");
         JsonObject all = load(player);
         if (guiId == null) all = new JsonObject();
         else all.remove(guiId);
