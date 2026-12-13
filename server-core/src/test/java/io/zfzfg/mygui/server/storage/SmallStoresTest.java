@@ -1013,6 +1013,49 @@ class SmallStoresTest {
     }
 
     @Test
+    void aDirectoryAtProviderMetaFileIsBrokenAndDoesNotStopTheOthers() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("good", providerRaw("good", "Good"), "Demo", "1");
+
+        Files.writeString(providerDir.resolve("bad.base.json"), providerRaw("bad", "Bad"));
+        Files.createDirectory(providerDir.resolve("bad.meta.json"));
+        ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("providers/bad"), again.loadAll());
+        assertTrue(again.isBroken("bad"));
+        assertTrue(again.known("bad"));
+        assertTrue(again.get("bad").isEmpty());
+        assertNull(again.owner("bad"), "the owner cannot be read from a directory at the meta file");
+        assertTrue(Files.isDirectory(providerDir.resolve("bad.meta.json")), "the directory stays in place for the admin");
+        assertTrue(again.get("good").isPresent());
+        assertEquals("Good", again.get("good").orElseThrow().base().title);
+        assertEquals(List.of("providers/bad"), again.loadAll(), "a reload completes the same way");
+    }
+
+    @Test
+    void aDirectoryAtProviderBaseFileIsBrokenWithOwnerFromMeta() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("bad", providerRaw("bad", "Bad"), "Demo", "1");
+
+        Path base = providerDir.resolve("bad.base.json");
+        block(base);
+        ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("providers/bad"), again.loadAll());
+        assertTrue(again.isBroken("bad"));
+        assertTrue(again.known("bad"));
+        assertTrue(again.get("bad").isEmpty());
+        assertEquals("Demo", again.owner("bad"), "the owner still comes from the meta file");
+        assertTrue(Files.isDirectory(base), "the directory stays in place for the admin");
+        assertEquals(List.of("providers/bad"), again.loadAll(), "a reload completes the same way");
+        assertEquals("Demo", again.owner("bad"), "the owner still comes from the meta file after a reload");
+    }
+
+    @Test
     void aDeeplyNestedPlayerFileReadsAsBrokenInsteadOfThrowing() throws Exception {
         UUID player = UUID.randomUUID();
         String deep = "{\"shop\":{\"buy\":{\"pad\":" + deepJson() + "}}}";
@@ -1036,6 +1079,19 @@ class SmallStoresTest {
         assertEquals(List.of("server.json"), identity.load());
         assertNull(identity.id());
         assertEquals(deep, Files.readString(file));
+        assertEquals(List.of("server.json"), identity.load(), "a reload completes the same way");
+        assertNull(identity.id());
+    }
+
+    @Test
+    void aDirectoryAtServerJsonKeepsMenuKeysOff() throws Exception {
+        Path file = dir.resolve("server.json");
+        Files.createDirectory(file);
+        ServerIdentity identity = new ServerIdentity(file, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("server.json"), identity.load());
+        assertNull(identity.id(), "menu keys stay off while the id file is a directory");
+        assertTrue(Files.isDirectory(file), "the directory stays in place for the admin");
         assertEquals(List.of("server.json"), identity.load(), "a reload completes the same way");
         assertNull(identity.id());
     }
