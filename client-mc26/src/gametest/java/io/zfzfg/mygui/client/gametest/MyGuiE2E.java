@@ -117,6 +117,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         rightClickDoesNotPressUiButtons(ctx);
         lockedCheckboxShowsClippedLabel(ctx);
         listPopupStartsOnTheSelectedOption(ctx);
+        listPopupShowsClippedLabelOnHover(ctx);
         suggestPopupStaysOnScreen(ctx);
         fieldEditsUndoApart(ctx);
         undoRedoWhileFieldFocused(ctx);
@@ -386,6 +387,27 @@ public class MyGuiE2E implements FabricClientGameTest {
         }
     }
 
+    /** Draws one ListPopup at a synthetic mouse position and captures the tooltip it sets that frame. */
+    private static final class ListPopupProbeScreen extends Screen {
+        final Ui ui = new Ui();
+        ListPopup popup;
+        int probeMx = 15;
+        int probeMy = 15;
+        Component tooltip;
+
+        ListPopupProbeScreen() {
+            super(Component.literal("E2E list popup"));
+        }
+
+        @Override
+        public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partial) {
+            ui.begin(g, probeMx, probeMy);
+            if (popup != null) popup.render(ui);
+            tooltip = (Component) readField(ui, "tooltip");
+            ui.end();
+        }
+    }
+
     private Envelope await(ClientGameTestContext ctx, Recorder recorder, String requestId) {
         ctx.waitFor(mc -> recorder.received.stream().anyMatch(e -> requestId.equals(e.id())), 200);
         return ctx.computeOnClient(mc -> recorder.received.stream().filter(e -> requestId.equals(e.id())).findFirst().orElseThrow());
@@ -637,6 +659,79 @@ public class MyGuiE2E implements FabricClientGameTest {
             popup4.keyPressed(enter);
             if (!picked4.equals(List.of("a"))) throw new AssertionError("Enter from a disabled selection picked: " + picked4);
         });
+        ctx.waitTicks(3);
+    }
+
+    /**
+     * A clipped dropdown option without its own tip shows its full label on hover, like Ui.button.
+     * Regression: ListPopup caps its width at 220px and clips labels, but only tipped options showed
+     * a tooltip, so two similar long labels (an open-target 'id plus title', a template's 'name plus
+     * description') were indistinguishable. An option with a tip keeps the tip, and an unclipped or
+     * unhovered option sets no tooltip, as before. The probe captures the tooltip a drawn frame sets;
+     * drawing and hovering in the editor are checked by hand.
+     */
+    private void listPopupShowsClippedLabelOnHover(ClientGameTestContext ctx) {
+        String longLabel = "e2e_shop_a_very_long_gui_id plus a long descriptive title that keeps going past the cap";
+        String tipText = "Option tip";
+        ctx.runOnClient(mc -> {
+            ListPopupProbeScreen probe = new ListPopupProbeScreen();
+            probe.popup = new ListPopup(10, 10, 100, 400, 300,
+                    List.of(new ListPopup.Option(Component.literal(longLabel), () -> {})),
+                    null, () -> {}, probe.ui);
+            int w = ((Number) readField(probe.popup, "w")).intValue();
+            if (mc.font.width(longLabel) <= w - 12)
+                throw new AssertionError("the long label is not clipped at popup w=" + w + ": font=" + mc.font.width(longLabel));
+            mc.gui.setScreen(probe);
+        });
+        ctx.waitTicks(3);
+        ctx.runOnClient(mc -> {
+            Component tip = ((ListPopupProbeScreen) mc.gui.screen()).tooltip;
+            if (tip == null || !longLabel.equals(tip.getString()))
+                throw new AssertionError("hovering a clipped option without a tip did not set the full label tooltip: " + tip);
+        });
+
+        // An option with its own tip keeps the tip, even when clipped.
+        ctx.runOnClient(mc -> {
+            ListPopupProbeScreen probe = (ListPopupProbeScreen) mc.gui.screen();
+            probe.popup = new ListPopup(10, 10, 100, 400, 300,
+                    List.of(new ListPopup.Option(Component.literal(longLabel), () -> {}, false, false, true, Component.literal(tipText))),
+                    null, () -> {}, probe.ui);
+        });
+        ctx.waitTicks(3);
+        ctx.runOnClient(mc -> {
+            Component tip = ((ListPopupProbeScreen) mc.gui.screen()).tooltip;
+            if (tip == null || !tipText.equals(tip.getString()))
+                throw new AssertionError("hovering a clipped option with a tip did not keep the tip: " + tip);
+        });
+
+        // An unclipped option without a tip sets no tooltip.
+        ctx.runOnClient(mc -> {
+            ListPopupProbeScreen probe = (ListPopupProbeScreen) mc.gui.screen();
+            probe.popup = new ListPopup(10, 10, 100, 400, 300,
+                    List.of(new ListPopup.Option(Component.literal("Short"), () -> {})),
+                    null, () -> {}, probe.ui);
+        });
+        ctx.waitTicks(3);
+        ctx.runOnClient(mc -> {
+            Component tip = ((ListPopupProbeScreen) mc.gui.screen()).tooltip;
+            if (tip != null) throw new AssertionError("an unclipped option without a tip set a tooltip: " + tip.getString());
+        });
+
+        // A clipped option away from the mouse sets no tooltip.
+        ctx.runOnClient(mc -> {
+            ListPopupProbeScreen probe = (ListPopupProbeScreen) mc.gui.screen();
+            probe.popup = new ListPopup(10, 10, 100, 400, 300,
+                    List.of(new ListPopup.Option(Component.literal(longLabel), () -> {})),
+                    null, () -> {}, probe.ui);
+            probe.probeMx = 500;
+            probe.probeMy = 500;
+        });
+        ctx.waitTicks(3);
+        ctx.runOnClient(mc -> {
+            Component tip = ((ListPopupProbeScreen) mc.gui.screen()).tooltip;
+            if (tip != null) throw new AssertionError("an unhovered clipped option set a tooltip: " + tip.getString());
+        });
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(3);
     }
 

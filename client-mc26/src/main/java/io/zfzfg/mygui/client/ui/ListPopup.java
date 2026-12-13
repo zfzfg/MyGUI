@@ -98,8 +98,12 @@ public final class ListPopup implements Popup {
                 textX = x + 16;
                 clipW = w - 22;
             }
-            ui.text(ui.clip(o.label.getString(), clipW), textX, ry + 3, !o.enabled ? Theme.TEXT_DISABLED : o.danger ? Theme.ERROR : Theme.TEXT);
-            if (hov && o.tip != null) ui.tooltip(o.tip);
+            String clipped = ui.clip(o.label.getString(), clipW);
+            ui.text(clipped, textX, ry + 3, !o.enabled ? Theme.TEXT_DISABLED : o.danger ? Theme.ERROR : Theme.TEXT);
+            if (hov) {
+                if (o.tip != null) ui.tooltip(o.tip);
+                else if (!clipped.equals(o.label.getString())) ui.tooltip(o.label);
+            }
             if (o.enabled) ui.region(x + 1, ry, w - 2, ROW, e -> choose(idx));
         }
         if (options.size() > MAX_ROWS) {
