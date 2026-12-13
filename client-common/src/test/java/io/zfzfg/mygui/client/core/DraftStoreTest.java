@@ -68,6 +68,20 @@ class DraftStoreTest {
     }
 
     @Test
+    void aFailedMoveRemovesTheTempFileAndKeepsTheDirectory() throws Exception {
+        Path target = temp.resolve("shop.json");
+        Files.createDirectory(target);
+        Path child = target.resolve("keep.txt");
+        Files.writeString(child, "keep");
+
+        new DraftStore(temp).write(gui("A")); // never throws, also not when the move fails
+
+        assertTrue(Files.isDirectory(target));
+        assertEquals("keep", Files.readString(child));
+        assertFalse(Files.exists(temp.resolve("shop.json.tmp")), "a failed move must not leave the temp file behind");
+    }
+
+    @Test
     void deleteRemovesTheDraft() {
         DraftStore store = new DraftStore(temp);
         store.write(gui("A"));

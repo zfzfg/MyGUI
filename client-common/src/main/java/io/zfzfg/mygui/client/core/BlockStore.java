@@ -53,12 +53,26 @@ public final class BlockStore {
         // Through a temporary file, so a crash mid-write never leaves a partial .json that names() lists.
         Path tmp = dir.resolve(name + EXT + ".tmp");
         Files.writeString(tmp, GuiCodec.GSON.toJson(array), StandardCharsets.UTF_8);
-        try {
-            Files.move(tmp, file(name), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(tmp, file(name), StandardCopyOption.REPLACE_EXISTING);
-        }
+        moveIntoPlace(tmp, file(name));
         return name;
+    }
+
+    // Extracted because save() always picks a free target name, so a blocked target cannot be set up through it.
+    static void moveIntoPlace(Path tmp, Path target) throws IOException {
+        try {
+            try {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            try {
+                Files.deleteIfExists(tmp);
+            } catch (IOException cleanup) {
+                e.addSuppressed(cleanup);
+            }
+            throw e;
+        }
     }
 
     /** Parts that can't be used are left out. A broken file yields nothing and stays in place. */

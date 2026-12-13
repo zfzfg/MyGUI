@@ -13,12 +13,16 @@ import io.zfzfg.mygui.common.validation.GuiValidator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -589,6 +593,78 @@ class ClientCoreTest {
         assertEquals("end", Skin.of(Skin.of("oak"), e).id());
         e.style.skin = "flat";
         assertNull(Skin.of(Skin.of("oak"), e));
+    }
+
+    @Test
+    void menuKeyWriteRemovesTheTempFileWhenTheMoveFails(@TempDir Path dir) throws Exception {
+        String serverId = UUID.randomUUID().toString();
+        Path target = dir.resolve(serverId + ".json");
+        Files.createDirectory(target);
+        Path child = target.resolve("keep.txt");
+        Files.writeString(child, "keep");
+
+        assertFalse(MenuKeyFile.write(dir, serverId, "name", "", Map.of(), Set.of()));
+
+        assertTrue(Files.isDirectory(target));
+        assertEquals("keep", Files.readString(child));
+        assertFalse(Files.exists(dir.resolve(serverId + ".json.tmp")));
+    }
+
+    @Test
+    void textureWriteRemovesTheTempFileWhenTheMoveFails(@TempDir Path dir) throws Exception {
+        byte[] data = "png-data".getBytes(StandardCharsets.UTF_8);
+        String hash = io.zfzfg.mygui.common.protocol.Chunks.sha256(data);
+        Path target = dir.resolve(hash + ".png");
+        Files.createDirectory(target);
+        Path child = target.resolve("keep.txt");
+        Files.writeString(child, "keep");
+
+        assertFalse(new TextureCache(dir).write(hash, data));
+
+        assertTrue(Files.isDirectory(target));
+        assertEquals("keep", Files.readString(child));
+        assertFalse(Files.exists(dir.resolve(hash + ".png.tmp")));
+    }
+
+    @Test
+    void aFailedBlockMoveRemovesTheTempFileAndKeepsTheDirectory(@TempDir Path dir) throws Exception {
+        // save() picks the first free name, so a blocked target cannot be set up through it. The move
+        // it makes after writing the temp file is what must clean up, so that move is tested directly.
+        Path target = dir.resolve("block.json");
+        Files.createDirectory(target);
+        Path child = target.resolve("keep.txt");
+        Files.writeString(child, "keep");
+        Path tmp = dir.resolve("block.json.tmp");
+        Files.writeString(tmp, "content");
+
+        assertThrows(java.io.IOException.class, () -> BlockStore.moveIntoPlace(tmp, target));
+
+        assertTrue(Files.isDirectory(target));
+        assertEquals("keep", Files.readString(child));
+        assertFalse(Files.exists(tmp), "a failed move must not leave the temp file behind");
+
+        Files.writeString(tmp, "content");
+        BlockStore.moveIntoPlace(tmp, dir.resolve("other.json"));
+        assertEquals("content", Files.readString(dir.resolve("other.json")));
+        assertFalse(Files.exists(tmp));
+    }
+
+    @Test
+    void textureCleanupRemovesTempLeftovers(@TempDir Path dir) throws Exception {
+        TextureCache cache = new TextureCache(dir);
+        byte[] data = "png-data".getBytes(StandardCharsets.UTF_8);
+        String hash = io.zfzfg.mygui.common.protocol.Chunks.sha256(data);
+        assertTrue(cache.write(hash, data));
+        Files.writeString(dir.resolve(hash + ".png.tmp"), "leftover");
+        Files.writeString(dir.resolve("other.png.tmp"), "leftover");
+        Files.writeString(dir.resolve("note.txt"), "keep");
+
+        cache.cleanup();
+
+        assertFalse(Files.exists(dir.resolve(hash + ".png.tmp")));
+        assertFalse(Files.exists(dir.resolve("other.png.tmp")));
+        assertTrue(cache.has(hash));
+        assertTrue(Files.exists(dir.resolve("note.txt")), "cleanup only touches PNGs and their temp files");
     }
 
     @Test

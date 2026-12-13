@@ -60,9 +60,18 @@ public final class TextureCache {
             Path tmp = dir.resolve(hash + ".png.tmp");
             Files.write(tmp, data);
             try {
-                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+                try {
+                    Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+                }
+            } catch (IOException e) {
+                try {
+                    Files.deleteIfExists(tmp);
+                } catch (IOException cleanup) {
+                    e.addSuppressed(cleanup);
+                }
+                throw e;
             }
             return true;
         } catch (IOException e) {
@@ -73,7 +82,17 @@ public final class TextureCache {
     public void cleanup() {
         if (!Files.isDirectory(dir)) return;
         try (Stream<Path> files = Files.list(dir)) {
-            List<Path> pngs = files.filter(p -> p.toString().endsWith(".png")).sorted(Comparator.comparing(TextureCache::modified)).toList();
+            List<Path> entries = files.toList();
+            // A .png.tmp is never a finished entry: either a crash left it behind, or its write already failed.
+            for (Path p : entries) {
+                if (!p.toString().endsWith(".png.tmp")) continue;
+                try {
+                    Files.deleteIfExists(p);
+                } catch (IOException ignored) {
+                    // One undeletable leftover must not stop the rest of the cleanup.
+                }
+            }
+            List<Path> pngs = entries.stream().filter(p -> p.toString().endsWith(".png")).sorted(Comparator.comparing(TextureCache::modified)).toList();
             long total = 0;
             for (Path p : pngs) total += size(p);
             Instant cutoff = Instant.now().minus(MAX_AGE);

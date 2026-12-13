@@ -3241,9 +3241,18 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             Path tmp = file.resolveSibling(doc.gui().id + ".json.tmp");
             Files.writeString(tmp, GuiCodec.toPrettyJson(doc.gui()), StandardCharsets.UTF_8);
             try {
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+                try {
+                    Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+                }
+            } catch (IOException e) {
+                try {
+                    Files.deleteIfExists(tmp);
+                } catch (IOException cleanup) {
+                    e.addSuppressed(cleanup);
+                }
+                throw e;
             }
             Toasts.success(Tr.c("mygui.editor.gui.exported", "mygui-exports/" + file.getFileName()));
         } catch (IOException e) {
