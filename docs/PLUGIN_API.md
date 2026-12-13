@@ -101,7 +101,7 @@ For work that takes longer than a tick, register with `asyncAction(id, info, han
 
 ### Values
 
-`{ext:demo.clicks}` asks your `ValueSource` with the key `clicks`. Returning `null` keeps the placeholder visible, and so does an exception, which is logged at most once a minute. `catalog()` lists what the editor offers, with a label and a sample for the preview.
+`{ext:demo.clicks}` asks your `ValueSource` with the key `clicks`. Returning `null` keeps the placeholder visible, and so does an exception, which is logged at most once a minute. `catalog()` lists what the editor offers, with a label and a sample for the preview. A later `values(...)` call replaces the source, and `values(null)` replaces it with none: `{ext:…}` values then show as their placeholders again, and the editor catalog entries for this namespace disappear.
 
 The GUI `title`, an element's `text`, `tooltip` and `placeholder`, a list's `emptyText`, a button's `confirm`, `confirmYes`, `confirmNo` and `feedback`, and `bind` can read `{ext:…}` and `{param.…}` values. Commands can't read `{ext:…}` or `{param.…}`: saving rejects that, and the click refuses it for hand-edited files. The `{ext:…}` and `{param.…}` names inside `confirm`, `confirmYes`, `confirmNo` and `feedback` are not validated by `installGui` or `GuiCheck`, so a wrong name passes install and only shows at runtime: an unknown `{ext:…}` stays literal text, an unknown `{param.…}` resolves to empty.
 

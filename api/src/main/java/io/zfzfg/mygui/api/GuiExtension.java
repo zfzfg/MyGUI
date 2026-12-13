@@ -20,7 +20,11 @@ public interface GuiExtension extends AutoCloseable {
      */
     void asyncAction(String id, ActionInfo info, AsyncActionHandler handler);
 
-    /** Answers {@code {ext:<namespace>.<key>}}. A later call replaces the source. */
+    /**
+     * Answers {@code {ext:<namespace>.<key>}}. A later call replaces the source.
+     * Passing {@code null} replaces the source with none: {@code {ext:…}} values
+     * show as their placeholders again and the editor catalog no longer lists this namespace.
+     */
     void values(ValueSource source);
 
     /**
