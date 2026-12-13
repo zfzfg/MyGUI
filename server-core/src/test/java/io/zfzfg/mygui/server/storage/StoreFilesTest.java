@@ -489,6 +489,92 @@ class StoreFilesTest {
         assertFalse(Files.exists(tmp, LinkOption.NOFOLLOW_LINKS));
     }
 
+    @Test
+    void aLeftoverTempFileWithUnknownLinkCountDoesNotBlockSaving() throws Exception {
+        Path target = dir.resolve("shop.json");
+        Files.writeString(target, "before");
+        Path tmp = dir.resolve("shop.json.tmp");
+        Files.writeString(tmp, "leftover from a crashed write");
+
+        AtomicFiles.write(target, "after".getBytes(java.nio.charset.StandardCharsets.UTF_8), path -> -1L);
+
+        assertEquals("after", Files.readString(target), "a crashed write's leftover temp file is reused, not a permanent save failure");
+        assertFalse(Files.exists(tmp, LinkOption.NOFOLLOW_LINKS), "the temp file is moved onto the target");
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void anUnknownLinkCountDoesNotTruncateAHardlinkedTempFile() throws Exception {
+        Path target = dir.resolve("shop.json");
+        Files.writeString(target, "before");
+        Path external = dir.resolve("external.txt");
+        Files.writeString(external, "SENTINEL");
+        Path tmp = dir.resolve("shop.json.tmp");
+        Files.createLink(tmp, external);
+
+        AtomicFiles.write(target, "after".getBytes(java.nio.charset.StandardCharsets.UTF_8), path -> -1L);
+
+        assertEquals("after", Files.readString(target), "saving works again after the crashed write");
+        assertArrayEquals("SENTINEL".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                Files.readAllBytes(external), "the linked file stays untouched when the leftover temp name is unlinked");
+        assertFalse(Files.isSameFile(target, external), "the target is not linked to the external file");
+        assertFalse(Files.exists(tmp, LinkOption.NOFOLLOW_LINKS));
+    }
+
+    @Test
+    void aTempFileReportedWithSeveralLinksStillFails() throws Exception {
+        Path target = dir.resolve("shop.json");
+        Files.writeString(target, "before");
+        Path tmp = dir.resolve("shop.json.tmp");
+        Files.writeString(tmp, "leftover from a crashed write");
+
+        assertThrows(IOException.class, () ->
+                AtomicFiles.write(target, "after".getBytes(java.nio.charset.StandardCharsets.UTF_8), path -> 2L));
+        assertEquals("before", Files.readString(target), "the target stays untouched");
+        assertTrue(Files.isRegularFile(tmp, LinkOption.NOFOLLOW_LINKS), "the refused temp file stays in place");
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aSymlinkAtTheTempPathWithUnknownLinkCountStillFails() throws Exception {
+        Path target = dir.resolve("shop.json");
+        Files.writeString(target, "before");
+        Path external = dir.resolve("external.txt");
+        Files.writeString(external, "SENTINEL");
+        Path tmp = dir.resolve("shop.json.tmp");
+        Files.createSymbolicLink(tmp, external);
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () ->
+                    assertThrows(IOException.class, () ->
+                            AtomicFiles.write(target, "after".getBytes(java.nio.charset.StandardCharsets.UTF_8), path -> -1L)));
+            assertTrue(Files.isSymbolicLink(tmp), "the symlink stays in place");
+            assertArrayEquals("SENTINEL".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    Files.readAllBytes(external), "the external file stays untouched");
+            assertEquals("before", Files.readString(target), "the target stays untouched");
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aFifoAtTheTempPathWithUnknownLinkCountStillFailsPromptly() throws Exception {
+        Path target = dir.resolve("shop.json");
+        Files.writeString(target, "before");
+        Path tmp = dir.resolve("shop.json.tmp");
+        assertEquals(0, new ProcessBuilder("mkfifo", tmp.toString()).start().waitFor());
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () ->
+                    assertThrows(IOException.class, () ->
+                            AtomicFiles.write(target, "after".getBytes(java.nio.charset.StandardCharsets.UTF_8), path -> -1L)));
+            assertTrue(Files.exists(tmp, LinkOption.NOFOLLOW_LINKS), "the fifo stays in place");
+            assertFalse(Files.isRegularFile(tmp, LinkOption.NOFOLLOW_LINKS));
+            assertEquals("before", Files.readString(target), "the target stays untouched");
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+    }
+
     /** Opening a fifo for reading would block forever, so a load must refuse it like a directory. */
     @Test
     @EnabledOnOs({OS.LINUX, OS.MAC})

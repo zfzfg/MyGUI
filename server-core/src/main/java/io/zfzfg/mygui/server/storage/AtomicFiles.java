@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.function.ToLongFunction;
 
 /** Writes a file by renaming a temp file, so a crash cannot leave a half-written GUI. */
 final class AtomicFiles {
@@ -58,6 +59,11 @@ final class AtomicFiles {
     }
 
     static void write(Path target, byte[] content) throws IOException {
+        write(target, content, AtomicFiles::linkCount);
+    }
+
+    /** Like {@link #write(Path, byte[])}, but the temp file's link count comes from {@code linkCountOf}, so tests can report the unknown count (-1) on platforms that do report one. */
+    static void write(Path target, byte[] content, ToLongFunction<Path> linkCountOf) throws IOException {
         Path parent = target.getParent();
         if (parent != null) Files.createDirectories(parent);
         Path tmp = target.resolveSibling(target.getFileName().toString() + ".tmp");
@@ -65,15 +71,21 @@ final class AtomicFiles {
         // symlink there would let the write follow the link and overwrite its target,
         // so refuse any existing temp path that is not itself a regular file. A hardlink
         // there is a regular file, but truncating it would overwrite the linked file and
-        // moving it would leave the target linked to it, so reuse an existing temp file
-        // only when it has the one link of a leftover from a crashed write. Where the
-        // platform does not report the link count, refuse instead of guessing.
+        // moving it would leave the target linked to it, so refuse a temp file that is
+        // reported with more than one link. Where the platform does not report the link
+        // count (-1), a leftover from a crashed write must not brick every later save:
+        // unlink the temp name (which leaves any linked file untouched) and write a
+        // fresh temp file instead of truncating the leftover in place.
         if (Files.exists(tmp, LinkOption.NOFOLLOW_LINKS)) {
             if (!Files.isRegularFile(tmp, LinkOption.NOFOLLOW_LINKS)) {
                 throw new IOException("Refusing to write temp file that is not a regular file: " + tmp);
             }
-            if (linkCount(tmp) != 1) {
+            long links = linkCountOf.applyAsLong(tmp);
+            if (links > 1) {
                 throw new IOException("Refusing to write temp file that is linked to another file: " + tmp);
+            }
+            if (links < 0) {
+                Files.delete(tmp);
             }
         }
         try {
