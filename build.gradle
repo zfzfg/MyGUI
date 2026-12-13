@@ -128,8 +128,9 @@ tasks.register('checkLang') {
         usedKeys.findAll { !it.endsWith('.') && !permissions.contains(it) && !serverSideOnly.contains(it) && !enLang.containsKey(it) }
                 .each { problems << "code: $it is not in en_us.json" }
 
+        // A Messages object can sit in a variable (messages.send), not only behind the messages() accessor.
         def usedMessages = sources.findAll { it.path.contains('server-paper') || it.path.contains('server-core') }.collectMany { f ->
-            (f.getText('UTF-8') =~ /(?:\bmsg|messages\(\)|platform)\.(?:send|get|message|plain)\([^"\n]*"([a-z0-9_]+)"/).collect { it[1] }
+            (f.getText('UTF-8') =~ /(?:\bmsg\b|\bmessages\b|messages\(\)|\bplatform\b)\.(?:send|get|message|plain)\([^"\n]*"([a-z0-9_]+)"/).collect { it[1] }
         }.toSet()
         // messageKey() returns chat keys that no literal send call names, so check its return values too.
         // Its protocol keys contain dots, so only the short chat keys match the pattern below.
