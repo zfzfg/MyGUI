@@ -1467,6 +1467,8 @@ public class MyGuiE2E implements FabricClientGameTest {
      * from the first keystroke stayed on the stack although nothing had changed, so the next undo visibly
      * did nothing. An invalid value followed by a valid one in the same field is still undone in a single
      * step back to the value before the field was edited. The color field goes through the same edit path.
+     * The animation duration field checks its range before writing, too; an out-of-range value there
+     * must leave the model untouched instead of storing it and only then turning the field red.
      */
     @SuppressWarnings("unchecked")
     private void invalidFieldEditLeavesNoUndoStep(ClientGameTestContext ctx) {
@@ -1545,6 +1547,98 @@ public class MyGuiE2E implements FabricClientGameTest {
             Element e = doc.gui().find("first").orElseThrow();
             if (!"A".equals(e.text))
                 throw new AssertionError("undo after an invalid-only edit did not undo the previous edit: text=" + e.text);
+        });
+        // Same invariant for a ranged number field (animation duration): an out-of-range value
+        // leaves the model untouched, and a following valid value undoes in one step.
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            GuiDefinition g = new GuiDefinition();
+            g.id = "e2e_undo_invalid_anim";
+            g.title = "Undo invalid anim";
+            g.size = new GuiDefinition.Size(220, 150);
+            Element first = new Element("first", ElementType.LABEL, new Rect(4, 4, 100, 12));
+            first.text = "A";
+            first.anim = new Anim();
+            first.anim.preset = "fade";
+            first.anim.duration = 500;
+            g.elements.add(first);
+            doc.load(g);
+            doc.select("first", false);
+            try {
+                Field dirty = EditorScreen.class.getDeclaredField("inspectorDirty");
+                dirty.setAccessible(true);
+                dirty.setBoolean(mc.gui.screen(), true);
+                Field collapsed = EditorScreen.class.getDeclaredField("COLLAPSED");
+                collapsed.setAccessible(true);
+                ((java.util.Set<String>) collapsed.get(null)).remove("extra");
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.waitTicks(5);
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.text");
+            if (box == null || !"A".equals(box.getValue()))
+                throw new AssertionError("no text field for the anim element: " + (box == null ? null : box.getValue()));
+            mc.gui.screen().setFocused(box);
+            box.setFocused(true);
+            box.moveCursorToEnd(false);
+            box.insertText("1");
+        });
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.anim.duration");
+            if (box == null || !"500".equals(box.getValue()))
+                throw new AssertionError("no duration field with the starting value: " + (box == null ? null : box.getValue()));
+            mc.gui.screen().setFocused(box);
+            box.setFocused(true);
+            box.setValue("20000");
+        });
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("first").orElseThrow();
+            if (!Integer.valueOf(500).equals(e.anim.duration))
+                throw new AssertionError("the out-of-range duration changed the document: duration=" + e.anim.duration);
+        });
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.anim.duration");
+            if (box == null) throw new AssertionError("no duration field for the valid value");
+            mc.gui.screen().setFocused(box);
+            box.setFocused(true);
+            box.setValue("750");
+        });
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("first").orElseThrow();
+            if (!Integer.valueOf(750).equals(e.anim.duration) || !"A1".equals(e.text))
+                throw new AssertionError("the valid duration after the invalid one did not apply: duration=" + e.anim.duration + ", text=" + e.text);
+        });
+        undoEditor(ctx);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("first").orElseThrow();
+            if (!Integer.valueOf(500).equals(e.anim.duration) || !"A1".equals(e.text))
+                throw new AssertionError("one undo did not just restore the duration from before the edit: duration=" + e.anim.duration + ", text=" + e.text);
+        });
+        ctx.waitTicks(5);
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.anim.duration");
+            if (box == null) throw new AssertionError("no duration field after the undo");
+            mc.gui.screen().setFocused(box);
+            box.setFocused(true);
+            box.setValue("20000");
+        });
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("first").orElseThrow();
+            if (!Integer.valueOf(500).equals(e.anim.duration))
+                throw new AssertionError("the invalid-only duration changed the document: duration=" + e.anim.duration);
+        });
+        undoEditor(ctx);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("first").orElseThrow();
+            if (!"A".equals(e.text))
+                throw new AssertionError("undo after an invalid-only duration edit did not undo the previous edit: text=" + e.text);
         });
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(5);

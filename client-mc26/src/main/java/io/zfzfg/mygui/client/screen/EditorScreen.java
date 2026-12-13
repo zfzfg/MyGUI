@@ -1928,11 +1928,13 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             });
             if (e.anim != null) {
                 in.pair("el.anim.duration", Tr.c("mygui.prop.anim.duration"), e.anim.duration == null ? Anim.DEFAULT_DURATION : e.anim.duration, v -> {
+                    if (v < 0 || v > Limits.MAX_ANIM_MS) return false;
                     e.anim.duration = v;
-                    return v >= 0 && v <= Limits.MAX_ANIM_MS;
+                    return true;
                 }, "el.anim.delay", Tr.c("mygui.prop.anim.delay"), e.anim.delay == null ? 0 : e.anim.delay, v -> {
+                    if (v < 0 || v > Limits.MAX_ANIM_MS) return false;
                     e.anim.delay = v == 0 ? null : v;
-                    return v >= 0 && v <= Limits.MAX_ANIM_MS;
+                    return true;
                 });
             }
             in.lock = lockFor(e, EditPolicy.SOUNDS);
@@ -2059,8 +2061,9 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     private void stepField(Insp in, Element e) {
         in.number("el.step", Tr.c("mygui.prop.step"), InputRules.step(e), v -> {
+            if (v < 1) return false;
             e.step = v == 1 ? null : Integer.valueOf(v);
-            return v >= 1;
+            return true;
         });
     }
 
@@ -2085,8 +2088,9 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                 stepField(in, e);
             }
             case InputRules.TEXT -> in.number("el.maxLength", Tr.c("mygui.prop.max_length"), InputRules.maxLength(e), v -> {
+                if (v < 1 || v > Limits.MAX_TEXT_LENGTH) return false;
                 e.maxLength = v == Limits.MAX_TEXT_LENGTH ? null : Integer.valueOf(v);
-                return v >= 1 && v <= Limits.MAX_TEXT_LENGTH;
+                return true;
             });
             default -> { }
         }
