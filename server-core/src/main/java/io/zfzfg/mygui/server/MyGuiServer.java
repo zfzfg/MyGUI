@@ -55,6 +55,7 @@ import io.zfzfg.mygui.server.storage.TextureStore;
 import io.zfzfg.mygui.server.storage.VersionStore;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -1992,13 +1993,18 @@ public final class MyGuiServer {
         String id = env.str("gui");
         List<Integer> which = new ArrayList<>();
         for (var value : env.arr("versions")) {
-            if (value.isJsonPrimitive()) {
-                try {
-                    which.add(value.getAsInt());
-                } catch (RuntimeException ignored) {
-                    reject(session.player, env, "mygui.error.gui_not_found", List.of(), id);
-                    return;
-                }
+            // Only an integral JSON number in int range names a version: getAsInt would parse "1" and truncate 1.9.
+            if (!(value instanceof JsonPrimitive number) || !number.isNumber()) {
+                reject(session.player, env, "mygui.error.gui_not_found", List.of(), id);
+                return;
+            }
+            try {
+                var parsed = new BigDecimal(number.getAsNumber().toString());
+                if (parsed.stripTrailingZeros().scale() > 0) throw new ArithmeticException("fractional version");
+                which.add(parsed.intValueExact());
+            } catch (NumberFormatException | ArithmeticException ignored) {
+                reject(session.player, env, "mygui.error.gui_not_found", List.of(), id);
+                return;
             }
         }
         CallResult result = deleteVersions(session.player, id, which, env.bool("old"));

@@ -4,6 +4,7 @@ import io.zfzfg.mygui.api.DataSource;
 import io.zfzfg.mygui.api.OpenResult;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.model.Action;
@@ -767,6 +768,55 @@ class MyGuiServerTest {
         assertDoesNotThrow(() -> server.refreshOpen("shop"));
         assertEquals(Protocol.GUI_CLOSE, lastSentTo(other).type());
         assertEquals(List.of(), platform.severe);
+    }
+
+    @Test
+    void versionDeleteRejectsNonIntegralVersionsWhole() throws Exception {
+        // getAsInt() would truncate 1.9 to 1 and parse "1" as 1, so a buggy or modified client
+        // could delete a version it never named. Any non-integral entry must reject the whole
+        // request and delete nothing, like Envelope.integer does for single numbers.
+        platform.perms.add(Permissions.CREATOR);
+        hello();
+        upload(Protocol.KIND_GUI, GuiCodec.toJson(shop()).getBytes(StandardCharsets.UTF_8), release());
+        assertEquals(Protocol.EDITOR_SAVED, last().type());
+        GuiDefinition second = shop();
+        second.title = "v2";
+        JsonObject base1 = new JsonObject();
+        base1.addProperty("baseVersion", 1);
+        upload(Protocol.KIND_GUI, GuiCodec.toJson(second).getBytes(StandardCharsets.UTF_8), base1);
+        assertEquals(Protocol.EDITOR_SAVED, last().type());
+        GuiDefinition third = shop();
+        third.title = "v3";
+        JsonObject base2 = new JsonObject();
+        base2.addProperty("baseVersion", 2);
+        upload(Protocol.KIND_GUI, GuiCodec.toJson(third).getBytes(StandardCharsets.UTF_8), base2);
+        assertEquals(Protocol.EDITOR_SAVED, last().type());
+        assertEquals(3, server.versions().latestNumber("shop"));
+
+        for (String versions : new String[]{"[1.9]", "[\"1\"]", "[2.9]", "[\"2\"]", "[2,1.9]", "[true]", "[{}]", "[[]]", "[null]", "[2147483648]"}) {
+            JsonObject body = new JsonObject();
+            body.addProperty("gui", "shop");
+            body.addProperty("old", false);
+            body.add("versions", JsonParser.parseString(versions));
+            receive(Protocol.EDITOR_VERSION_DELETE, body);
+            Envelope rejected = last();
+            assertEquals(Protocol.EDITOR_REJECTED, rejected.type(), versions);
+            assertEquals("mygui.error.gui_not_found", rejected.str("key"), versions);
+            assertTrue(server.versions().get("shop", 1).isPresent(), versions);
+            assertTrue(server.versions().get("shop", 2).isPresent(), versions);
+            assertTrue(server.versions().get("shop", 3).isPresent(), versions);
+        }
+
+        // An integral entry still deletes exactly that version, as before.
+        JsonObject body = new JsonObject();
+        body.addProperty("gui", "shop");
+        body.addProperty("old", false);
+        body.add("versions", JsonParser.parseString("[2]"));
+        receive(Protocol.EDITOR_VERSION_DELETE, body);
+        assertEquals(Protocol.EDITOR_SAVED, last().type());
+        assertTrue(server.versions().get("shop", 1).isPresent());
+        assertTrue(server.versions().get("shop", 2).isEmpty());
+        assertTrue(server.versions().get("shop", 3).isPresent());
     }
 
     Envelope lastSentTo(UUID player) throws Exception {
