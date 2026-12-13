@@ -138,7 +138,11 @@ public final class GuiCheck {
      *         the declared sets. Still pending on the server are whether the declared actions, values, lists
      *         and GUIs are actually registered, {@code actions.yml} templates, whether a texture used by
      *         {@code style.icon} or {@code background.texture} is stored, and PlaceholderAPI availability and
-     *         the {@code papi.allow} list for {@code {papi:...}} placeholders
+     *         the {@code papi.allow} list for {@code {papi:...}} placeholders. An empty result also does not
+     *         predict {@code installGui} returning {@code CONFLICT} (broken provider files, or a GUI that exists
+     *         and belongs to no plugin or to another owner), {@code REJECTED} because the server already holds
+     *         the maximum number of GUIs ({@code Limits.MAX_GUIS}) on a new install, {@code REJECTED} because
+     *         the GUI already holds too many versions on an update, or {@code REJECTED} when storing the GUI fails
      */
     public List<String> check(String json) {
         GuiBundleCheck.Prepared prepared = GuiBundleCheck.prepare(json, namespace, fragments);
