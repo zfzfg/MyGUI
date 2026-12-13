@@ -71,11 +71,11 @@ public final class ProviderStore {
         for (String id : ids) {
             String owner = null;
             try {
-                JsonObject meta = JsonParser.parseString(AtomicFiles.readString(metaFile(id))).getAsJsonObject();
+                JsonObject meta = JsonParser.parseString(readBounded(metaFile(id))).getAsJsonObject();
                 owner = ownerOf(meta);
                 String hash = requiredString(meta, "sha256");
                 String version = optionalString(meta, "pluginVersion");
-                String raw = AtomicFiles.readString(baseFile(id));
+                String raw = readBounded(baseFile(id));
                 if (!hash.equals(Chunks.sha256(raw))) throw new IOException("the base file doesn't match its hash");
                 entries.put(id, new Entry(owner, hash, version, decodeFor(raw, id), notes(meta)));
             } catch (IOException | RuntimeException | GuiCodec.CodecException | StackOverflowError e) {
@@ -224,7 +224,7 @@ public final class ProviderStore {
     private void noteMetaFailure(String id, String hash, GuiDefinition base, IOException failure) {
         String owner = null;
         try {
-            JsonObject diskMeta = JsonParser.parseString(AtomicFiles.readString(metaFile(id))).getAsJsonObject();
+            JsonObject diskMeta = JsonParser.parseString(readBounded(metaFile(id))).getAsJsonObject();
             owner = ownerOf(diskMeta);
             String diskHash = requiredString(diskMeta, "sha256");
             String version = optionalString(diskMeta, "pluginVersion");
@@ -267,11 +267,11 @@ public final class ProviderStore {
         }
         String owner = null;
         try {
-            JsonObject meta = JsonParser.parseString(AtomicFiles.readString(metaFile(id))).getAsJsonObject();
+            JsonObject meta = JsonParser.parseString(readBounded(metaFile(id))).getAsJsonObject();
             owner = ownerOf(meta);
             String hash = requiredString(meta, "sha256");
             String version = optionalString(meta, "pluginVersion");
-            String raw = AtomicFiles.readString(baseFile(id));
+            String raw = readBounded(baseFile(id));
             if (!hash.equals(Chunks.sha256(raw))) throw new IOException("the base file doesn't match its hash");
             entries.put(id, new Entry(owner, hash, version, decodeFor(raw, id), notes(meta)));
             broken.remove(id);
@@ -282,6 +282,17 @@ public final class ProviderStore {
         entries.remove(id);
         broken.put(id, owner);
         log.warning("Provider files of " + id + " are broken, it gets no updates until they are fixed: " + failure.getMessage());
+    }
+
+    /**
+     * Refuses an oversized file by size alone, before it is read, hashed or parsed, as in
+     * {@link GuiStore#loadAll} and {@link VersionStore}: one planted file must not exhaust
+     * memory at startup or during a resync after a failed write or delete.
+     */
+    private static String readBounded(Path file) throws IOException {
+        if (Files.size(file) > GuiStore.MAX_STORED_BYTES)
+            throw new IOException("provider file larger than " + GuiStore.MAX_STORED_BYTES + " bytes: " + file);
+        return AtomicFiles.readString(file);
     }
 
     private Path baseFile(String id) {

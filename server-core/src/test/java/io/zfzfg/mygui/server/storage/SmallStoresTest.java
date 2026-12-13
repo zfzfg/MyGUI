@@ -4,6 +4,7 @@ import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.MenuKey;
 import io.zfzfg.mygui.common.ProvidedGuiMerge;
 import io.zfzfg.mygui.common.model.GuiDefinition;
+import io.zfzfg.mygui.common.protocol.Chunks;
 import io.zfzfg.mygui.server.RateLimiter;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -1585,6 +1586,188 @@ class SmallStoresTest {
         assertEquals(List.of("ok"), entry.notes().getFirst().args(),
                 "only string args load, numbers and booleans are not coerced");
         assertEquals(metaBefore, Files.readString(meta), "the hand-edited meta file stays unchanged");
+    }
+
+    @Test
+    void anOversizedProviderBaseFileIsBrokenBySizeAloneAndLoadsOnceUnpadded() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("good", providerRaw("good", "Good"), "Demo", "1");
+        store.save("shop", providerRaw("shop", "Shop"), "Demo", "1");
+        String hash = store.get("shop").orElseThrow().sha256();
+        Path baseFile = providerDir.resolve("shop.base.json");
+        Path metaFile = providerDir.resolve("shop.meta.json");
+        String validBase = Files.readString(baseFile);
+        String validMeta = Files.readString(metaFile);
+
+        // A valid base padded past the bound, with a meta hash matching the padded bytes:
+        // only the size check can refuse it before it is hashed or decoded.
+        String paddedBase = validBase + " ".repeat(GuiStore.MAX_STORED_BYTES + 1 - validBase.length());
+        String paddedMeta = validMeta.replace(hash, Chunks.sha256(paddedBase));
+        Files.writeString(baseFile, paddedBase);
+        Files.writeString(metaFile, paddedMeta);
+
+        ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        assertEquals(List.of("providers/shop"), again.loadAll());
+        assertTrue(again.isBroken("shop"));
+        assertTrue(again.known("shop"));
+        assertTrue(again.get("shop").isEmpty());
+        assertEquals("Demo", again.owner("shop"), "the owner still comes from the meta file");
+        assertTrue(again.get("good").isPresent(), "a sibling entry still loads");
+        assertEquals("Good", again.get("good").orElseThrow().base().title);
+        assertEquals(GuiStore.MAX_STORED_BYTES + 1L, Files.size(baseFile), "the oversized base file stays for the admin");
+        assertEquals(paddedMeta, Files.readString(metaFile), "the meta file stays unchanged");
+        assertEquals(List.of("providers/shop"), again.loadAll(), "a reload completes the same way");
+
+        // Removing the padding (and restoring the hash that matches it) loads clean again.
+        Files.writeString(baseFile, validBase);
+        Files.writeString(metaFile, validMeta);
+        assertEquals(List.of(), again.loadAll());
+        assertFalse(again.isBroken("shop"));
+        assertEquals("Shop", again.get("shop").orElseThrow().base().title);
+        assertEquals("Demo", again.get("shop").orElseThrow().owner());
+    }
+
+    @Test
+    void anOversizedProviderMetaFileIsBrokenBySizeAloneAndLoadsOnceUnpadded() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("good", providerRaw("good", "Good"), "Demo", "1");
+        store.save("shop", providerRaw("shop", "Shop"), "Demo", "1");
+        Path baseFile = providerDir.resolve("shop.base.json");
+        Path metaFile = providerDir.resolve("shop.meta.json");
+        String validBase = Files.readString(baseFile);
+        String validMeta = Files.readString(metaFile);
+
+        // A valid meta file padded past the bound with trailing spaces: only the size
+        // check can refuse it before parsing, so it names no owner.
+        String paddedMeta = validMeta + " ".repeat(GuiStore.MAX_STORED_BYTES + 1 - validMeta.length());
+        Files.writeString(metaFile, paddedMeta);
+
+        ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        assertEquals(List.of("providers/shop"), again.loadAll());
+        assertTrue(again.isBroken("shop"));
+        assertTrue(again.known("shop"));
+        assertTrue(again.get("shop").isEmpty());
+        assertNull(again.owner("shop"), "the oversized meta file is refused before parsing, so it names no owner");
+        assertTrue(again.get("good").isPresent(), "a sibling entry still loads");
+        assertEquals("Good", again.get("good").orElseThrow().base().title);
+        assertEquals(GuiStore.MAX_STORED_BYTES + 1L, Files.size(metaFile), "the oversized meta file stays for the admin");
+        assertEquals(validBase, Files.readString(baseFile), "the base file stays unchanged");
+        assertEquals(List.of("providers/shop"), again.loadAll(), "a reload completes the same way");
+
+        // Removing the padding loads clean again.
+        Files.writeString(metaFile, validMeta);
+        assertEquals(List.of(), again.loadAll());
+        assertFalse(again.isBroken("shop"));
+        assertEquals("Shop", again.get("shop").orElseThrow().base().title);
+        assertEquals("Demo", again.get("shop").orElseThrow().owner());
+    }
+
+    @Test
+    void aFailedMetaWriteWithAnOversizedMetaFileOnDiskMarksThePairBroken() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("shop", providerRaw("shop", "Shop"), "Demo", "1");
+        Path metaFile = providerDir.resolve("shop.meta.json");
+        String validMeta = Files.readString(metaFile);
+
+        // A valid meta file padded past the bound: the same-base pair on disk would still
+        // match if the resync read it whole, so only the size check can refuse it.
+        Files.writeString(metaFile, validMeta + " ".repeat(GuiStore.MAX_STORED_BYTES + 1 - validMeta.length()));
+        Path metaTmp = providerDir.resolve("shop.meta.json.tmp");
+        Files.createDirectory(metaTmp);
+        assertThrows(IOException.class, () -> store.save("shop", providerRaw("shop", "Shop"), "Demo", "2"));
+        assertTrue(store.isBroken("shop"), "the resync after a failed meta write refuses the oversized meta file by size");
+        assertTrue(store.get("shop").isEmpty(), "memory must not keep serving the old entry");
+        assertNull(store.owner("shop"), "the oversized meta file is refused before parsing, so it names no owner");
+        assertEquals(GuiStore.MAX_STORED_BYTES + 1L, Files.size(metaFile), "the oversized meta file stays for the admin");
+
+        ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        assertEquals(List.of("providers/shop"), again.loadAll());
+        assertTrue(again.isBroken("shop"));
+        assertNull(again.owner("shop"));
+
+        Files.delete(metaTmp);
+        Files.writeString(metaFile, validMeta);
+        assertEquals(List.of(), again.loadAll(), "removing the padding loads clean again");
+        assertFalse(again.isBroken("shop"));
+        assertEquals("1", again.get("shop").orElseThrow().pluginVersion());
+    }
+
+    @Test
+    void aFailedProviderDeleteWithOversizedFilesOnDiskMarksThePairsBroken() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("shop", providerRaw("shop", "Shop"), "Demo", "1");
+        store.save("bank", providerRaw("bank", "Bank"), "Demo", "1");
+        String shopHash = store.get("shop").orElseThrow().sha256();
+        Path shopBase = providerDir.resolve("shop.base.json");
+        Path shopMeta = providerDir.resolve("shop.meta.json");
+        String validShopBase = Files.readString(shopBase);
+        String validShopMeta = Files.readString(shopMeta);
+        // Shop's base is padded past the bound with a matching hash; bank's meta is padded.
+        // Both pairs would still load if a resync read them whole, so only size can refuse both.
+        String paddedShopBase = validShopBase + " ".repeat(GuiStore.MAX_STORED_BYTES + 1 - validShopBase.length());
+        Files.writeString(shopBase, paddedShopBase);
+        Files.writeString(shopMeta, validShopMeta.replace(shopHash, Chunks.sha256(paddedShopBase)));
+        Path bankMeta = providerDir.resolve("bank.meta.json");
+        String validBankMeta = Files.readString(bankMeta);
+        Files.writeString(bankMeta, validBankMeta + " ".repeat(GuiStore.MAX_STORED_BYTES + 1 - validBankMeta.length()));
+
+        PosixFileAttributeView view = Files.getFileAttributeView(providerDir, PosixFileAttributeView.class);
+        Assumptions.assumeTrue(view != null, "POSIX permissions are needed to make the providers directory read-only");
+        Set<PosixFilePermission> writable = view.readAttributes().permissions();
+        Set<PosixFilePermission> readOnly = EnumSet.copyOf(writable);
+        readOnly.remove(PosixFilePermission.OWNER_WRITE);
+        readOnly.remove(PosixFilePermission.GROUP_WRITE);
+        readOnly.remove(PosixFilePermission.OTHERS_WRITE);
+        view.setPermissions(readOnly);
+        try {
+            boolean blocked;
+            try {
+                Path probe = Files.createFile(providerDir.resolve("probe"));
+                Files.delete(probe);
+                blocked = false;
+            } catch (IOException e) {
+                blocked = true;
+            }
+            Assumptions.assumeTrue(blocked, "a read-only folder does not block deletes here");
+
+            // Neither file can be removed, so a failed delete re-reads the pair that remains on disk.
+            assertThrows(IOException.class, () -> store.delete("shop"));
+            assertTrue(store.isBroken("shop"), "the resync after a failed delete refuses the oversized base file by size");
+            assertTrue(store.get("shop").isEmpty(), "memory must not keep serving the old entry");
+            assertEquals("Demo", store.owner("shop"), "the owner still comes from the meta file");
+            assertThrows(IOException.class, () -> store.delete("bank"));
+            assertTrue(store.isBroken("bank"), "the resync after a failed delete refuses the oversized meta file by size");
+            assertTrue(store.get("bank").isEmpty());
+            assertNull(store.owner("bank"), "the oversized meta file is refused before parsing, so it names no owner");
+            assertEquals(GuiStore.MAX_STORED_BYTES + 1L, Files.size(shopBase), "the oversized base file stays for the admin");
+            assertEquals(GuiStore.MAX_STORED_BYTES + 1L, Files.size(bankMeta), "the oversized meta file stays for the admin");
+
+            ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+            assertEquals(List.of("providers/bank", "providers/shop"), again.loadAll());
+            assertTrue(again.isBroken("shop"));
+            assertEquals("Demo", again.owner("shop"));
+            assertTrue(again.isBroken("bank"));
+            assertNull(again.owner("bank"));
+        } finally {
+            view.setPermissions(writable);
+        }
+
+        Files.writeString(shopBase, validShopBase);
+        Files.writeString(shopMeta, validShopMeta);
+        Files.writeString(bankMeta, validBankMeta);
+        assertEquals(List.of(), store.loadAll(), "removing the padding loads clean again");
+        assertFalse(store.isBroken("shop"));
+        assertFalse(store.isBroken("bank"));
+        assertEquals("Shop", store.get("shop").orElseThrow().base().title);
+        assertEquals("Bank", store.get("bank").orElseThrow().base().title);
     }
 
     @Test
