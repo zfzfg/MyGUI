@@ -29,7 +29,14 @@ import java.util.regex.Pattern;
  * check.assertValid(Files.readString(Path.of("src/main/resources/mygui/panel.json")));
  * }</pre>
  *
- * <p>These checks only the running server knows stay unchecked: {@code actions.yml} templates, whether a texture hash is stored, PlaceholderAPI availability and the {@code papi.allow} list for {@code {papi:...}} placeholders, and the {@code {ext:...}} and {@code {param:...}} names inside {@code confirm}, {@code confirmYes}, {@code confirmNo} and {@code feedback} texts, which {@code GuiValidator} does not placeholder-check even though they resolve at runtime.
+ * <p>The declarations are trusted assertions, not proof: {@code GuiCheck} tests the sets you declared with
+ * {@code actions(...)}, {@code values()}, {@code lists(...)} and {@code guis(...)}, while the server tests the real
+ * registrations. A declared but unregistered action, value, list or GUI therefore passes {@code GuiCheck} and fails
+ * {@code installGui} on the server, so the declarations must mirror exactly what {@code register(...)} installs.
+ * Checks that need the running server also stay unchecked: {@code actions.yml} templates, whether a texture hash
+ * is stored, PlaceholderAPI availability and the {@code papi.allow} list for {@code {papi:...}} placeholders, and
+ * the {@code {ext:...}} and {@code {param:...}} names inside {@code confirm}, {@code confirmYes}, {@code confirmNo}
+ * and {@code feedback} texts, which {@code GuiValidator} does not placeholder-check even though they resolve at runtime.
  *
  * <p>{@code actions(...)} declares {@code action(...)} and {@code asyncAction(...)} ids alike, because the server keeps
  * both in one map, and only for this namespace; {@code values()} likewise covers only this namespace. A call or
