@@ -8,7 +8,7 @@ import java.util.OptionalInt;
 import java.util.UUID;
 
 /**
- * One click, all maps unmodifiable and never null.
+ * One click, all maps unmodifiable and never null. A null {@code params}, {@code row}, {@code inputs} or {@code args} map throws {@link NullPointerException}.
  *
  * @param params set by the server when the GUI opened, a client can't change them; keys are the bare parameter names, without the {@code param.} prefix
  * @param row    the clicked list row from the server's snapshot, empty outside lists; keys are the bare column names, without the {@code row.} prefix
