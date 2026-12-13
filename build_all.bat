@@ -31,6 +31,8 @@ echo.
 rem Remove jars from a previous run before building, so a failed build leaves nothing deployable.
 set "JARS_DIR=%ROOT%JARS"
 if exist "%JARS_DIR%" rmdir /s /q "%JARS_DIR%"
+set "DIST_DIR=%ROOT%dist"
+if exist "%DIST_DIR%" rmdir /s /q "%DIST_DIR%"
 
 rem ------------------------------------------------------------------------------
 rem Step 1: Tests + language check + all modules
