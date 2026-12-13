@@ -18,6 +18,7 @@ import io.zfzfg.mygui.client.net.ClientSession;
 import io.zfzfg.mygui.client.net.MainPayload;
 import io.zfzfg.mygui.client.screen.EditorScreen;
 import io.zfzfg.mygui.client.screen.EditorSettingsScreen;
+import io.zfzfg.mygui.client.screen.LookScreen;
 import io.zfzfg.mygui.client.screen.PlayerGuiScreen;
 import io.zfzfg.mygui.client.screen.VersionsScreen;
 import io.zfzfg.mygui.client.ui.EditorLook;
@@ -107,6 +108,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         fadingImage(ctx);
         brokenTexture(ctx);
         lookSurvivesPreview(ctx);
+        lookUseServerButtonFitsItsLabel(ctx);
         shortcuts(ctx);
         rightClickDoesNotPressUiButtons(ctx);
         listPopupStartsOnTheSelectedOption(ctx);
@@ -1972,6 +1974,106 @@ public class MyGuiE2E implements FabricClientGameTest {
         int[] after = ctx.computeOnClient(mc -> new int[]{Theme.SURFACE, mc.getWindow().getGuiScale()});
         if (before[0] != after[0] || before[1] != after[1])
             throw new AssertionError("Editor look changed after preview: surface " + Integer.toHexString(before[0]) + " -> " + Integer.toHexString(after[0]) + ", scale " + before[1] + " -> " + after[1]);
+    }
+
+    /**
+     * The look screen's "use server" button must fit its whole label in DE and EN.
+     * Regression: it was a fixed 86px in both the beside and stacked layouts, so
+     * Ui.button clipped "Server-Design verwenden" (and barely held "Use server
+     * design"), and because the button carries a tip the tooltip showed the tip
+     * instead of the full label. The drawn hit of the last frame is measured
+     * against the font width of the current label at every width; both language
+     * literals are measured through the same buttonWidth helper the drawn button
+     * uses, since the test client runs in one language.
+     */
+    private void lookUseServerButtonFitsItsLabel(ClientGameTestContext ctx) {
+        for (int width : new int[] {320, 341, 480, 640}) {
+            for (boolean creator : new boolean[] {true, false}) {
+                int w = width;
+                boolean isCreator = creator;
+                ctx.runOnClient(mc -> {
+                    try {
+                        LookScreen screen = new LookScreen(null, null);
+                        JsonObject row = new JsonObject();
+                        row.addProperty("id", "e2e_look");
+                        row.addProperty("title", "Look row");
+                        row.addProperty("skin", Skins.FLAT);
+                        row.addProperty("skinFrom", "personal");
+                        @SuppressWarnings("unchecked")
+                        List<JsonObject> lookRows = (List<JsonObject>) readField(screen, "rows");
+                        lookRows.add(row);
+                        Field creatorField = LookScreen.class.getDeclaredField("creator");
+                        creatorField.setAccessible(true);
+                        creatorField.setBoolean(screen, isCreator);
+                        // Rows are preset, so init sends no look.list the server could answer over them.
+                        mc.gui.setScreen(screen);
+                        screen.width = w;
+                        screen.height = 300;
+                    } catch (ReflectiveOperationException e) {
+                        throw new AssertionError(e);
+                    }
+                });
+                ctx.waitTicks(3);
+                ctx.runOnClient(mc -> {
+                    try {
+                        Screen current = mc.gui.screen();
+                        if (!(current instanceof LookScreen screen))
+                            throw new AssertionError("look screen not open at width=" + w + " creator=" + isCreator + ": " + current);
+                        Object ui = readField(screen, "ui");
+                        @SuppressWarnings("unchecked")
+                        List<Object> hits = (List<Object>) readField(ui, "hits");
+                        int expected = isCreator ? 7 : 3;
+                        if (hits.size() != expected)
+                            throw new AssertionError("unexpected look hits at width=" + w + " creator=" + isCreator + ": " + hits.size() + " in " + hits);
+                        // Hit order: back, for-me, use-server, then the creator buttons and the group-create button.
+                        Object useServer = hits.get(2);
+                        int x = ((Number) readField(useServer, "x")).intValue();
+                        int y = ((Number) readField(useServer, "y")).intValue();
+                        int drawnW = ((Number) readField(useServer, "w")).intValue();
+                        int drawnH = ((Number) readField(useServer, "h")).intValue();
+                        Component label = Tr.c("mygui.look.use_server");
+                        int need = mc.font.width(label) + 12;
+                        if (drawnW < need)
+                            throw new AssertionError("use-server button clips its label at width=" + w + " creator=" + isCreator
+                                    + ": drawn=" + drawnW + " need=" + need + " label=" + label.getString());
+                        Method useServerWidth = LookScreen.class.getDeclaredMethod("useServerWidth");
+                        useServerWidth.setAccessible(true);
+                        if (drawnW != (Integer) useServerWidth.invoke(screen))
+                            throw new AssertionError("drawn use-server button is not sized to its label at width=" + w + " creator=" + isCreator + ": drawn=" + drawnW);
+                        Method buttonWidth = LookScreen.class.getDeclaredMethod("buttonWidth", Component.class);
+                        buttonWidth.setAccessible(true);
+                        for (String literal : new String[] {"Server-Design verwenden", "Use server design"}) {
+                            int sized = (Integer) buttonWidth.invoke(screen, Component.literal(literal));
+                            if (sized != mc.font.width(literal) + 12)
+                                throw new AssertionError("buttonWidth does not fit '" + literal + "': sized=" + sized + " font=" + mc.font.width(literal));
+                        }
+                        if (x < 8 || x + drawnW > w - 8)
+                            throw new AssertionError("use-server button off screen at width=" + w + " creator=" + isCreator + ": x=" + x + " w=" + drawnW);
+                        for (int i = 0; i < hits.size(); i++) {
+                            for (int j = i + 1; j < hits.size(); j++) {
+                                int ax = ((Number) readField(hits.get(i), "x")).intValue(), ay = ((Number) readField(hits.get(i), "y")).intValue();
+                                int aw = ((Number) readField(hits.get(i), "w")).intValue(), ah = ((Number) readField(hits.get(i), "h")).intValue();
+                                int bx = ((Number) readField(hits.get(j), "x")).intValue(), by = ((Number) readField(hits.get(j), "y")).intValue();
+                                int bw = ((Number) readField(hits.get(j), "w")).intValue(), bh = ((Number) readField(hits.get(j), "h")).intValue();
+                                if (ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah)
+                                    throw new AssertionError("look buttons overlap at width=" + w + " creator=" + isCreator
+                                            + ": hit " + i + " (" + ax + "," + ay + "," + aw + "," + ah + ") and hit " + j + " (" + bx + "," + by + "," + bw + "," + bh + ")");
+                            }
+                        }
+                        int contentHeight = ((Number) readField(screen, "contentHeight")).intValue();
+                        // The list starts at y=42 without a focus GUI; the reserved height must cover the button.
+                        if (y + drawnH > 42 + contentHeight)
+                            throw new AssertionError("use-server button past the reserved row at width=" + w + " creator=" + isCreator
+                                    + ": bottom=" + (y + drawnH) + " reserved=" + (42 + contentHeight));
+                    } catch (ReflectiveOperationException e) {
+                        throw new AssertionError(e);
+                    }
+                });
+                ctx.waitTicks(1);
+            }
+        }
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(3);
     }
 
     private static GuiDefinition gui() {

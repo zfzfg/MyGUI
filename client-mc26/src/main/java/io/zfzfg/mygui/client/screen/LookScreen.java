@@ -197,8 +197,12 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
         int height = rowHeight(row, stacked);
         ui.g.fill(6, y, width - 6, y + height, Theme.SURFACE);
         ui.g.outline(6, y, width - 12, height, Theme.LINE);
-        int x = Math.max(220, width - (creator ? 338 : 98));
         String mine = "personal".equals(from) ? skin : null;
+        int useServerW = mine != null ? useServerWidth() : 86;
+        // Beside the texts the single player column ends at the right margin, so a wider
+        // "use server" label moves its left edge left instead of running off screen;
+        // the row texts are clipped to the space before it, as before.
+        int x = creator ? Math.max(220, width - 338) : Math.max(20, width - 12 - Math.max(86, useServerW));
         // The server can't know the mod-menu choice, and the row should say what the player really sees
         String global = EditorLook.settings().guiSkin;
         if (GuiSkinChoice.applyGlobal(from, global)) {
@@ -218,7 +222,7 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
         ui.button(x, y + 4, 86, 14, Tr.c(creator ? "mygui.look.for_me" : "mygui.look.for_me_only"), Ui.Kind.NORMAL, true, null,
                 () -> chooseSkin("gui", id, "self", mine));
         if (mine != null) {
-            ui.button(x, y + 22, 86, 14, Tr.c("mygui.look.use_server"), Ui.Kind.GHOST, true, Tr.c("mygui.look.use_server.tip"),
+            ui.button(x, y + 22, useServerW, 14, Tr.c("mygui.look.use_server"), Ui.Kind.GHOST, true, Tr.c("mygui.look.use_server.tip"),
                     () -> sendSkin("gui", id, "self", null));
         }
         if (!creator) return;
@@ -249,10 +253,20 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
         return 38 + lines * 14 + (lines - 1) * 4 + 4;
     }
 
+    /** Label width plus padding, like the GUI list and versions, so DE and EN texts are never clipped. */
+    private int buttonWidth(Component label) {
+        return font.width(label) + 12;
+    }
+
+    /** Classic 86px, or the label's own width when that is wider (German "Server-Design verwenden"). */
+    private int useServerWidth() {
+        return Math.max(86, buttonWidth(Tr.c("mygui.look.use_server")));
+    }
+
     /** Button widths in stacked order; "use server" only joins in when a personal design is set. */
     private int[] stackedWidths(JsonObject row) {
         String from = row.has("skinFrom") ? row.get("skinFrom").getAsString() : "file";
-        return "personal".equals(from) ? new int[] {86, 86, 86, 70, 76} : new int[] {86, 86, 70, 76};
+        return "personal".equals(from) ? new int[] {86, useServerWidth(), 86, 70, 76} : new int[] {86, 86, 70, 76};
     }
 
     private int stackedLines(JsonObject row) {
@@ -278,8 +292,9 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
         ui.button(at[0], at[1], 86, 14, Tr.c("mygui.look.for_me"), Ui.Kind.NORMAL, true, null,
                 () -> chooseSkin("gui", id, "self", mine));
         if (mine != null) {
-            at = nextButton(pos, 86);
-            ui.button(at[0], at[1], 86, 14, Tr.c("mygui.look.use_server"), Ui.Kind.GHOST, true, Tr.c("mygui.look.use_server.tip"),
+            int useServerW = useServerWidth();
+            at = nextButton(pos, useServerW);
+            ui.button(at[0], at[1], useServerW, 14, Tr.c("mygui.look.use_server"), Ui.Kind.GHOST, true, Tr.c("mygui.look.use_server.tip"),
                     () -> sendSkin("gui", id, "self", null));
         }
         at = nextButton(pos, 86);
