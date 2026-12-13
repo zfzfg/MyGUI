@@ -479,6 +479,30 @@ class SmallStoresTest {
     }
 
     @Test
+    void aBlockedMemberDoesNotStopClearGroupFromClearingTheOthers() throws Exception {
+        Path lookDir = dir.resolve("look");
+        LookStore store = new LookStore(lookDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("aaa", new LookStore.Look(null, "grp", null));
+        store.save("bbb", new LookStore.Look(null, "grp", null));
+        store.save("ccc", new LookStore.Look("see", "grp", "flat"));
+        Path blocked = lookDir.resolve("bbb.json");
+        block(blocked);
+
+        assertThrows(IOException.class, () -> store.clearGroup("grp"),
+                "the first failure is thrown only after every member was attempted");
+        assertNull(store.get("aaa").group(), "the member before the blocked one is cleared");
+        assertFalse(Files.exists(lookDir.resolve("aaa.json")));
+        assertEquals("grp", store.get("bbb").group(), "the blocked member keeps its group");
+        assertTrue(Files.isDirectory(blocked));
+        assertEquals(new LookStore.Look("see", null, "flat"), store.get("ccc"),
+                "the member after the blocked one is cleared and keeps alias and skin");
+        assertEquals(List.of("bbb"), store.members("grp"), "no other member is skipped and none is cleared twice");
+
+        unblock(blocked);
+    }
+
+    @Test
     void lookSaveRejectsValuesLoadAllWouldReject() throws Exception {
         Path lookDir = dir.resolve("look");
         LookStore store = new LookStore(lookDir, Logger.getAnonymousLogger());

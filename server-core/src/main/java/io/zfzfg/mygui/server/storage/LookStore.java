@@ -146,12 +146,22 @@ public final class LookStore {
         reindex();
     }
 
-    /** Drops the group from every GUI that has it. A broken file is skipped, so it is not overwritten. */
+    /**
+     * Drops the group from every GUI that has it. A broken file is skipped, so it is not overwritten.
+     * A failed save does not stop the others; the first failure is thrown at the end.
+     */
     public synchronized void clearGroup(String group) throws IOException {
+        IOException failure = null;
         for (String id : members(group)) {
             if (broken.contains(id)) continue;
-            save(id, get(id).withGroup(null));
+            try {
+                save(id, get(id).withGroup(null));
+            } catch (IOException e) {
+                if (failure == null) failure = e;
+                else failure.addSuppressed(e);
+            }
         }
+        if (failure != null) throw failure;
     }
 
     private void reindex() {
