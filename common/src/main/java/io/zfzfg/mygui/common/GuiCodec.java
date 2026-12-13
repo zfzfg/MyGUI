@@ -8,9 +8,15 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import com.google.gson.annotations.SerializedName;
+import io.zfzfg.mygui.common.model.ActionType;
+import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 
 import java.math.BigDecimal;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 /** Liest und schreibt GUI-Definitionen. Unbekannte Felder werden verworfen. */
 public final class GuiCodec {
@@ -18,6 +24,9 @@ public final class GuiCodec {
     // The validator rejects those with input_bounds, but copy and the save hash run before it and must not throw.
     public static final Gson GSON = new GsonBuilder().disableHtmlEscaping().serializeSpecialFloatingPointValues().create();
     private static final Gson PRETTY = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().serializeSpecialFloatingPointValues().create();
+    // Gson reads both the serialized id and the constant name, so both name the constant in checkFieldTypes.
+    private static final Set<String> ELEMENT_TYPE_NAMES = enumNames(ElementType.class);
+    private static final Set<String> ACTION_TYPE_NAMES = enumNames(ActionType.class);
 
     private GuiCodec() {}
 
@@ -83,30 +92,75 @@ public final class GuiCodec {
     }
 
     // Gson adapters parse "10" as 10, truncate 1.9 to 1, wrap overflowing numbers and read any other
-    // string as false, so a hand-edited or plugin file would load silently reinterpreted instead of
-    // being reported broken, unlike the schema field above. A present non-null integer or boolean
-    // field therefore has to already be one in the JSON tree; missing and null keep loading as before.
+    // string as false, read 42 as "42" for a text field and "5" as 5.0 for a number field, and turn an
+    // unknown enum id into null, so a hand-edited or plugin file would load silently reinterpreted
+    // instead of being reported broken, unlike the schema field above. A present non-null field
+    // therefore has to already have its JSON type in the tree, and an element or action type has to
+    // name a known constant; missing and null keep loading as before.
     private static void checkFieldTypes(JsonObject obj) throws CodecException {
         requireInts(obj, "refresh");
+        requireStrings(obj, "id", "title");
         if (obj.get("size") instanceof JsonObject size) requireInts(size, "w", "h");
+        if (obj.get("background") instanceof JsonObject background)
+            requireStrings(background, "color", "color2", "border", "texture", "skin");
+        if (obj.get("editPolicy") instanceof JsonObject policy) {
+            requireStringList(policy, "gui");
+            requireStringList(policy, "defaults");
+            requireStringList(policy, "zones");
+            JsonElement policyElements = policy.get("elements");
+            if (policyElements != null && !policyElements.isJsonNull()) {
+                if (!(policyElements instanceof JsonObject grouped))
+                    throw new CodecException("mygui.error.json_invalid", "elements");
+                for (var groupedEntry : grouped.entrySet()) requireStringEntries(groupedEntry.getValue(), "elements");
+            }
+        }
         if (obj.get("elements") instanceof JsonArray elements) {
             for (JsonElement element : elements) {
                 if (!(element instanceof JsonObject e)) continue;
                 requireInts(e, "step", "maxLength", "rowIndex");
                 requireBooleans(e, "checked", "persist", "disabled", "selected", "hidden");
+                requireStrings(e, "id", "text", "placeholder", "inputType", "count", "item", "tooltip", "hoverSound",
+                        "clickSound", "group", "parent", "rowTemplate", "stackIn");
+                requireNumbers(e, "min", "max", "value");
+                requireEnum(e, "type", ELEMENT_TYPE_NAMES);
+                requireStringList(e, "playerEditable");
                 if (e.get("rect") instanceof JsonObject rect) requireInts(rect, "x", "y", "w", "h");
                 if (e.get("style") instanceof JsonObject style) {
                     requireInts(style, "scale");
                     requireBooleans(style, "shadow", "highlightDirty");
+                    requireStrings(style, "color", "hoverColor", "textColor", "hoverTextColor", "border", "align",
+                            "icon", "color2", "fit", "skin", "variant", "selectedColor", "barColor");
                 }
                 if (e.get("action") instanceof JsonObject action) {
                     requireInts(action, "cooldown");
                     requireBooleans(action, "closeAfter", "confirmDanger");
+                    requireStrings(action, "ref", "command", "url", "permission", "confirm", "confirmYes", "confirmNo",
+                            "feedback", "whenDenied");
+                    requireEnum(action, "type", ACTION_TYPE_NAMES);
+                    requireStringList(action, "more");
+                    requireStringList(action, "inputs");
+                    JsonElement args = action.get("args");
+                    if (args != null && !args.isJsonNull()) {
+                        if (!(args instanceof JsonObject values))
+                            throw new CodecException("mygui.error.json_invalid", "args");
+                        for (var arg : values.entrySet()) requireStringValue(arg.getValue(), "args");
+                    }
                 }
-                if (e.get("list") instanceof JsonObject list)
+                if (e.get("list") instanceof JsonObject list) {
                     requireInts(list, "limit", "rowHeight", "columns", "columnWidth", "slots");
-                if (e.get("stack") instanceof JsonObject stack) requireInts(stack, "gap", "padding");
-                if (e.get("anim") instanceof JsonObject anim) requireInts(anim, "duration", "delay");
+                    requireStrings(list, "source", "emptyText");
+                }
+                if (e.get("stack") instanceof JsonObject stack) {
+                    requireInts(stack, "gap", "padding");
+                    requireStrings(stack, "dir");
+                }
+                if (e.get("anim") instanceof JsonObject anim) {
+                    requireInts(anim, "duration", "delay");
+                    requireStrings(anim, "preset");
+                }
+                if (e.get("bind") instanceof JsonObject bind)
+                    requireStrings(bind, "value", "min", "max", "visible", "item", "icon", "selected", "selectedValue",
+                            "enabled", "variant", "count");
             }
         }
     }
@@ -134,6 +188,74 @@ public final class GuiCodec {
             if (!(value instanceof JsonPrimitive p) || !p.isBoolean())
                 throw new CodecException("mygui.error.json_invalid", field);
         }
+    }
+
+    private static void requireStrings(JsonObject obj, String... fields) throws CodecException {
+        for (String field : fields) {
+            JsonElement value = obj.get(field);
+            if (value == null || value.isJsonNull()) continue;
+            requireStringValue(value, field);
+        }
+    }
+
+    private static void requireStringValue(JsonElement value, String field) throws CodecException {
+        if (value.isJsonNull()) return;
+        if (!(value instanceof JsonPrimitive p) || !p.isString())
+            throw new CodecException("mygui.error.json_invalid", field);
+    }
+
+    private static void requireNumbers(JsonObject obj, String... fields) throws CodecException {
+        for (String field : fields) {
+            JsonElement value = obj.get(field);
+            if (value == null || value.isJsonNull()) continue;
+            if (!(value instanceof JsonPrimitive p)) throw new CodecException("mygui.error.json_invalid", field);
+            // Gson writes the special doubles as bare NaN/Infinity words, which the tree parser stores as
+            // text. Those survive the codec so the validator can reject them with input_bounds.
+            if (p.isNumber() || (p.isString() && isSpecialDouble(p.getAsString()))) continue;
+            throw new CodecException("mygui.error.json_invalid", field);
+        }
+    }
+
+    private static boolean isSpecialDouble(String text) {
+        return text.equals("NaN") || text.equals("Infinity") || text.equals("-Infinity");
+    }
+
+    private static void requireStringList(JsonObject obj, String field) throws CodecException {
+        JsonElement value = obj.get(field);
+        if (value == null || value.isJsonNull()) return;
+        requireStringEntries(value, field);
+    }
+
+    // A null entry stays a null entry, as before; any other entry has to be text.
+    private static void requireStringEntries(JsonElement value, String field) throws CodecException {
+        if (value.isJsonNull()) return;
+        if (!(value instanceof JsonArray entries))
+            throw new CodecException("mygui.error.json_invalid", field);
+        for (JsonElement entry : entries) requireStringValue(entry, field);
+    }
+
+    private static <E extends Enum<E>> Set<String> enumNames(Class<E> type) {
+        Set<String> names = new HashSet<>();
+        for (E constant : type.getEnumConstants()) {
+            names.add(constant.name());
+            try {
+                SerializedName serialized = type.getField(constant.name()).getAnnotation(SerializedName.class);
+                if (serialized != null) {
+                    names.add(serialized.value());
+                    names.addAll(List.of(serialized.alternate()));
+                }
+            } catch (NoSuchFieldException | SecurityException ignored) {
+                // The constant name alone still names the constant.
+            }
+        }
+        return names;
+    }
+
+    private static void requireEnum(JsonObject obj, String field, Set<String> validNames) throws CodecException {
+        JsonElement value = obj.get(field);
+        if (value == null || value.isJsonNull()) return;
+        if (!(value instanceof JsonPrimitive p) || !p.isString() || !validNames.contains(p.getAsString()))
+            throw new CodecException("mygui.error.json_invalid", field);
     }
 
     /** Tiefe Kopie über JSON – einfach und für Undo-Schnappschüsse völlig ausreichend. */

@@ -70,7 +70,7 @@ class PayloadSafetyTest {
         String panel = "\"type\":\"panel\",\"rect\":{\"x\":0,\"y\":0,\"w\":5,\"h\":5}";
         Files.createDirectories(dir.resolve("guis"));
         Files.writeString(dir.resolve("guis/shop.json"), "{\"schema\":" + GuiDefinition.SCHEMA + ",\"id\":\"shop\",\"size\":{\"w\":100,\"h\":100},\"elements\":["
-                + "null,{" + panel + "},{\"id\":\"norect\",\"type\":\"panel\",\"rect\":null},{\"id\":\"notype\",\"type\":\"nope\",\"rect\":{\"w\":5,\"h\":5}},{\"id\":\"good\"," + panel + "}]}");
+                + "null,{" + panel + "},{\"id\":\"norect\",\"type\":\"panel\",\"rect\":null},{\"id\":\"notype\",\"rect\":{\"w\":5,\"h\":5}},{\"id\":\"good\"," + panel + "}]}");
         t.server.reload(Map.of());
 
         assertEquals(OpenResult.OK, t.server.openGui(TestServer.PLAYER, "shop", false));

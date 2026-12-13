@@ -195,6 +195,65 @@ class HostileInputTest {
         for (String field : List.of("closeAfter", "confirmDanger")) wrongBooleanRejected("action", action, field);
     }
 
+    // Gson reads 42 as "42" and true as "true" for a text field, "5" as 5.0 for a slider bound and
+    // an unknown enum id as null, which a later copy turns into the default element or action type.
+    // A present text, number or enum field in a hand-edited or plugin file must be broken instead.
+    @Test
+    void wrongTypedStringNumberAndEnumGuiFieldsAreRejected() {
+        Function<JsonObject, JsonObject> root = gui -> gui;
+        Function<JsonObject, JsonObject> background = gui -> gui.getAsJsonObject("background");
+        Function<JsonObject, JsonObject> panel = gui -> richElement(gui, "panel");
+        Function<JsonObject, JsonObject> style = gui -> panel.apply(gui).getAsJsonObject("style");
+        Function<JsonObject, JsonObject> anim = gui -> panel.apply(gui).getAsJsonObject("anim");
+        Function<JsonObject, JsonObject> slider = gui -> richElement(gui, "slider");
+        Function<JsonObject, JsonObject> action = gui -> richElement(gui, "run").getAsJsonObject("action");
+        Function<JsonObject, JsonObject> list = gui -> richElement(gui, "list").getAsJsonObject("list");
+        Function<JsonObject, JsonObject> bind = gui -> {
+            JsonObject s = slider.apply(gui);
+            if (!s.has("bind") || s.get("bind").isJsonNull()) s.add("bind", new JsonObject());
+            return s.getAsJsonObject("bind");
+        };
+        Function<JsonObject, JsonObject> stack = gui -> {
+            JsonObject p = panel.apply(gui);
+            if (!p.has("stack") || p.get("stack").isJsonNull()) p.add("stack", new JsonObject());
+            return p.getAsJsonObject("stack");
+        };
+        Function<JsonObject, JsonObject> editPolicy = gui -> {
+            if (!gui.has("editPolicy") || gui.get("editPolicy").isJsonNull()) gui.add("editPolicy", new JsonObject());
+            return gui.getAsJsonObject("editPolicy");
+        };
+
+        for (String field : List.of("id", "title")) wrongStringRejected("root", root, field);
+        for (String field : List.of("color", "color2", "border", "texture", "skin")) wrongStringRejected("background", background, field);
+        for (String field : List.of("id", "text", "placeholder", "inputType", "count", "item", "tooltip", "hoverSound",
+                "clickSound", "group", "parent", "rowTemplate", "stackIn")) wrongStringRejected("element", slider, field);
+        for (String field : List.of("color", "hoverColor", "textColor", "hoverTextColor", "border", "align", "icon",
+                "color2", "fit", "skin", "variant", "selectedColor", "barColor")) wrongStringRejected("style", style, field);
+        for (String field : List.of("ref", "command", "url", "permission", "confirm", "confirmYes", "confirmNo",
+                "feedback", "whenDenied")) wrongStringRejected("action", action, field);
+        for (String field : List.of("source", "emptyText")) wrongStringRejected("list", list, field);
+        wrongStringRejected("anim", anim, "preset");
+        for (String field : List.of("value", "min", "max", "visible", "item", "icon", "selected", "selectedValue",
+                "enabled", "variant", "count")) wrongStringRejected("bind", bind, field);
+        wrongStringRejected("stack", stack, "dir");
+
+        for (String field : List.of("min", "max", "value")) wrongNumberRejected("element", slider, field);
+
+        wrongStringListRejected("element", panel, "playerEditable");
+        wrongStringListRejected("action", action, "more");
+        wrongStringListRejected("action", action, "inputs");
+        for (String field : List.of("gui", "defaults", "zones")) wrongStringListRejected("editPolicy", editPolicy, field);
+        wrongArgsRejected("action", action);
+        wrongPolicyElementsRejected("editPolicy", editPolicy);
+
+        wrongEnumRejected("element", slider, "type",
+                List.of("panel", "PANEL", "label", "LABEL", "button", "BUTTON", "image", "IMAGE", "toggle", "TOGGLE",
+                        "slider", "SLIDER", "text_input", "TEXT_INPUT", "item", "ITEM", "scroll", "SCROLL", "progress", "PROGRESS"));
+        wrongEnumRejected("action", action, "type",
+                List.of("open_gui", "OPEN_GUI", "close", "CLOSE", "open_url", "OPEN_URL", "run_player", "RUN_PLAYER",
+                        "run_console", "RUN_CONSOLE", "call", "CALL"));
+    }
+
     private static JsonObject richTree() {
         return JsonParser.parseString(FuzzGui.RICH).getAsJsonObject();
     }
@@ -244,6 +303,165 @@ class HostileInputTest {
         JsonObject missing = richTree();
         at.apply(missing).remove(field);
         assertDoesNotThrow(() -> GuiCodec.fromJson(missing.toString()), label + "." + field + " missing");
+    }
+
+    private static void wrongStringRejected(String label, Function<JsonObject, JsonObject> at, String field) {
+        for (JsonElement bad : List.of(new JsonPrimitive(42), new JsonPrimitive(1.5), new JsonPrimitive(true),
+                new JsonObject(), new JsonArray())) {
+            JsonObject gui = richTree();
+            at.apply(gui).add(field, bad.deepCopy());
+            var error = assertThrows(GuiCodec.CodecException.class, () -> GuiCodec.fromJson(gui.toString()), label + "." + field + " = " + bad);
+            assertEquals("mygui.error.json_invalid", error.key, label + "." + field + " = " + bad);
+        }
+        JsonObject text = richTree();
+        at.apply(text).addProperty(field, "x");
+        assertDoesNotThrow(() -> GuiCodec.fromJson(text.toString()), label + "." + field + " = text");
+        JsonObject nullValue = richTree();
+        at.apply(nullValue).add(field, JsonNull.INSTANCE);
+        assertDoesNotThrow(() -> GuiCodec.fromJson(nullValue.toString()), label + "." + field + " = null");
+        JsonObject missing = richTree();
+        at.apply(missing).remove(field);
+        assertDoesNotThrow(() -> GuiCodec.fromJson(missing.toString()), label + "." + field + " missing");
+    }
+
+    private static void wrongNumberRejected(String label, Function<JsonObject, JsonObject> at, String field) {
+        for (JsonElement bad : List.of(new JsonPrimitive("5"), new JsonPrimitive(true), new JsonObject(), new JsonArray())) {
+            JsonObject gui = richTree();
+            at.apply(gui).add(field, bad.deepCopy());
+            var error = assertThrows(GuiCodec.CodecException.class, () -> GuiCodec.fromJson(gui.toString()), label + "." + field + " = " + bad);
+            assertEquals("mygui.error.json_invalid", error.key, label + "." + field + " = " + bad);
+        }
+        // The special doubles survive the codec as before; the validator rejects them with input_bounds.
+        for (JsonElement valid : List.of(new JsonPrimitive(5), new JsonPrimitive(2.5), new JsonPrimitive("NaN"),
+                new JsonPrimitive("Infinity"), new JsonPrimitive("-Infinity"))) {
+            JsonObject gui = richTree();
+            at.apply(gui).add(field, valid.deepCopy());
+            assertDoesNotThrow(() -> GuiCodec.fromJson(gui.toString()), label + "." + field + " = " + valid);
+        }
+        JsonObject nullValue = richTree();
+        at.apply(nullValue).add(field, JsonNull.INSTANCE);
+        assertDoesNotThrow(() -> GuiCodec.fromJson(nullValue.toString()), label + "." + field + " = null");
+        JsonObject missing = richTree();
+        at.apply(missing).remove(field);
+        assertDoesNotThrow(() -> GuiCodec.fromJson(missing.toString()), label + "." + field + " missing");
+    }
+
+    private static void wrongEnumRejected(String label, Function<JsonObject, JsonObject> at, String field, List<String> valid) {
+        for (JsonElement bad : List.of(new JsonPrimitive("bogus"), new JsonPrimitive(""), new JsonPrimitive(123),
+                new JsonPrimitive(true), new JsonObject(), new JsonArray())) {
+            JsonObject gui = richTree();
+            at.apply(gui).add(field, bad.deepCopy());
+            var error = assertThrows(GuiCodec.CodecException.class, () -> GuiCodec.fromJson(gui.toString()), label + "." + field + " = " + bad);
+            assertEquals("mygui.error.json_invalid", error.key, label + "." + field + " = " + bad);
+        }
+        for (String name : valid) {
+            JsonObject gui = richTree();
+            at.apply(gui).addProperty(field, name);
+            assertDoesNotThrow(() -> GuiCodec.fromJson(gui.toString()), label + "." + field + " = " + name);
+        }
+        JsonObject nullValue = richTree();
+        at.apply(nullValue).add(field, JsonNull.INSTANCE);
+        assertDoesNotThrow(() -> GuiCodec.fromJson(nullValue.toString()), label + "." + field + " = null");
+        JsonObject missing = richTree();
+        at.apply(missing).remove(field);
+        assertDoesNotThrow(() -> GuiCodec.fromJson(missing.toString()), label + "." + field + " missing");
+    }
+
+    private static void wrongStringListRejected(String label, Function<JsonObject, JsonObject> at, String field) {
+        List<JsonElement> bads = new java.util.ArrayList<>(List.of(new JsonPrimitive(42), new JsonPrimitive("x"),
+                new JsonPrimitive(true), new JsonObject()));
+        for (JsonElement entry : List.of(new JsonPrimitive(42), new JsonPrimitive(true), new JsonObject(), new JsonArray())) {
+            JsonArray array = new JsonArray();
+            array.add(entry.deepCopy());
+            bads.add(array);
+        }
+        for (JsonElement bad : bads) {
+            JsonObject gui = richTree();
+            at.apply(gui).add(field, bad.deepCopy());
+            var error = assertThrows(GuiCodec.CodecException.class, () -> GuiCodec.fromJson(gui.toString()), label + "." + field + " = " + bad);
+            assertEquals("mygui.error.json_invalid", error.key, label + "." + field + " = " + bad);
+        }
+        // Text entries, an empty list, a null entry and a null or missing field load as before.
+        for (JsonElement valid : List.of(stringArray("x"), new JsonArray())) {
+            JsonObject gui = richTree();
+            at.apply(gui).add(field, valid.deepCopy());
+            assertDoesNotThrow(() -> GuiCodec.fromJson(gui.toString()), label + "." + field + " = " + valid);
+        }
+        JsonObject nullEntry = richTree();
+        JsonArray withNull = new JsonArray();
+        withNull.add(JsonNull.INSTANCE);
+        at.apply(nullEntry).add(field, withNull);
+        assertDoesNotThrow(() -> GuiCodec.fromJson(nullEntry.toString()), label + "." + field + " = [null]");
+        JsonObject nullValue = richTree();
+        at.apply(nullValue).add(field, JsonNull.INSTANCE);
+        assertDoesNotThrow(() -> GuiCodec.fromJson(nullValue.toString()), label + "." + field + " = null");
+        JsonObject missing = richTree();
+        at.apply(missing).remove(field);
+        assertDoesNotThrow(() -> GuiCodec.fromJson(missing.toString()), label + "." + field + " missing");
+    }
+
+    private static JsonArray stringArray(String value) {
+        JsonArray array = new JsonArray();
+        array.add(value);
+        return array;
+    }
+
+    private static void wrongArgsRejected(String label, Function<JsonObject, JsonObject> at) {
+        List<JsonElement> bads = new java.util.ArrayList<>(List.of(new JsonPrimitive(42), new JsonPrimitive("x"),
+                new JsonPrimitive(true), new JsonArray()));
+        for (JsonElement value : List.of(new JsonPrimitive(42), new JsonPrimitive(true), new JsonObject(), new JsonArray())) {
+            JsonObject args = new JsonObject();
+            args.add("k", value.deepCopy());
+            bads.add(args);
+        }
+        for (JsonElement bad : bads) {
+            JsonObject gui = richTree();
+            at.apply(gui).add("args", bad.deepCopy());
+            var error = assertThrows(GuiCodec.CodecException.class, () -> GuiCodec.fromJson(gui.toString()), label + ".args = " + bad);
+            assertEquals("mygui.error.json_invalid", error.key, label + ".args = " + bad);
+        }
+        JsonObject text = new JsonObject();
+        text.addProperty("k", "v");
+        JsonObject gui = richTree();
+        at.apply(gui).add("args", text);
+        assertDoesNotThrow(() -> GuiCodec.fromJson(gui.toString()), label + ".args = text");
+        JsonObject nullValue = richTree();
+        at.apply(nullValue).add("args", JsonNull.INSTANCE);
+        assertDoesNotThrow(() -> GuiCodec.fromJson(nullValue.toString()), label + ".args = null");
+        JsonObject missing = richTree();
+        at.apply(missing).remove("args");
+        assertDoesNotThrow(() -> GuiCodec.fromJson(missing.toString()), label + ".args missing");
+    }
+
+    private static void wrongPolicyElementsRejected(String label, Function<JsonObject, JsonObject> at) {
+        List<JsonElement> bads = new java.util.ArrayList<>(List.of(new JsonPrimitive(42), new JsonPrimitive("x"), new JsonArray()));
+        for (JsonElement value : List.of(new JsonPrimitive(42), new JsonPrimitive("text"), new JsonPrimitive(true), new JsonObject())) {
+            JsonObject elements = new JsonObject();
+            elements.add("b", value.deepCopy());
+            bads.add(elements);
+        }
+        JsonObject badEntry = new JsonObject();
+        JsonArray entry = new JsonArray();
+        entry.add(new JsonPrimitive(42));
+        badEntry.add("b", entry);
+        bads.add(badEntry);
+        for (JsonElement bad : bads) {
+            JsonObject gui = richTree();
+            at.apply(gui).add("elements", bad.deepCopy());
+            var error = assertThrows(GuiCodec.CodecException.class, () -> GuiCodec.fromJson(gui.toString()), label + ".elements = " + bad);
+            assertEquals("mygui.error.json_invalid", error.key, label + ".elements = " + bad);
+        }
+        JsonObject valid = new JsonObject();
+        valid.add("b", stringArray("text"));
+        JsonObject gui = richTree();
+        at.apply(gui).add("elements", valid);
+        assertDoesNotThrow(() -> GuiCodec.fromJson(gui.toString()), label + ".elements = text");
+        JsonObject nullValue = richTree();
+        at.apply(nullValue).add("elements", JsonNull.INSTANCE);
+        assertDoesNotThrow(() -> GuiCodec.fromJson(nullValue.toString()), label + ".elements = null");
+        JsonObject missing = richTree();
+        at.apply(missing).remove("elements");
+        assertDoesNotThrow(() -> GuiCodec.fromJson(missing.toString()), label + ".elements missing");
     }
 
     @Test
