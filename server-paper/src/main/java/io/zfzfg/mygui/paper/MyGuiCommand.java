@@ -209,7 +209,12 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
             msg.send(sender, "usage");
             return;
         }
-        var result = plugin.core().installDevFile(args[1].toLowerCase(Locale.ROOT));
+        // A known alias resolves to its GUI id, like the other commands. An
+        // unknown id keeps the raw key, so a dev file of a GUI that is not
+        // installed yet still installs.
+        String resolved = plugin.core().resolveGuiId(args[1]);
+        String gui = resolved != null ? resolved : args[1].toLowerCase(Locale.ROOT);
+        var result = plugin.core().installDevFile(gui);
         msg.send(sender, "dev_result", result.status().name(), result.version());
         if (!result.problems().isEmpty()) msg.send(sender, "dev_problems", String.join("; ", result.problems()));
     }

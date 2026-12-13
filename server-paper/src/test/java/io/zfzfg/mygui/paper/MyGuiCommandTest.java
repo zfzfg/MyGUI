@@ -24,6 +24,7 @@ import java.io.StringReader;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -48,7 +49,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * unauthorized sender which ids exist (drafts included). {@code /mygui view}
  * must not repeat the no-mod line the core already sent. {@code /mygui reset}
  * by alias must clear the data stored under the real GUI id, by plain id as
- * before, and an unknown id must still clear a stale key. A scalar {@code papi.allow},
+ * before, and an unknown id must still clear a stale key. {@code /mygui dev}
+ * by alias must install {@code dev/<real-id>.json}, by plain id as before, and
+ * an uninstalled id that only exists as a dev file name must install through
+ * the raw fallback. A scalar {@code papi.allow},
  * and a non-empty list with no usable entry, must deny every placeholder instead of
  * reading as the allow-all empty list. A scalar {@code providers.skip-install} must
  * count as that one plugin instead of reading as no names, and a non-string entry
@@ -185,6 +189,45 @@ class MyGuiCommandTest {
         command.onCommand(admin, null, "mygui", new String[]{"reset", "ResetTarget", "ghostgui"});
         assertTrue(core.playerData().forGui(target.getUniqueId(), "ghostgui").isEmpty(),
                 "an unknown id keeps clearing its stale key instead of reporting the GUI as missing");
+    }
+
+    @Test
+    void devByAliasInstallsRealGuiFileAndPlainAndUninstalledIdsKeepWorking() throws Exception {
+        var ext = core.api().register("Demo", "demo");
+        var installed = ext.installGui(panelJson("demo-panel", "Panel"), "1.0");
+        assertEquals("INSTALLED", installed.status().name(), installed.problems().toString());
+        assertNull(core.assignAlias(null, true, "demo-panel", "panelalias"));
+        assertEquals("demo-panel", core.resolveGuiId("panelalias"));
+
+        Files.createDirectories(dir.resolve("dev"));
+        Files.writeString(dir.resolve("dev/demo-panel.json"), panelJson("demo-panel", "DevPanel"));
+
+        Player manager = player("DevManager", Permissions.MANAGE);
+        command.onCommand(manager, null, "mygui", new String[]{"dev", "PanelAlias"});
+        List<String> byAlias = chat(manager);
+        assertTrue(byAlias.stream().anyMatch(line -> line.contains("UPDATED")), byAlias.toString());
+        assertEquals("DevPanel", core.guis().get("demo-panel").orElseThrow().title,
+                "dev by alias must install dev/<real-id>.json for the aliased GUI");
+
+        Files.writeString(dir.resolve("dev/demo-panel.json"), panelJson("demo-panel", "PlainPanel"));
+        command.onCommand(manager, null, "mygui", new String[]{"dev", "demo-panel"});
+        List<String> byId = chat(manager);
+        assertTrue(byId.stream().anyMatch(line -> line.contains("UPDATED")), byId.toString());
+        assertEquals("PlainPanel", core.guis().get("demo-panel").orElseThrow().title,
+                "dev by plain id keeps working as before");
+
+        Files.writeString(dir.resolve("dev/demo-extra.json"), panelJson("demo-extra", "Extra"));
+        assertNull(core.resolveGuiId("demo-extra"), "the extra GUI is neither installed nor aliased");
+        command.onCommand(manager, null, "mygui", new String[]{"dev", "Demo-Extra"});
+        List<String> extra = chat(manager);
+        assertTrue(extra.stream().anyMatch(line -> line.contains("INSTALLED")), extra.toString());
+        assertEquals("Extra", core.guis().get("demo-extra").orElseThrow().title,
+                "an uninstalled id that only exists as a dev file name installs through the raw fallback");
+    }
+
+    private static String panelJson(String id, String title) {
+        return "{\"schema\":9,\"id\":\"" + id + "\",\"title\":\"" + title + "\",\"size\":{\"w\":200,\"h\":150},"
+                + "\"elements\":[{\"id\":\"header\",\"type\":\"label\",\"text\":\"x\",\"rect\":{\"x\":0,\"y\":0,\"w\":100,\"h\":10}}]}";
     }
 
     @Test
