@@ -451,6 +451,51 @@ class MyGuiServerTest {
     }
 
     @Test
+    void wrongTypedVersionMessageIsRejected() throws Exception {
+        platform.perms.add(Permissions.CREATOR);
+        hello();
+        // env.str returns null for a non-string, so 123 and {} used to save as if no message
+        // had been sent, while an over-long string is rejected. A wrong-typed message that
+        // mutates stored data must reject like the over-long one and save no version.
+        for (String raw : new String[]{"123", "{\"note\":\"x\"}"}) {
+            JsonObject extra = new JsonObject();
+            extra.add("message", JsonParser.parseString(raw));
+            upload(Protocol.KIND_GUI, GuiCodec.toJson(shop()).getBytes(StandardCharsets.UTF_8), extra);
+            Envelope rejected = last();
+            assertEquals(Protocol.EDITOR_REJECTED, rejected.type(), raw);
+            assertEquals("mygui.validation.version_message", rejected.str("key"), raw);
+            assertEquals(0, server.versions().latestNumber("shop"), raw);
+            assertFalse(server.guis().has("shop"), raw);
+        }
+        // An explicit null message still means no note, as before.
+        JsonObject nullExtra = new JsonObject();
+        nullExtra.add("message", JsonParser.parseString("null"));
+        upload(Protocol.KIND_GUI, GuiCodec.toJson(shop()).getBytes(StandardCharsets.UTF_8), nullExtra);
+        assertEquals(Protocol.EDITOR_SAVED, last().type());
+        assertEquals(1, server.versions().latestNumber("shop"));
+        assertNull(server.versions().meta("shop", 1).message);
+        // A string message is still stored, as before.
+        GuiDefinition second = shop();
+        second.title = "v2";
+        JsonObject stringExtra = new JsonObject();
+        stringExtra.addProperty("message", "second note");
+        stringExtra.addProperty("baseVersion", 1);
+        upload(Protocol.KIND_GUI, GuiCodec.toJson(second).getBytes(StandardCharsets.UTF_8), stringExtra);
+        assertEquals(Protocol.EDITOR_SAVED, last().type());
+        assertEquals(2, server.versions().latestNumber("shop"));
+        assertEquals("second note", server.versions().meta("shop", 2).message);
+        // A missing message still saves with no note, as before.
+        GuiDefinition third = shop();
+        third.title = "v3";
+        JsonObject baseExtra = new JsonObject();
+        baseExtra.addProperty("baseVersion", 2);
+        upload(Protocol.KIND_GUI, GuiCodec.toJson(third).getBytes(StandardCharsets.UTF_8), baseExtra);
+        assertEquals(Protocol.EDITOR_SAVED, last().type());
+        assertEquals(3, server.versions().latestNumber("shop"));
+        assertNull(server.versions().meta("shop", 3).message);
+    }
+
+    @Test
     void handEditedReleasedGuiWithNonFiniteValueStillOpens() throws Exception {
         // Files can be edited by hand and load despite validation problems. Opening one must not throw
         // out of openGui (the Paper /mygui open command has no catch), and the packet must stay decodable.

@@ -1916,6 +1916,13 @@ public final class MyGuiServer {
             reject(session.player, env, "mygui.error.too_many_guis", List.of(), Limits.MAX_GUIS);
             return;
         }
+        // A missing or explicit null message means no note; a wrong-typed one must not act as that
+        JsonElement rawMessage = env.body().get("message");
+        if (rawMessage != null && !rawMessage.isJsonNull()
+                && !(rawMessage.isJsonPrimitive() && rawMessage.getAsJsonPrimitive().isString())) {
+            reject(session.player, env, "mygui.validation.version_message", List.of(), Limits.MAX_VERSION_MESSAGE);
+            return;
+        }
         String message = env.str("message");
         if (message != null) {
             message = message.strip();
