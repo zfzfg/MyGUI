@@ -6,6 +6,7 @@ import io.zfzfg.mygui.api.AsyncActionHandler;
 import io.zfzfg.mygui.api.DataSource;
 import io.zfzfg.mygui.api.ValueContext;
 import io.zfzfg.mygui.api.ValueSource;
+import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.Placeholders;
@@ -36,10 +37,9 @@ public final class ExtensionRegistry {
      * @param handler null when {@code async} does the work
      */
     public record RegisteredAction(String owner, String ref, ActionInfo info, ActionHandler handler, AsyncActionHandler async) {
-        /** Null when the action asks for none. */
+        /** Null when the action asks for none. Registration already stored the node normalized. */
         public String permission() {
-            String node = info.permission();
-            return node == null || node.isBlank() ? null : node;
+            return CommandText.permission(info.permission());
         }
     }
 
@@ -109,8 +109,14 @@ public final class ExtensionRegistry {
     private void put(Extension extension, String id, ActionInfo info, ActionHandler handler, AsyncActionHandler async) {
         if (id == null || !ACTION_ID.matcher(id).matches()) throw new IllegalArgumentException("Action id must match [a-z0-9_]{1,32}: " + id);
         if (info == null) throw new IllegalArgumentException("Action " + id + " needs info and a handler");
+        // Like every other permission entering the core: trim, lowercase, then demand a plain node.
+        // Blank stays "no permission"; a wildcard or an over-length node would fail closed for everyone at click time.
+        String permission = CommandText.permission(info.permission());
+        if (permission != null && !CommandText.isPermission(permission))
+            throw new IllegalArgumentException("Action " + id + " permission must match [a-z0-9._-]{1," + Limits.MAX_PERMISSION_LENGTH + "} after trimming and lowercasing: " + info.permission());
         if (extension.actions.containsKey(id)) throw new IllegalArgumentException("Action already registered: " + id);
-        extension.actions.put(id, new RegisteredAction(extension.owner, extension.namespace + ":" + id, info, handler, async));
+        ActionInfo stored = new ActionInfo(info.label(), info.description(), permission);
+        extension.actions.put(id, new RegisteredAction(extension.owner, extension.namespace + ":" + id, stored, handler, async));
     }
 
     void setValues(Extension extension, ValueSource source) {

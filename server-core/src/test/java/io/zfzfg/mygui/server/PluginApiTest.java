@@ -330,6 +330,73 @@ class PluginApiTest {
     }
 
     @Test
+    void aMalformedCallPermissionIsRejectedAtRegistration() {
+        // Surrounding spaces and uppercase normalize away; a wildcard, an inner space or a slash never do.
+        List<String> malformed = List.of("demo.*", "*", " demo.* ", "demo vip", "demo/vip");
+        for (int i = 0; i < malformed.size(); i++) {
+            String bad = malformed.get(i);
+            String id = "bad" + i;
+            assertThrows(IllegalArgumentException.class,
+                    () -> ext.action(id, new ActionInfo("Bad", null, bad), c -> null), bad);
+            assertFalse(t.server.extensions().hasAction("demo:" + id), "a refused registration stores nothing: " + bad);
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> ext.action("toolong", new ActionInfo("Bad", null, "x".repeat(Limits.MAX_PERMISSION_LENGTH + 1)), c -> null), "over length");
+        assertThrows(IllegalArgumentException.class,
+                () -> ext.asyncAction("wildasync", new ActionInfo("Bad", null, "demo.*"), c -> null), "async");
+        assertFalse(t.server.extensions().hasAction("demo:toolong"), "a refused registration stores nothing");
+        assertFalse(t.server.extensions().hasAction("demo:wildasync"), "a refused registration stores nothing");
+
+        // Blank keeps today's meaning: no permission of its own.
+        ext.action("blank", new ActionInfo("Blank", null, "   "), c -> null);
+        var blank = t.server.extensions().action("demo:blank").orElseThrow();
+        assertNull(blank.permission());
+        assertNull(blank.info().permission());
+        assertNull(t.server.extensions().action("demo:stop").orElseThrow().permission());
+
+        // Exactly at the limit is a valid node.
+        ext.action("atlimit", new ActionInfo("AtLimit", null, "x".repeat(Limits.MAX_PERMISSION_LENGTH)), c -> null);
+        assertEquals("x".repeat(Limits.MAX_PERMISSION_LENGTH), t.server.extensions().action("demo:atlimit").orElseThrow().permission());
+    }
+
+    @Test
+    void aNormalizedCallPermissionAgreesOnClickSaveAndCatalog() throws Exception {
+        ext.action("shout", new ActionInfo("Shout", null, " Demo.VIP "), click -> {
+            calls.add(click);
+            return null;
+        });
+        var shout = t.server.extensions().action("demo:shout").orElseThrow();
+        assertEquals("demo.vip", shout.permission(), "stored normalized");
+        assertEquals("demo.vip", shout.info().permission(), "stored normalized");
+
+        open(gui("shop", call("go", "demo:shout", null)), null);
+        click();
+        assertEquals(List.of(), calls, "the normalized node is a different right than the raw text");
+        assertEquals("mygui.error.no_permission", lastKey());
+        t.platform.perms.add("demo.vip");
+        click();
+        assertEquals(1, calls.size());
+
+        t.platform.perms.add(Permissions.CREATOR);
+        t.platform.perms.remove("demo.vip");
+        // Args differ from the stored call, so the tuple is new and the rights check runs.
+        assertEquals(Protocol.EDITOR_REJECTED, save(gui("shop", call("go", "demo:shout", Map.of("a", "b")))).type(), "saving needs the normalized node");
+        t.receive(Protocol.EDITOR_LIST, new JsonObject());
+        JsonObject catalog = t.last().obj("catalog");
+        Map<String, JsonObject> actions = new HashMap<>();
+        catalog.getAsJsonArray("actions").forEach(row -> actions.put(row.getAsJsonObject().get("ref").getAsString(), row.getAsJsonObject()));
+        assertFalse(actions.get("demo:shout").get("hasPermission").getAsBoolean(), "the catalog agrees with saving");
+
+        t.platform.perms.add("demo.vip");
+        assertEquals(Protocol.EDITOR_SAVED, save(gui("shop", call("go", "demo:shout", Map.of("a", "b")))).type());
+        t.receive(Protocol.EDITOR_LIST, new JsonObject());
+        catalog = t.last().obj("catalog");
+        actions.clear();
+        catalog.getAsJsonArray("actions").forEach(row -> actions.put(row.getAsJsonObject().get("ref").getAsString(), row.getAsJsonObject()));
+        assertTrue(actions.get("demo:shout").get("hasPermission").getAsBoolean(), "the catalog agrees with saving");
+    }
+
+    @Test
     void theButtonsOwnPermissionCountsToo() throws Exception {
         Element e = go();
         e.action.permission = "demo.button";
