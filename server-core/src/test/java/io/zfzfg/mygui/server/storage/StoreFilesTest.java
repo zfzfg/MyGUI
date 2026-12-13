@@ -435,6 +435,35 @@ class StoreFilesTest {
         assertFalse(Files.exists(tmp, LinkOption.NOFOLLOW_LINKS));
     }
 
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aHardlinkAtTheTempPathFailsPromptlyAndStays() throws Exception {
+        Path target = dir.resolve("shop.json");
+        Files.writeString(target, "before");
+        Path external = dir.resolve("external.txt");
+        Files.writeString(external, "SENTINEL");
+        Path tmp = dir.resolve("shop.json.tmp");
+        Files.createLink(tmp, external);
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () ->
+                    assertThrows(IOException.class, () -> AtomicFiles.write(target, "after")));
+            assertTrue(Files.isSameFile(tmp, external), "the hardlink stays in place");
+            assertArrayEquals("SENTINEL".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    Files.readAllBytes(external), "the external file stays untouched");
+            assertArrayEquals("before".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    Files.readAllBytes(target), "the target stays untouched");
+            assertFalse(Files.isSameFile(target, external), "the target is not linked to the external file");
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+        AtomicFiles.write(target, "after");
+        assertEquals("after", Files.readString(target), "once the hardlink is gone, saving works again");
+        assertArrayEquals("SENTINEL".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                Files.readAllBytes(external), "the external file stays untouched");
+        assertFalse(Files.isSameFile(target, external), "the target is not linked to the external file");
+        assertFalse(Files.exists(tmp, LinkOption.NOFOLLOW_LINKS));
+    }
+
     /** Opening a fifo for reading would block forever, so a load must refuse it like a directory. */
     @Test
     @EnabledOnOs({OS.LINUX, OS.MAC})

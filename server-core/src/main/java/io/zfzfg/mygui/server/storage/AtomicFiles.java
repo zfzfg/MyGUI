@@ -43,6 +43,16 @@ final class AtomicFiles {
         return Files.readString(file, StandardCharsets.UTF_8);
     }
 
+    /** Directory entries for {@code file}, or -1 where the platform does not report them (no {@code unix} view). */
+    private static long linkCount(Path file) {
+        try {
+            Object links = Files.getAttribute(file, "unix:nlink", LinkOption.NOFOLLOW_LINKS);
+            return links instanceof Number number ? number.longValue() : -1;
+        } catch (IOException | RuntimeException e) {
+            return -1;
+        }
+    }
+
     static void write(Path target, String content) throws IOException {
         write(target, content.getBytes(StandardCharsets.UTF_8));
     }
@@ -53,9 +63,18 @@ final class AtomicFiles {
         Path tmp = target.resolveSibling(target.getFileName().toString() + ".tmp");
         // A fifo at the temp path would block forever opening it for writing, and a
         // symlink there would let the write follow the link and overwrite its target,
-        // so refuse any existing temp path that is not itself a regular file.
-        if (Files.exists(tmp, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(tmp, LinkOption.NOFOLLOW_LINKS)) {
-            throw new IOException("Refusing to write temp file that is not a regular file: " + tmp);
+        // so refuse any existing temp path that is not itself a regular file. A hardlink
+        // there is a regular file, but truncating it would overwrite the linked file and
+        // moving it would leave the target linked to it, so reuse an existing temp file
+        // only when it has the one link of a leftover from a crashed write. Where the
+        // platform does not report the link count, refuse instead of guessing.
+        if (Files.exists(tmp, LinkOption.NOFOLLOW_LINKS)) {
+            if (!Files.isRegularFile(tmp, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("Refusing to write temp file that is not a regular file: " + tmp);
+            }
+            if (linkCount(tmp) != 1) {
+                throw new IOException("Refusing to write temp file that is linked to another file: " + tmp);
+            }
         }
         try {
             Files.write(tmp, content);
