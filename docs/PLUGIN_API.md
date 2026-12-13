@@ -312,15 +312,20 @@ When your plugin is gone, the locks end: admins can delete the GUI, and the serv
 | Values and texts from plugin sources and handlers at runtime | 256 characters. Longer values are cut. |
 | Tooltip lines after filling in values | 16 |
 | List `limit` | 1 to 100 |
+| List `slots` | 1 to `limit` |
 | List `rowHeight` | 6 to 120 |
 | List `columns` | 1 to 32 |
 | List `columnWidth` | Required within 1 to 512 when columns exceed 1 |
 | Fragment `dx` and `dy` | Whole numbers within plus or minus 1024 |
 | Fields one button reads | 8 |
+| Text input `maxLength` | 1 to 256 |
 | Fragments one GUI includes | 16 |
 | `stack` gap and padding | 0 to 64 |
 | `anim` duration and delay | 0 to 2000 ms |
 | Button `cooldown` | 0 to 3600 seconds |
+| GUI `refresh` | 0 or omitted is off, else 1 to 3600 seconds |
+| Command text | At most 1024 characters |
+| Chained commands per button | At most 8 including the first |
 | An `asyncAction` until it counts as failed | 30 seconds |
 | GUI file | 512 KiB, 256 elements, width 16 to 512 and height 16 to 320 |
 | GUIs on a server | 512 |
