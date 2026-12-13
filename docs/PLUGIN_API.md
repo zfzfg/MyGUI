@@ -170,6 +170,7 @@ It's the normal GUI JSON, with `editPolicy` and the optional `access` at the top
 - **`$schema`:** `docs/mygui-gui.schema.json` gives you completion and checks in your editor. It is generated from the model, for the current schema.
 - **`include`** puts shared pieces in place, see [Fragments](#fragments).
 - **`access`** is applied only on the first install and only if no access rule exists yet. Modes are `all`, `admin` and `permission` (with `"permission": "your.node"`). The mode must match exactly `all`, `admin` or `permission`, with no trimming or case-folding, so `"ALL"` or `" all"` is rejected. For `permission`, the node is trimmed and lowercased and must then be a valid node of at most 128 characters (`[a-z0-9._-]{1,128}`), so `" Demo.Use "` counts as `demo.use`. `all` and `admin` ignore a `permission` field. A non-object or null `access`, an unknown or missing mode, and `permission` without a usable node make `installGui` return `REJECTED` (`Invalid access`) and make `testkit` name the same problem. Adding or changing it in later file versions has no effect on the stored rule, even when the first version had no `access` block: an update never touches it. Afterwards the only later change is the admin rule set by `/mygui access` or `editor.access`. Without `access` on the first install, the default applies: `mygui.use.<gui>` or `mygui.use.*`.
+- **`rect`** is required on every element: `w` and `h` at least 1, `x` and `y` at least 0, the right edge (`x + w`) within the GUI width and the bottom (`y + h`) within the GUI height. The only exception is the bottom of a child of a `scroll`: it may reach a bottom of 1024 instead of the GUI height, while its right edge still stays within the GUI width. Anything else makes `installGui` return `REJECTED` and is named by `GuiCheck` as `mygui.validation.outside`.
 
 ### `editPolicy`
 
@@ -358,6 +359,7 @@ When your plugin is gone, the locks end: admins can delete the GUI, and the serv
 | Chained commands per button | At most 8 including the first |
 | An `asyncAction` until it counts as failed | 30 seconds |
 | GUI file | 512 KiB, 256 elements, width 16 to 512 and height 16 to 320 |
+| Element `rect` | Required; `w` and `h` at least 1, `x` and `y` at least 0, right edge within the GUI width and bottom within the GUI height, except a child of a `scroll` may reach a bottom of 1024 (`mygui.validation.outside`) |
 | GUIs on a server | 512 |
 | Versions per GUI | 50 |
 | PNG | 16 to 256 px, square, power of two, up to 256 KiB. It's decoded and re-encoded. |
