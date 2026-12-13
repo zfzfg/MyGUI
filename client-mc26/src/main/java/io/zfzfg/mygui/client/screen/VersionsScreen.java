@@ -69,7 +69,8 @@ public final class VersionsScreen extends Screen implements ClientSession.Listen
         int y = 48 - scroll;
         g.enableScissor(0, 44, width, height);
         for (JsonObject row : rows) {
-            if (y + layout.rowHeight() > 44 && y < height) drawRow(row, y, layout);
+            if (y + layout.rowHeight() > 44 && y < height)
+                drawRow(row, y, layout, y >= 44 && y + layout.rowHeight() <= height);
             y += layout.rowStep();
         }
         g.disableScissor();
@@ -82,7 +83,7 @@ public final class VersionsScreen extends Screen implements ClientSession.Listen
         Toasts.render(g);
     }
 
-    private void drawRow(JsonObject row, int y, VersionsRowLayout.Layout layout) {
+    private void drawRow(JsonObject row, int y, VersionsRowLayout.Layout layout, boolean active) {
         int version = row.get("v").getAsInt();
         boolean live = row.has("released") && row.get("released").getAsBoolean();
         String message = row.has("message") ? row.get("message").getAsString() : Tr.s("mygui.versions.none");
@@ -97,6 +98,8 @@ public final class VersionsScreen extends Screen implements ClientSession.Listen
         if (live) ui.text(Tr.s("mygui.versions.released"), 240, y + 4, Theme.ACCENT);
         ui.text(ui.clip(who + "  " + when, 220), 12, y + 16, Theme.TEXT_MUTED);
         ui.text(Tr.c("mygui.versions.changes", changed, commands), 240, y + 16, Theme.TEXT_DISABLED);
+        // The scissor only hides a partial row; its buttons would still take clicks above the header or below the view.
+        if (!active) return;
         boolean creator = ClientSession.isCreator();
         boolean showDelete = !live && (creator || ClientSession.canManage());
         Component viewLabel = Tr.c("mygui.versions.view");
