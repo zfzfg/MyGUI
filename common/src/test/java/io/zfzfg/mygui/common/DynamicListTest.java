@@ -213,6 +213,44 @@ class DynamicListTest {
         assertTrue(emptyIds.stream().allMatch(id -> id.length() <= 32));
     }
 
+    @Test
+    void rowCopyIdsStayDistinctWhenTemplateIdsDifferOnlyInTheDroppedMiddle() {
+        // 32-char pair differing only at index 15, inside the segment plain head-plus-tail
+        // truncation drops for ~0 (and a wider segment for ~empty)
+        String first32 = "abcdefghijklmno1qrstuvwxyzabcdef";
+        String second32 = "abcdefghijklmno2qrstuvwxyzabcdef";
+        String first31 = first32.substring(0, 31);
+        String second31 = second32.substring(0, 31);
+        for (String[] pair : List.of(new String[]{first32, second32}, new String[]{first31, second31})) {
+            assertEquals(1, java.util.stream.IntStream.range(0, Math.min(pair[0].length(), pair[1].length()))
+                    .filter(i -> pair[0].charAt(i) != pair[1].charAt(i)).count(),
+                    "the pair differs only in the dropped middle");
+            for (int row = 0; row < Limits.MAX_LIST_LIMIT; row++) {
+                String first = ListExpander.rowId(pair[0], row);
+                String second = ListExpander.rowId(pair[1], row);
+                assertTrue(first.length() <= 32, first);
+                assertTrue(second.length() <= 32, second);
+                assertNotEquals(first, second, pair[0] + " / " + pair[1] + " row " + row);
+            }
+        }
+        List<Element> clones = expand(gui(list(null, null),
+                        child(first32, ElementType.LABEL, null), child(second32, ElementType.LABEL, null)),
+                List.of(Map.of(), Map.of(), Map.of())).stream().skip(1).toList();
+        assertEquals(6, clones.size());
+        assertEquals(6, clones.stream().map(e -> e.id).distinct().count(),
+                "row clones of both templates must not share an id, or a click finds the wrong template");
+        assertTrue(clones.stream().allMatch(e -> e.id.length() <= 32));
+        assertEquals("c~0", ListExpander.rowId("c", 0), "short ids keep their current form");
+
+        for (String[] pair : List.of(new String[]{first32, second32}, new String[]{first31, second31})) {
+            List<String> emptyIds = ListExpander.expand(List.of(longScroll(pair[0]), longScroll(pair[1])), s -> List.of(), k -> null)
+                    .stream().map(e -> e.id).filter(id -> id.endsWith("~empty")).toList();
+            assertEquals(2, emptyIds.size());
+            assertNotEquals(emptyIds.get(0), emptyIds.get(1), "empty labels differ the same way: " + pair[0].length());
+            assertTrue(emptyIds.stream().allMatch(id -> id.length() <= 32));
+        }
+    }
+
     private static Element longScroll(String id) {
         Element s = new Element(id, ElementType.SCROLL, new Rect(0, 0, 100, 50));
         s.list = new Element.ListConfig("rows", 50, 20);

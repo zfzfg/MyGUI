@@ -89,16 +89,48 @@ public final class ListExpander {
         return generatedId(templateId, ROW_SEPARATOR + String.valueOf(rowIndex));
     }
 
+    /** Stored-id alphabet, in value order for the shortening hash below. */
+    private static final String ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789_-";
+    /** Hash characters a shortened id carries for the part it drops. */
+    private static final int SHORTENED_HASH_LENGTH = 4;
+
     private static String generatedId(String source, String suffix) {
         String base = source == null || source.isEmpty() ? "r" : source;
         int maxBase = 32 - suffix.length();
         if (base.length() > maxBase) {
-            // Keep both ends and drop the middle: templates often share a long prefix and differ
-            // only at the end, so plain truncation would give their row copies the same id.
-            int head = maxBase / 2;
-            base = base.substring(0, head) + base.substring(base.length() - (maxBase - head));
+            // Keep both ends, but do not simply drop the middle: templates that differ only
+            // there would get the same row id, and a click would resolve to the first copy.
+            // A short hash of the whole id sits between the kept ends and changes with any
+            // single differing character, wherever it is. Collisions between templates that
+            // differ in several dropped characters remain possible in principle.
+            int room = Math.max(maxBase, 0);
+            int hashLength = Math.min(SHORTENED_HASH_LENGTH, room);
+            int keep = room - hashLength;
+            int head = keep / 2;
+            base = base.substring(0, head) + shortenedHash(base, hashLength)
+                    + base.substring(base.length() - (keep - head));
         }
         return base + suffix;
+    }
+
+    /** Base-38 rolling hash of the full id; {@code 'a'} has value 0, so a uniform id stays uniform. */
+    private static String shortenedHash(String base, int length) {
+        if (length == 0) return "";
+        int alphabet = ID_ALPHABET.length();
+        int modulus = 1;
+        for (int i = 0; i < length; i++) modulus *= alphabet;
+        int hash = 0;
+        for (int i = 0; i < base.length(); i++) {
+            char c = base.charAt(i);
+            int value = ID_ALPHABET.indexOf(c);
+            hash = (hash * 31 + (value >= 0 ? value : c)) % modulus;
+        }
+        char[] digits = new char[length];
+        for (int i = length - 1; i >= 0; i--) {
+            digits[i] = ID_ALPHABET.charAt(hash % alphabet);
+            hash /= alphabet;
+        }
+        return new String(digits);
     }
 
     /** Placeholders stay in the text, the view resolves it like any other label. */
