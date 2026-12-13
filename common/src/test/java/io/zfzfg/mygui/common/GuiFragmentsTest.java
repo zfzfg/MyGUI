@@ -60,6 +60,32 @@ class GuiFragmentsTest {
     }
 
     @Test
+    void fractionalOffsetsAreRefusedInsteadOfTruncated() {
+        Map<String, String> nav = Map.of("nav", NAV);
+        refused("{\"include\":[{\"fragment\":\"nav\",\"dx\":1.9}]}", nav, "dx must be a whole number");
+        refused("{\"include\":[{\"fragment\":\"nav\",\"dy\":-0.5}]}", nav, "dy must be a whole number");
+        String badX = "{\"elements\":[{\"id\":\"tab\",\"type\":\"button\",\"rect\":{\"x\":1.9,\"y\":2,\"w\":10,\"h\":10}}]}";
+        refused("{\"include\":[{\"fragment\":\"f\"}]}", Map.of("f", badX), "x must be a whole number");
+        String badY = "{\"elements\":[{\"id\":\"tab\",\"type\":\"button\",\"rect\":{\"x\":1,\"y\":-0.5,\"w\":10,\"h\":10}}]}";
+        refused("{\"include\":[{\"fragment\":\"f\"}]}", Map.of("f", badY), "y must be a whole number");
+    }
+
+    @Test
+    void integralOffsetsIncludingTwoPointZeroStillResolve() throws Exception {
+        JsonObject out = resolved("""
+                {"include":[{"fragment":"nav","dx":2.0,"dy":-1.0}]}""", Map.of("nav", NAV));
+        JsonObject rect = out.getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("rect");
+        assertEquals(3, rect.get("x").getAsInt());
+        assertEquals(1, rect.get("y").getAsInt());
+
+        String whole = "{\"elements\":[{\"id\":\"tab\",\"type\":\"button\",\"rect\":{\"x\":1.0,\"y\":2.0,\"w\":10,\"h\":10}}]}";
+        JsonObject plain = resolved("{\"include\":[{\"fragment\":\"f\"}]}", Map.of("f", whole));
+        JsonObject plainRect = plain.getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("rect");
+        assertEquals(1, plainRect.get("x").getAsInt());
+        assertEquals(2, plainRect.get("y").getAsInt());
+    }
+
+    @Test
     void deepNestingIsAProblemNotAStackOverflow() {
         // Well under Limits.MAX_GUI_JSON_BYTES, but far past what the writer's recursion survives
         int depth = 80_000;

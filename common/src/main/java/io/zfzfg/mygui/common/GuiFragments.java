@@ -113,6 +113,8 @@ public final class GuiFragments {
         double raw = value.getAsDouble();
         // A file that large has no use for it, and rect is checked by the validator afterwards
         if (Math.abs(raw) > Limits.MAX_SCROLL_BOTTOM) throw new Problem(key + " is out of range: " + raw);
+        // Pixel positions are whole numbers; truncating a fraction would silently move an element
+        if (raw != Math.rint(raw)) throw new Problem(key + " must be a whole number: " + raw);
         return (int) raw;
     }
 }
