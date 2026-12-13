@@ -540,6 +540,34 @@ class ButtonCommandsTest {
     }
 
     @Test
+    void deleteKeepsTheAccessRuleWhenTheGuiFileIsBlocked() throws Exception {
+        assertNull(save(buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null)), true));
+        assertNull(server.setAccess(MyGuiServerTest.P, "shop", "admin", null));
+
+        Path file = dir.resolve("guis").resolve("shop.json");
+        Files.delete(file);
+        Files.createDirectory(file);
+        Files.writeString(file.resolve("child"), "x");
+
+        assertThrows(IOException.class, () -> server.deleteGui(MyGuiServerTest.P, "shop"));
+        assertTrue(server.guis().has("shop"));
+        assertTrue(Files.isRegularFile(dir.resolve("guis").resolve("shop.meta.json")),
+                "the access rule stays while the GUI file is blocked");
+        assertEquals(GuiAccess.ADMIN, server.meta().access("shop"));
+
+        var fresh = new io.zfzfg.mygui.server.storage.GuiMetaStore(dir.resolve("guis"),
+                java.util.logging.Logger.getLogger("test"));
+        fresh.loadAll();
+        assertEquals(GuiAccess.ADMIN, fresh.access("shop"), "a restart still reads the access rule");
+
+        Files.delete(file.resolve("child"));
+        Files.delete(file);
+        assertTrue(server.deleteGui(MyGuiServerTest.P, "shop"));
+        assertFalse(server.guis().has("shop"));
+        assertFalse(Files.exists(dir.resolve("guis").resolve("shop.meta.json")));
+    }
+
+    @Test
     void versionLimitDropsUnlabeledCopiesAndRefusesWhenEveryCopyIsLabeled() throws Exception {
         GuiDefinition gui = buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null));
         assertNull(save(gui, true));

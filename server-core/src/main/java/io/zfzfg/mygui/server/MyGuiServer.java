@@ -644,8 +644,14 @@ public final class MyGuiServer {
         // Finish every step, refresh clients, then report the first failure.
         IOException failure = null;
         failure = attempt(failure, () -> versions.deleteGui(guiId));
-        failure = attempt(failure, () -> meta.delete(guiId));
-        failure = attempt(failure, () -> guis.delete(guiId));
+        // GUI file before its access rule, in one step: if the GUI file cannot be
+        // removed, the rule must stay, or the GUI would be open to everyone after
+        // a restart. GuiStore also removes the meta file; meta.delete then only
+        // drops the cached rule.
+        failure = attempt(failure, () -> {
+            guis.delete(guiId);
+            meta.delete(guiId);
+        });
         failure = attempt(failure, () -> providers.delete(guiId));
         // A later GUI with this id must not inherit the alias, group or default, not even from a broken file.
         failure = attempt(failure, () -> looks.delete(guiId));

@@ -108,6 +108,38 @@ class StoreFilesTest {
     }
 
     @Test
+    void aFailedGuiDeleteKeepsTheAccessRule() throws Exception {
+        Files.writeString(dir.resolve("shop.json"), guiJson("shop", ""));
+        Files.writeString(dir.resolve("shop.meta.json"), "{\"schema\":1,\"open\":{\"mode\":\"admin\"}}");
+        GuiStore store = new GuiStore(dir, Logger.getLogger("test"));
+        store.loadAll();
+        assertTrue(store.has("shop"));
+        GuiMetaStore meta = new GuiMetaStore(dir, Logger.getLogger("test"));
+        meta.loadAll();
+        assertEquals(GuiAccess.ADMIN, meta.access("shop"));
+
+        Path file = dir.resolve("shop.json");
+        Files.delete(file);
+        Files.createDirectory(file);
+        Files.writeString(file.resolve("child"), "x");
+
+        assertThrows(IOException.class, () -> store.delete("shop"));
+        assertTrue(store.has("shop"), "a failed delete keeps the GUI, matching the file");
+        assertTrue(Files.isRegularFile(dir.resolve("shop.meta.json")),
+                "the access rule stays while the GUI file is blocked");
+
+        GuiMetaStore fresh = new GuiMetaStore(dir, Logger.getLogger("test"));
+        fresh.loadAll();
+        assertEquals(GuiAccess.ADMIN, fresh.access("shop"), "a restart still reads the access rule");
+
+        Files.delete(file.resolve("child"));
+        Files.delete(file);
+        assertTrue(store.delete("shop"));
+        assertFalse(store.has("shop"));
+        assertFalse(Files.exists(dir.resolve("shop.meta.json")));
+    }
+
+    @Test
     void aFailedGuiSaveLeavesMemoryAtTheOldGui() throws Exception {
         GuiStore store = new GuiStore(dir, Logger.getLogger("test"));
         store.loadAll();

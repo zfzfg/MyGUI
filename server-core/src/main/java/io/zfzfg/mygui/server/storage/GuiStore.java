@@ -6,6 +6,8 @@ import io.zfzfg.mygui.common.model.GuiDefinition;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -95,11 +97,30 @@ public final class GuiStore {
     public synchronized boolean delete(String id) throws IOException {
         if (!Ids.isValid(id)) return false;
         boolean had = guis.containsKey(id);
-        // Meta first: if it cannot be removed, the GUI file and memory stay in step,
-        // so a retry after fixing the meta file still deletes both.
-        Files.deleteIfExists(dir.resolve(id + ".meta.json"));
-        boolean file = Files.deleteIfExists(dir.resolve(id + ".json"));
+        Path file = dir.resolve(id + ".json");
+        Path meta = dir.resolve(id + ".meta.json");
+        // Both files go or neither: removing the meta file while the GUI file is
+        // blocked would reopen the GUI to everyone after a restart (a missing
+        // meta file reads as ALL), and removing the GUI file while the meta file
+        // is blocked would leave an access rule without its GUI. Fail before
+        // anything is removed, so a retry after fixing the block deletes both.
+        checkDeletable(file);
+        checkDeletable(meta);
+        boolean removed = Files.deleteIfExists(file);
+        removed |= Files.deleteIfExists(meta);
         guis.remove(id);
-        return had || file;
+        return had || removed;
+    }
+
+    /** Fails before a delete when the path cannot be removed, so a two-file delete removes both or neither. */
+    private static void checkDeletable(Path path) throws IOException {
+        if (!Files.exists(path)) return;
+        if (Files.isDirectory(path)) {
+            try (Stream<Path> children = Files.list(path)) {
+                if (children.findAny().isPresent()) throw new DirectoryNotEmptyException(path.toString());
+            }
+        }
+        Path parent = path.getParent();
+        if (parent != null && !Files.isWritable(parent)) throw new AccessDeniedException(parent.toString());
     }
 }
