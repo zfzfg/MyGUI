@@ -286,9 +286,9 @@ While your plugin runs:
 
 - Admins can't delete the GUI. They can reset it to your file, which creates a new version.
 - Versions built on an older file of yours can be viewed but not released, because their handlers may be gone.
-- A duplicate becomes a normal GUI without a policy.
+- A duplicate becomes a normal GUI without a policy and shows all elements: `EditLocks.detach` clears `hidden` on every element of the copy, while the original stays unchanged.
 
-When your plugin is gone, the locks end: admins can delete the GUI, and the server no longer checks saved changes against your `editPolicy`, so a GUI whose policy releases something can be edited again. One lock stays: a GUI whose `editPolicy` releases nothing has no editor even then. Duplicate it instead — the duplicate is a normal GUI without a policy and can be edited and deleted like any other.
+When your plugin is gone, the locks end: admins can delete the GUI, and the server no longer checks saved changes against your `editPolicy`, so a GUI whose policy releases something can be edited again. One lock stays: a GUI whose `editPolicy` releases nothing has no editor even then. Duplicate it instead — the duplicate is a normal GUI without a policy, shows all elements because `detach` clears `hidden` in the copy, and can be edited and deleted like any other, while the original stays unchanged.
 
 ## Rules for handlers and sources
 
