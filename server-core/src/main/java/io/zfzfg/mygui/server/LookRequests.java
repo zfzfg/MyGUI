@@ -132,9 +132,16 @@ final class LookRequests {
                 server.error(session.player, env, "mygui.error.gui_not_found", id);
                 return null;
             }
-            if ("self".equals(scope) && !server.mayOpen(session.player, id)) {
-                server.error(session.player, env, "mygui.look.not_open", id);
-                return null;
+            if ("self".equals(scope)) {
+                // A GUI nobody can open yet answers like a missing one: mayOpen alone would reveal a draft and store a skin for it.
+                if (server.liveGui(id) == null) {
+                    server.error(session.player, env, "mygui.error.gui_not_found", id);
+                    return null;
+                }
+                if (!server.mayOpen(session.player, id)) {
+                    server.error(session.player, env, "mygui.look.not_open", id);
+                    return null;
+                }
             }
             return List.of(id);
         }

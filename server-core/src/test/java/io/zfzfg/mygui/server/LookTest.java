@@ -14,6 +14,7 @@ import io.zfzfg.mygui.common.protocol.EnvelopeCodec;
 import io.zfzfg.mygui.common.protocol.Protocol;
 import io.zfzfg.mygui.server.storage.GuiAccess;
 import io.zfzfg.mygui.server.storage.PlayerDataStore;
+import io.zfzfg.mygui.server.storage.VersionStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -90,6 +91,26 @@ class LookTest {
         assertEquals("mygui.look.not_open", t.last().str("key"));
         t.receive(Protocol.LOOK_SET, skin("missing", "oak", "all"));
         assertEquals("mygui.error.gui_not_found", t.last().str("key"));
+    }
+
+    @Test
+    void aDraftAnswersLookSetSelfLikeAMissingGuiAndStoresNoSkin() throws Exception {
+        TestServer t = ready();
+        t.platform.perms.remove(Permissions.CREATOR);
+        save(t, shop("nether"));
+        t.server.meta().save("shop", GuiAccess.ADMIN);
+        assertEquals(VersionStore.Status.SAVED,
+                t.server.versions().save(named("draft"), "draft", null, "test", false, null, g -> {}).status());
+        // The draft has the default access, so mayOpen alone would let this through and reveal it.
+        t.receive(Protocol.LOOK_SET, skin("draft", "oak", "self"));
+        assertEquals("mygui.error.gui_not_found", t.last().str("key"));
+        assertNull(t.server.playerData().skin(TestServer.PLAYER, "draft"));
+        t.receive(Protocol.LOOK_SET, skin("missing", "oak", "self"));
+        assertEquals("mygui.error.gui_not_found", t.last().str("key"));
+        // A released GUI the player may not open keeps its distinct answer.
+        t.receive(Protocol.LOOK_SET, skin("shop", "oak", "self"));
+        assertEquals("mygui.look.not_open", t.last().str("key"));
+        assertNull(t.server.playerData().skin(TestServer.PLAYER, "shop"));
     }
 
     @Test
