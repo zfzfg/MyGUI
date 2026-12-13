@@ -233,6 +233,30 @@ class MenuKeyPlanTest {
         MenuKeyFile.Data empty = MenuKeyFile.read(other);
         assertFalse(empty.broken());
         assertTrue(empty.overrides().isEmpty());
+        Files.writeString(other, "{\"schema\":1,\"name\":\"A\",\"hintHash\":\"\",\"overrides\":{}}");
+        assertFalse(MenuKeyFile.read(other).broken());
+        Files.writeString(other, "{\"name\":\"A\",\"hintHash\":\"\",\"overrides\":{}}");
+        assertFalse(MenuKeyFile.read(other).broken());
+        Files.writeString(other, "{\"schema\":\"1\",\"name\":\"A\",\"hintHash\":\"\",\"overrides\":{}}");
+        assertTrue(MenuKeyFile.read(other).broken());
+        Files.writeString(other, "{\"schema\":1.9,\"name\":\"A\",\"hintHash\":\"\",\"overrides\":{}}");
+        assertTrue(MenuKeyFile.read(other).broken());
+
+        String stringSchema = "6f1c0e3a-7b14-4d2a-9c31-0a6e5d8b4f23";
+        Path stringSchemaFile = MenuKeyFile.file(dir, stringSchema);
+        String stringSchemaJson = "{\"schema\":\"1\",\"name\":\"A\",\"hintHash\":\"\",\"overrides\":{}}";
+        Files.writeString(stringSchemaFile, stringSchemaJson);
+        assertTrue(MenuKeyFile.read(stringSchemaFile).broken());
+        assertFalse(MenuKeyFile.write(dir, stringSchema, "Other", "x", Map.of(), Set.of()));
+        assertEquals(stringSchemaJson, Files.readString(stringSchemaFile));
+
+        String fractionalSchema = "6f1c0e3a-7b14-4d2a-9c31-0a6e5d8b4f24";
+        Path fractionalSchemaFile = MenuKeyFile.file(dir, fractionalSchema);
+        String fractionalSchemaJson = "{\"schema\":1.9,\"name\":\"A\",\"hintHash\":\"\",\"overrides\":{}}";
+        Files.writeString(fractionalSchemaFile, fractionalSchemaJson);
+        assertTrue(MenuKeyFile.read(fractionalSchemaFile).broken());
+        assertFalse(MenuKeyFile.write(dir, fractionalSchema, "Other", "x", Map.of(), Set.of()));
+        assertEquals(fractionalSchemaJson, Files.readString(fractionalSchemaFile));
         String fresh = "6f1c0e3a-7b14-4d2a-9c31-0a6e5d8b4f22";
         assertTrue(MenuKeyFile.write(dir, fresh, null, null, null, null));
         assertEquals("", MenuKeyFile.read(MenuKeyFile.file(dir, fresh)).hintHash());
