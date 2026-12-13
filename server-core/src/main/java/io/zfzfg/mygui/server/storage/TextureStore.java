@@ -37,12 +37,20 @@ public final class TextureStore {
     }
 
     public synchronized boolean has(String hash) {
-        return Ids.isHash(hash) && Files.isRegularFile(dir.resolve(hash + ".png"));
+        // Validation decides from has() whether a texture counts as stored. A file that read()
+        // would refuse — oversized, unreadable or not hashing to its name — must not pass here,
+        // or a GUI saves with a texture that is never sent and never re-uploaded.
+        return load(hash).isPresent();
     }
 
     public synchronized Optional<byte[]> read(String hash) throws IOException {
-        if (!has(hash)) return Optional.empty();
+        return load(hash);
+    }
+
+    private Optional<byte[]> load(String hash) {
+        if (!Ids.isHash(hash)) return Optional.empty();
         Path file = dir.resolve(hash + ".png");
+        if (!Files.isRegularFile(file)) return Optional.empty();
         byte[] data;
         try {
             // Reject oversized files before loading them: store() never writes more than
@@ -51,7 +59,7 @@ public final class TextureStore {
             data = Files.readAllBytes(file);
         } catch (IOException e) {
             // A file that cannot be read (wrong permissions after a backup restore, or gone since
-            // has() checked) reads as absent, so one texture does not abort the rest of a batch.
+            // the check above) reads as absent, so one texture does not abort the rest of a batch.
             return Optional.empty();
         }
         // The file name is the sha256 of its content (see store). Mismatched bytes are not the

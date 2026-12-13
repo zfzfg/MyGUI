@@ -227,25 +227,37 @@ class TextureStoreTest {
 
         Files.write(file, Arrays.copyOf(clean, clean.length / 2));
         assertTrue(store.read(hash).isEmpty(), "truncated");
+        assertFalse(store.has(hash), "a truncated file does not count as stored");
 
         byte[] corrupt = clean.clone();
         corrupt[clean.length / 2] ^= (byte) 0xFF;
         Files.write(file, corrupt);
         assertTrue(store.read(hash).isEmpty(), "corrupt");
+        assertFalse(store.has(hash), "a corrupt file does not count as stored");
 
         Files.write(file, new byte[]{1, 2, 3});
         assertTrue(store.read(hash).isEmpty(), "junk under a stored hash");
+        assertFalse(store.has(hash), "junk under a stored hash does not count as stored");
 
         String neverStored = "a".repeat(64);
         Files.write(dir.resolve(neverStored + ".png"), new byte[]{1, 2, 3});
         assertTrue(store.read(neverStored).isEmpty(), "junk under a foreign hash");
+        assertFalse(store.has(neverStored), "junk under a foreign hash does not count as stored");
 
         String other = Chunks.sha256("other".getBytes(StandardCharsets.UTF_8));
         Files.write(dir.resolve(other + ".png"), clean);
         assertTrue(store.read(other).isEmpty(), "decodable PNG under the wrong name");
+        assertFalse(store.has(other), "a decodable PNG under the wrong name does not count as stored");
 
         Files.write(file, clean);
+        assertTrue(store.has(hash), "the intact file counts as stored");
         assertArrayEquals(clean, store.read(hash).orElseThrow(), "the intact file reads back");
+
+        Files.write(file, new byte[]{1, 2, 3});
+        assertFalse(store.has(hash), "the damaged file no longer counts as stored");
+        assertEquals(hash, store.store(png(16, 16)), "storing again repairs the damaged file");
+        assertTrue(store.has(hash), "the repaired file counts as stored again");
+        assertArrayEquals(clean, store.read(hash).orElseThrow(), "the repaired file reads back");
     }
 
     @Test
@@ -259,10 +271,12 @@ class TextureStoreTest {
         String oversizedHash = Chunks.sha256(oversized);
         Files.write(dir.resolve(oversizedHash + ".png"), oversized);
         assertTrue(store.read(oversizedHash).isEmpty(), "oversized, although the name matches");
+        assertFalse(store.has(oversizedHash), "an oversized file does not count as stored, although the name matches");
 
         String foreign = "b".repeat(64);
         Files.write(dir.resolve(foreign + ".png"), new byte[300 * 1024]);
         assertTrue(store.read(foreign).isEmpty(), "300 KiB of junk");
+        assertFalse(store.has(foreign), "300 KiB of junk does not count as stored");
     }
 
     @Test
@@ -273,6 +287,7 @@ class TextureStoreTest {
         new Random(1).nextBytes(data);
         String hash = Chunks.sha256(data);
         Files.write(dir.resolve(hash + ".png"), data);
+        assertTrue(store.has(hash), "matching content above the upload limit counts as stored");
         assertArrayEquals(data, store.read(hash).orElseThrow());
     }
 
@@ -281,6 +296,7 @@ class TextureStoreTest {
         TextureStore store = new TextureStore(dir);
         String hash = store.store(noisyMaximalPng(72));
 
+        assertTrue(store.has(hash), "a maximal stored texture counts as stored");
         assertEquals(hash, Chunks.sha256(store.read(hash).orElseThrow()));
     }
 
@@ -331,12 +347,13 @@ class TextureStoreTest {
             }
             Assumptions.assumeTrue(isUnreadable, "an unreadable file can still be read here");
 
-            assertTrue(store.has(hash));
+            assertFalse(store.has(hash), "an unreadable texture does not count as stored, so validation asks for it again");
             assertTrue(store.read(hash).isEmpty(), "an unreadable texture reads as absent, not as an error");
             assertEquals(otherHash, Chunks.sha256(store.read(otherHash).orElseThrow()),
                     "a valid texture read afterwards still returns its bytes");
 
             assertEquals(hash, store.store(png(16, 16)), "storing again overwrites the unreadable file");
+            assertTrue(store.has(hash), "the repaired file counts as stored again");
             assertArrayEquals(clean, store.read(hash).orElseThrow(), "the repaired file reads back");
         } finally {
             if (Files.exists(file)) view.setPermissions(readable);
