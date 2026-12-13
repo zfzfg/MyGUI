@@ -38,7 +38,7 @@ Die Editor-Oberfläche und alle Systemmeldungen sind zweisprachig (Deutsch/Engli
 
 ### Datenfluss
 
-1. **Join:** Der Client sendet `hello`. Der Server antwortet mit `welcome` (Protokoll, Serverart, Creator-Recht, Limits). Kommt nach 5 Sekunden kein `hello`, gilt der Spieler als „ohne Mod“ und erhält beim Öffnen einer GUI eine Chat-Meldung in seiner Sprache.
+1. **Join:** Der Client sendet `hello`. Der Server antwortet mit `welcome` (Protokoll, Serverart, Creator-Recht, Limits). Erst ein gültiges `hello` seit dem Join setzt `hasMod` für diese Sitzung; das verfällt nicht. Öffnet jemand eine GUI, bevor ein gültiges `hello` kam, antwortet der Server sofort mit `NO_MOD` und schickt die Chat-Meldung in der Sprache des Spielers.
 2. **GUI öffnen:** Der Server sendet `gui.open` mit der Spielersicht (`PlayerView`) und den Spielerwerten. Befehlstext, Vorlagenname und Permission-Node stehen darin nicht. Der Client fragt fehlende Texturen per `texture.request` an. Der Server antwortet mit `texture.chunk`-Paketen. Der Client speichert sie nach SHA-256 im Cache. Geöffnet wird immer die freigegebene Version.
 3. **Klick:** Der Client sendet `gui.click{gui, element, values}`. Der Server sucht die Aktion in seiner freigegebenen Kopie, prüft Öffnen-Regel, Abstand, Eingabewerte und Rechte und führt den gespeicherten Befehl aus.
 4. **Editor:** `welcome` meldet `creator`, `manage`, `console` und `versions`. Der Client lädt per `editor.list`/`editor.load`, speichert per `editor.commit` (in Chunks). Speichern legt eine neue Version an und ändert für Spieler nichts. Erst Freigeben schreibt `guis/<id>.json`. Der Server prüft jede Anfrage erneut gegen das passende Recht.
