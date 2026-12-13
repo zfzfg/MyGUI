@@ -118,7 +118,9 @@ public final class MenuKeysScreen extends Screen implements ClientSession.Listen
         contentHeight = count * ROW;
         scroll = Math.max(0, Math.min(scroll, Math.max(0, contentHeight - Math.max(0, height - start))));
         int y = start - scroll;
-        int content = serverPage ? serverRows(x, y, w) : playerRows(x, y, w);
+        g.enableScissor(0, start, width, Math.max(start, height));
+        int content = serverPage ? serverRows(x, y, w, start) : playerRows(x, y, w, start);
+        g.disableScissor();
         if (content == 0) ui.wrapped(Tr.c(adding ? "mygui.keys.empty_own" : "mygui.keys.empty"), x, top + 16, w, Theme.TEXT_MUTED);
         if (popup != null) {
             ui.overlay();
@@ -128,41 +130,47 @@ public final class MenuKeysScreen extends Screen implements ClientSession.Listen
         Toasts.render(g);
     }
 
-    private int playerRows(int x, int y, int w) {
+    private int playerRows(int x, int y, int w, int top) {
         List<MenuKeyPlan.Row> rows = MenuKeyClient.rows();
         for (MenuKeyPlan.Row row : rows) {
-            if (y + ROW >= 36 && y <= height) {
-                if (row.own()) drawOwnRow(x, y, w, row);
-                else drawRow(x, y, w, row);
+            if (y + ROW > top && y < height) {
+                boolean active = y >= top && y + ROW <= height;
+                if (row.own()) drawOwnRow(x, y, w, row, active);
+                else drawRow(x, y, w, row, active);
             }
             y += ROW;
         }
         return rows.size();
     }
 
-    private int serverRows(int x, int y, int w) {
+    private int serverRows(int x, int y, int w, int top) {
         List<Target> targets = targets();
         for (Target target : targets) {
-            if (y + ROW >= 36 && y <= height) {
+            if (y + ROW > top && y < height) {
                 MenuKey.Chord key = MenuKeyClient.serverKey(target.kind, target.id);
                 ui.text(ui.clip(target.name, w), x, y, Theme.TEXT);
                 ui.text(Tr.c("mygui.keys.server", key == null ? Tr.s("mygui.keys.unset") : MenuKeyClient.label(key)), x, y + 12, Theme.TEXT_MUTED);
-                int by = y + 26;
-                ui.button(x, by, 100, 14, Tr.c("mygui.keys.set"), () -> capture(target.kind, target.id));
-                if (key != null) ui.button(x + 104, by, 110, 14, Tr.c("mygui.keys.clear"), () -> clearServer(target.kind, target.id));
+                // The scissor only hides a partial row; its buttons would still take clicks under the header or below the view.
+                if (y >= top && y + ROW <= height) {
+                    int by = y + 26;
+                    ui.button(x, by, 100, 14, Tr.c("mygui.keys.set"), () -> capture(target.kind, target.id));
+                    if (key != null) ui.button(x + 104, by, 110, 14, Tr.c("mygui.keys.clear"), () -> clearServer(target.kind, target.id));
+                }
             }
             y += ROW;
         }
         return targets.size();
     }
 
-    private void drawRow(int x, int y, int w, MenuKeyPlan.Row row) {
+    private void drawRow(int x, int y, int w, MenuKeyPlan.Row row, boolean active) {
         ui.text(ui.clip(name(row), w), x, y, Theme.TEXT);
         String line = Tr.s("mygui.keys.server", MenuKeyClient.label(row.server()));
         String yours = yours(row);
         if (yours != null) line = line + "  " + yours;
         ui.text(ui.clip(line, w), x, y + 11, Theme.TEXT_MUTED);
         if (row.conflict() != null) ui.text(ui.clip(Tr.s("mygui.keys.conflict", row.conflict()), w), x, y + 22, Theme.WARNING);
+        // The scissor only hides a partial row; its buttons would still take clicks under the header or below the view.
+        if (!active) return;
         int by = y + 30;
         boolean clash = row.conflict() != null && !row.replaced();
         ui.button(x, by, 90, 14, Tr.c("mygui.keys.change"), () -> capture(row.kind(), row.id()));
@@ -174,11 +182,13 @@ public final class MenuKeysScreen extends Screen implements ClientSession.Listen
     }
 
     /** A menu the player added. It has no server key, so "Remove" takes the place of "Use server key". */
-    private void drawOwnRow(int x, int y, int w, MenuKeyPlan.Row row) {
+    private void drawOwnRow(int x, int y, int w, MenuKeyPlan.Row row, boolean active) {
         ui.text(ui.clip(name(row), w), x, y, Theme.TEXT);
         ui.text(ui.clip(Tr.s("mygui.keys.yours", MenuKeyClient.label(row.personal())) + "  ·  " + Tr.s("mygui.keys.own"), w), x, y + 11, Theme.TEXT_MUTED);
         if (row.conflict() != null) ui.text(ui.clip(Tr.s("mygui.keys.conflict", row.conflict()), w), x, y + 22, Theme.WARNING);
         else if (unavailable(row)) ui.text(ui.clip(Tr.s("mygui.keys.unavailable"), w), x, y + 22, Theme.WARNING);
+        // The scissor only hides a partial row; its buttons would still take clicks under the header or below the view.
+        if (!active) return;
         int by = y + 30;
         ui.button(x, by, 90, 14, Tr.c("mygui.keys.change"), () -> capture(row.kind(), row.id()));
         ui.button(x + 94, by, 90, 14, Tr.c("mygui.keys.remove"), () -> drop(row.ref()));
