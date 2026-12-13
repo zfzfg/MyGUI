@@ -273,7 +273,7 @@ Do not read `version()` 0 as "no GUI is live": for `CONFLICT` and most `REJECTED
 
 What an update dropped is also shown in the editor when an admin opens the GUI, until the next update.
 
-The merge starts from your new file. A change by an admin survives only if your new `editPolicy` releases that group and the admin really changed it compared to your previous file. Elements with `custom_` stay while they fit a zone of the new file, behind your elements. A draft is merged the same way and stays a draft. Hand-edited files count as the admin's version, so only released fields survive there too. `group` is not carried over, and no update note says so: the new file's `group` wins silently on an update, even though an admin could change it freely before.
+The merge starts from your new file. A change by an admin survives only if your new `editPolicy` releases that group and the admin really changed it compared to your previous file. Elements with `custom_` stay while they fit a zone of the new file, behind your elements. A draft is merged the same way and stays a draft, but it becomes a new draft version only when the merged draft is valid and can be stored. Otherwise the previous draft stays unchanged in the history and the update note (`mygui.update.draft_kept`) says so. Hand-edited files count as the admin's version, so only released fields survive there too. `group` is not carried over, and no update note says so: the new file's `group` wins silently on an update, even though an admin could change it freely before.
 
 While your plugin runs:
 
