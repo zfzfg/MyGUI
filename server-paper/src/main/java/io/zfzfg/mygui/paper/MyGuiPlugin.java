@@ -140,6 +140,22 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
         return new PapiAllow(Collections.unmodifiableList(cleaned), false);
     }
 
+    /**
+     * Reads {@code providers.skip-install} from the raw value: Bukkit's {@code getStringList}
+     * reads a scalar such as {@code skip-install: MyPlugin} as an empty list, which would install
+     * and update that plugin's GUIs although the admin meant to skip them while building. A scalar
+     * string therefore counts as that one plugin. A list keeps the {@code getStringList} reading,
+     * and a missing, blank or empty value skips nothing. Any other type skips nothing and warns.
+     */
+    static List<String> parseSkipInstall(ConfigurationSection config, Logger logger) {
+        Object raw = config.get("providers.skip-install");
+        if (raw == null) return List.of();
+        if (raw instanceof String s) return s.isBlank() ? List.of() : List.of(s.trim());
+        if (raw instanceof List<?>) return config.getStringList("providers.skip-install");
+        logger.warning("providers.skip-install in config.yml is not a list or a plugin name (found: " + raw + "); ignoring it. Use a YAML list of plugin names or one plugin name.");
+        return List.of();
+    }
+
     public boolean isPapiAllowed(String identifier) {
         if (identifier == null || papiDenyAll) return false;
         // By default, all placeholders are allowed if allowlist is empty or contains '*'
@@ -203,7 +219,7 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
         core.setServerName(getConfig().getString("server-name"));
         // Before core.reload, which sends every player the new keys.sync
         core.setPlayerBinds(getConfig().getBoolean("keys.allow-player-binds", false));
-        core.setSkipInstall(getConfig().getStringList("providers.skip-install"));
+        core.setSkipInstall(parseSkipInstall(getConfig(), getLogger()));
         Bukkit.getScheduler().runTaskAsynchronously(this, () -> statsCache.refreshAsync());
 
         YamlConfiguration yml = YamlConfiguration.loadConfiguration(new File(getDataFolder(), "actions.yml"));

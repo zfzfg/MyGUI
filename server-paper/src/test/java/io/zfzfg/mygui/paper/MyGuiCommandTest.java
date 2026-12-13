@@ -45,7 +45,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * unauthorized sender which ids exist (drafts included). {@code /mygui view}
  * must not repeat the no-mod line the core already sent. A scalar {@code papi.allow},
  * and a non-empty list with no usable entry, must deny every placeholder instead of
- * reading as the allow-all empty list.
+ * reading as the allow-all empty list. A scalar {@code providers.skip-install} must
+ * count as that one plugin instead of reading as no names.
  */
 class MyGuiCommandTest {
     @TempDir
@@ -231,9 +232,46 @@ class MyGuiCommandTest {
         }
     }
 
-    /** A plugin whose {@code papi.allow} comes from the given config text, warnings collected. */
-    private MyGuiPlugin pluginWithPapi(String yaml, List<String> warnings) throws Exception {
-        Logger logger = Logger.getLogger("mygui-papi-test-" + UUID.randomUUID());
+    @Test
+    void scalarSkipInstallCountsAsOnePlugin() {
+        List<String> warnings = new ArrayList<>();
+        Logger logger = collectingLogger(warnings);
+
+        assertEquals(List.of("MyPlugin"),
+                MyGuiPlugin.parseSkipInstall(config("providers:\n  skip-install: MyPlugin\n"), logger),
+                "a scalar must skip that one plugin, not read as no names");
+        assertTrue(warnings.isEmpty(), warnings.toString());
+    }
+
+    @Test
+    void emptyUnsetAndListSkipInstallKeepWorkingAsBefore() {
+        List<String> warnings = new ArrayList<>();
+        Logger logger = collectingLogger(warnings);
+
+        assertEquals(List.of(), MyGuiPlugin.parseSkipInstall(config("providers:\n  skip-install: []\n"), logger));
+        assertEquals(List.of(), MyGuiPlugin.parseSkipInstall(config("providers:\n  skip-install: ''\n"), logger));
+        assertEquals(List.of(), MyGuiPlugin.parseSkipInstall(config("server-name: test\n"), logger));
+        assertEquals(List.of("Demo", "Other"),
+                MyGuiPlugin.parseSkipInstall(config("providers:\n  skip-install:\n    - Demo\n    - Other\n"), logger));
+        assertTrue(warnings.isEmpty(), warnings.toString());
+    }
+
+    @Test
+    void wrongTypeSkipInstallSkipsNothingAndWarns() {
+        List<String> warnings = new ArrayList<>();
+        Logger logger = collectingLogger(warnings);
+
+        assertEquals(List.of(), MyGuiPlugin.parseSkipInstall(config("providers:\n  skip-install: 123\n"), logger));
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.get(0).contains("providers.skip-install"), warnings.toString());
+    }
+
+    private static YamlConfiguration config(String yaml) {
+        return YamlConfiguration.loadConfiguration(new StringReader(yaml));
+    }
+
+    private static Logger collectingLogger(List<String> warnings) {
+        Logger logger = Logger.getLogger("mygui-config-test-" + UUID.randomUUID());
         logger.setUseParentHandlers(false);
         logger.addHandler(new Handler() {
             @Override public void publish(LogRecord record) {
@@ -242,8 +280,13 @@ class MyGuiCommandTest {
             @Override public void flush() {}
             @Override public void close() {}
         });
+        return logger;
+    }
+
+    /** A plugin whose {@code papi.allow} comes from the given config text, warnings collected. */
+    private MyGuiPlugin pluginWithPapi(String yaml, List<String> warnings) throws Exception {
         MyGuiPlugin plugin = allocate(MyGuiPlugin.class);
-        plugin.applyPapiAllow(MyGuiPlugin.parsePapiAllow(YamlConfiguration.loadConfiguration(new StringReader(yaml)), logger));
+        plugin.applyPapiAllow(MyGuiPlugin.parsePapiAllow(config(yaml), collectingLogger(warnings)));
         return plugin;
     }
 
