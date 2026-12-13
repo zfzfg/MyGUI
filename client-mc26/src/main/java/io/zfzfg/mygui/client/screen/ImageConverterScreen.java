@@ -221,10 +221,12 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
         ui.button(width - uw - cw - 8, 4, cw, 14, cancel, Ui.Kind.GHOST, true, null, this::onClose);
 
         int top = Theme.TOOLBAR_H + 6;
-        int leftW = 150, rightW = 150;
-        renderLibrary(g, 6, top, leftW - 6, height - top - 6);
-        renderSettings(g, width - rightW, top, rightW - 6);
-        renderPreviews(g, leftW + 6, top, width - leftW - rightW - 12, height - top - 6);
+        // Below the classic width both side columns shrink equally (ConverterPreviewFit.columns),
+        // so the centre keeps room for usable previews at scaled widths 320 and 341.
+        var columns = ConverterPreviewFit.columns(width);
+        renderLibrary(g, 6, top, columns.leftW() - 6, height - top - 6);
+        renderSettings(g, width - columns.rightW(), top, columns.rightW() - 6);
+        renderPreviews(g, columns.leftW() + 6, top, columns.centerW(), height - top - 6);
 
         if (popup != null) {
             ui.overlay();
@@ -358,7 +360,8 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
     }
 
     private int row(int x, int y, int w, Component label, List<Component> options, int selected, Consumer<Integer> pick) {
-        ui.text(label, x, y, Theme.TEXT_MUTED);
+        // Clipped to the column so a long label stays on screen in a narrowed settings column.
+        ui.text(ui.clip(label.getString(), w), x, y, Theme.TEXT_MUTED);
         // A row cut by the scrolling area still shows its label, but its buttons take no clicks.
         boolean active = ConverterScroll.fullyVisible(y, 23, height);
         y += 10;
@@ -376,7 +379,7 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
     }
 
     private int stepper(int x, int y, int w, Component label, String value, boolean enabled, Runnable minus, Runnable plus) {
-        ui.text(label, x, y + 3, enabled ? Theme.TEXT_MUTED : Theme.TEXT_DISABLED);
+        ui.text(ui.clip(label.getString(), w), x, y + 3, enabled ? Theme.TEXT_MUTED : Theme.TEXT_DISABLED);
         ui.text(value, x + w - 46 + (30 - font.width(value)) / 2, y + 3, enabled ? Theme.TEXT : Theme.TEXT_DISABLED);
         // As in row(): a partly visible stepper shows its value, but the buttons stay inert.
         if (ConverterScroll.fullyVisible(y, 13, height)) {

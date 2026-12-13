@@ -11,10 +11,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * their gaps (168px at 480, 328px at 640 wide), and the preview row gets the screen height
  * minus toolbar and margins (236px at 270 high, 326px at 360 high). Both previews must fit
  * in that column; the small outputs keep their old whole-number sizes.
+ *
+ * <p>At scaled widths 320 and 341 (1280x720 and 1366x768 at GUI scale 4) the classic
+ * 150px panels left the centre only 8px and 29px, so a 256px output showed at 1px and
+ * 9px. {@link ConverterPreviewFit#columns(int)} shrinks both panels equally there, so
+ * the centre keeps 100px and the previews stay usable; at 480 and above the classic
+ * columns are unchanged.
  */
 class ConverterPreviewFitTest {
     private static final int COLUMN_480 = 480 - 312;
     private static final int COLUMN_640 = 640 - 312;
+    private static final int HEIGHT_320 = 180 - 34;
+    private static final int HEIGHT_341 = 192 - 34;
     private static final int HEIGHT_480 = 270 - 34;
     private static final int HEIGHT_640 = 360 - 34;
 
@@ -89,6 +97,93 @@ class ConverterPreviewFitTest {
         assertFit(COLUMN_640, 100, 256, 64, 0.25f, 4);
         assertFit(COLUMN_640, 100, 64, 64, 1, 4);
         assertFit(COLUMN_640, 0, 64, 64, 1, 4);
+    }
+
+    /** Library, centre and settings as the screen draws them: side widths include the outer margin. */
+    private static void assertColumnsOnScreen(ConverterPreviewFit.Columns columns, int width) {
+        int libraryRight = columns.leftW();
+        int centreX = columns.leftW() + ConverterPreviewFit.COLUMN_GAP;
+        int centreRight = centreX + columns.centerW();
+        int settingsX = width - columns.rightW();
+        String what = "at width " + width;
+        assertTrue(columns.leftW() - 6 > 0, "library keeps a usable width " + what);
+        assertTrue(columns.rightW() - 6 > 0, "settings keep a usable width " + what);
+        assertTrue(columns.centerW() > 0, "centre keeps a width " + what);
+        assertTrue(centreX >= libraryRight, "centre overlaps the library " + what);
+        assertTrue(settingsX >= centreRight, "settings overlap the centre " + what);
+        assertTrue(settingsX >= 0 && libraryRight <= width, "a side column leaves the screen " + what);
+        assertEquals(width - 6, settingsX + columns.rightW() - 6, "settings end at the classic right margin " + what);
+    }
+
+    private static void assertUsablePreviews(int width, int height) {
+        var columns = ConverterPreviewFit.columns(width);
+        assertColumnsOnScreen(columns, width);
+        for (int output : new int[] {16, 32, 64, 128, 256}) assertInsideColumn(columns.centerW(), height, output);
+        var fit = ConverterPreviewFit.of(columns.centerW(), height, 256);
+        assertTrue(fit.size() >= 40, "256px preview is " + fit.size() + "px at width " + width + ", below 40px");
+        assertTrue(fit.totalWidth() + 2 <= columns.centerW(),
+                "256px previews plus their outlines (" + (fit.totalWidth() + 2) + "px) exceed the "
+                        + columns.centerW() + "px centre at width " + width);
+    }
+
+    @Test
+    void wideScreensKeepTheClassic150pxSideColumns() {
+        for (int width : new int[] {480, 640, 683, 1280}) {
+            var columns = ConverterPreviewFit.columns(width);
+            assertEquals(150, columns.leftW(), "library width at " + width);
+            assertEquals(150, columns.rightW(), "settings width at " + width);
+            assertEquals(width - 312, columns.centerW(), "centre width at " + width);
+        }
+    }
+
+    @Test
+    void narrowScreensShrinkBothSideColumnsEqually() {
+        var at320 = ConverterPreviewFit.columns(320);
+        assertEquals(104, at320.leftW(), "library width at 320");
+        assertEquals(104, at320.rightW(), "settings width at 320");
+        assertEquals(100, at320.centerW(), "centre width at 320");
+
+        var at341 = ConverterPreviewFit.columns(341);
+        assertEquals(114, at341.leftW(), "library width at 341");
+        assertEquals(114, at341.rightW(), "settings width at 341");
+        assertEquals(101, at341.centerW(), "centre width at 341");
+    }
+
+    @Test
+    void previewsStayUsableInsideTheCentreAt320And341() {
+        assertUsablePreviews(320, HEIGHT_320);
+        assertUsablePreviews(341, HEIGHT_341);
+        assertEquals(45, ConverterPreviewFit.of(ConverterPreviewFit.columns(320).centerW(), HEIGHT_320, 256).size(),
+                "256px preview size at 320");
+        assertEquals(45, ConverterPreviewFit.of(ConverterPreviewFit.columns(341).centerW(), HEIGHT_341, 256).size(),
+                "256px preview size at 341");
+    }
+
+    @Test
+    void everyWidthFrom320UpKeepsTheColumnsOnScreenAndThePreviewsUsable() {
+        for (int width = 320; width <= 640; width++) {
+            var columns = ConverterPreviewFit.columns(width);
+            assertColumnsOnScreen(columns, width);
+            assertTrue(columns.leftW() >= ConverterPreviewFit.MIN_SIDE_W && columns.leftW() <= ConverterPreviewFit.SIDE_W,
+                    "side width out of range at " + width + ": " + columns.leftW());
+            assertTrue(columns.centerW() >= ConverterPreviewFit.MIN_CENTER_W,
+                    "centre below the minimum at " + width + ": " + columns.centerW());
+            assertInsideColumn(columns.centerW(), HEIGHT_341, 256);
+            var fit = ConverterPreviewFit.of(columns.centerW(), HEIGHT_341, 256);
+            assertTrue(fit.size() >= 40, "256px preview below 40px at width " + width + ": " + fit.size());
+        }
+    }
+
+    @Test
+    void aTinyScreenClampsTheCentreInsteadOfGoingNegative() {
+        var at240 = ConverterPreviewFit.columns(240);
+        assertEquals(ConverterPreviewFit.MIN_SIDE_W, at240.leftW());
+        assertEquals(28, at240.centerW());
+        assertColumnsOnScreen(at240, 240);
+
+        var at120 = ConverterPreviewFit.columns(120);
+        assertEquals(ConverterPreviewFit.MIN_SIDE_W, at120.leftW());
+        assertEquals(1, at120.centerW(), "the centre clamps to 1px instead of going negative");
     }
 
     @Test
