@@ -65,11 +65,18 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
     @Override
     protected void init() {
         EditorLook.enter(this);
+        // A resize rebuilds the widgets and re-runs init, so carry the typed texts over
+        // or the filter and the open bar's field would vanish at the old height.
+        String searchText = search == null ? "" : search.getValue();
+        String extraText = extra == null ? null : extra.getValue();
         search = new EditBox(font, 8, 22, 160, 14, Tr.c("mygui.list.search"));
         search.setMaxLength(48);
         search.setHint(Tr.c("mygui.list.search"));
+        if (!searchText.isEmpty()) search.setValue(searchText);
         search.setResponder(v -> scroll = 0);
         addRenderableWidget(search);
+        if (accessGui != null) createExtraField(370, height - 50, 140, Tr.c("mygui.prop.permission"), Limits.MAX_PERMISSION_LENGTH, extraText);
+        else if (duplicateFrom != null) createExtraField(8, height - 36, 160, Tr.c("mygui.prop.gui_id"), 32, extraText);
         if (rows.isEmpty()) ClientSession.request(Protocol.EDITOR_LIST, new JsonObject());
     }
 
@@ -318,11 +325,8 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         duplicateFrom = null;
         JsonObject access = row.has("access") && row.get("access").isJsonObject() ? row.getAsJsonObject("access") : new JsonObject();
         accessMode = access.has("mode") ? access.get("mode").getAsString() : "all";
-        if (extra != null) removeWidget(extra);
-        extra = new EditBox(font, 370, height - 50, 140, 14, Tr.c("mygui.prop.permission"));
-        extra.setMaxLength(Limits.MAX_PERMISSION_LENGTH);
-        if (access.has("permission")) extra.setValue(access.get("permission").getAsString());
-        addRenderableWidget(extra);
+        createExtraField(370, height - 50, 140, Tr.c("mygui.prop.permission"), Limits.MAX_PERMISSION_LENGTH,
+                access.has("permission") ? access.get("permission").getAsString() : null);
     }
 
     private void saveAccess() {
@@ -346,10 +350,15 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
     private void startDuplicate(String id) {
         duplicateFrom = id;
         accessGui = null;
+        createExtraField(8, height - 36, 160, Tr.c("mygui.prop.gui_id"), 32, id + "_copy");
+    }
+
+    /** The bar field is a widget at the window bottom, so init recreates it after a resize rebuild. */
+    private void createExtraField(int x, int y, int w, Component label, int maxLength, String value) {
         if (extra != null) removeWidget(extra);
-        extra = new EditBox(font, 8, height - 36, 160, 14, Tr.c("mygui.prop.gui_id"));
-        extra.setMaxLength(32);
-        extra.setValue(id + "_copy");
+        extra = new EditBox(font, x, y, w, 14, label);
+        extra.setMaxLength(maxLength);
+        if (value != null) extra.setValue(value);
         addRenderableWidget(extra);
     }
 
