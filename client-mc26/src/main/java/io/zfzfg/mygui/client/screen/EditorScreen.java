@@ -262,7 +262,9 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             popup = new ConfirmDialog(Tr.c("mygui.editor.confirm.discard.title"), Tr.c("mygui.editor.confirm.discard.body"),
                     Tr.c("mygui.editor.confirm.discard.yes"), Tr.c("mygui.editor.confirm.discard.no"), true, () -> {
                 doc.markSaved();
-                deleteDraft(doc.gui().id);
+                // Only the current document is discarded here. A draft still waiting on the
+                // banner was never restored, so it stays on disk and is offered again next time.
+                if (draft == null) deleteDraft(doc.gui().id);
                 super.onClose();
             }, () -> popup = null);
             return;
@@ -397,7 +399,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                         // and its draft stays on disk until the next save covers it.
                         doc.markSaved(sentJson);
                         doc.revalidate();
-                        if (!doc.isDirty()) deleteDraft(doc.gui().id);
+                        // A draft still waiting on the banner is not the saved document, so saving stays off it.
+                        if (!doc.isDirty() && draft == null) deleteDraft(doc.gui().id);
                     }
                     docVersion = env.integer("version", docVersion);
                     latestVersion = env.integer("latest", docVersion);
@@ -616,6 +619,9 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     // ── Entwürfe (lokal, falls der Editor mit ungespeicherten Änderungen geschlossen wird) ──
 
     private void writeDraft() {
+        // A draft still waiting on the banner may be the only copy of that work, so it is never
+        // overwritten by the document behind it. Restoring or discarding clears `draft` first.
+        if (draft != null) return;
         drafts().write(doc.gui());
     }
 

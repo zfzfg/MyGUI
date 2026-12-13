@@ -2,6 +2,7 @@ package io.zfzfg.mygui.client.gametest;
 
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
+import io.zfzfg.mygui.client.core.DraftStore;
 import io.zfzfg.mygui.client.core.EditorSettings;
 import io.zfzfg.mygui.client.core.EditorState;
 import io.zfzfg.mygui.client.core.MenuKeyFile;
@@ -126,6 +127,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         stackDragAlongAxisLeavesNoUndoStep(ctx);
         invalidFieldEditSurvivesRebuild(ctx);
         spacePanDoesNotSurviveLeavingTheEditor(ctx);
+        pendingDraftSurvivesLeavingTheEditor(ctx);
         shiftMarqueeFollowsFinalRectangle(ctx);
         paintedElementsLookTheSame(ctx);
         saveReleaseOpenClick(ctx);
@@ -2058,6 +2060,97 @@ public class MyGuiE2E implements FabricClientGameTest {
         });
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(5);
+    }
+
+    /**
+     * A draft still waiting on the banner survives leaving the editor. Regression: the periodic
+     * autosave already refused to overwrite a pending draft, but removed() on a screen switch
+     * (preview, settings, converter) wrote the current document over the draft file anyway, so
+     * a crash in the other screen lost the only copy of the pending draft. Restoring the draft
+     * clears the pending state, and writes go through again from then on.
+     */
+    private void pendingDraftSurvivesLeavingTheEditor(ClientGameTestContext ctx) {
+        String id = "e2e_draftkeep";
+        ctx.runOnClient(mc -> mc.gui.setScreen(new EditorScreen(GUI)));
+        ctx.waitFor(mc -> mc.gui.screen() instanceof EditorScreen && read(mc.gui.screen(), "doc") != null, 200);
+        ctx.runOnClient(mc -> {
+            try {
+                EditorScreen screen = (EditorScreen) mc.gui.screen();
+                EditorState doc = (EditorState) read(screen, "doc");
+                Path draftsDir = mc.gameDirectory.toPath().resolve("mygui-drafts");
+                Path draftFile = draftsDir.resolve(id + ".json");
+                Files.deleteIfExists(draftFile);
+                GuiDefinition base = new GuiDefinition();
+                base.id = id;
+                base.title = "Base";
+                base.size = new GuiDefinition.Size(220, 150);
+                Element first = new Element("first", ElementType.LABEL, new Rect(4, 4, 100, 12));
+                first.text = "A";
+                base.elements.add(first);
+                doc.load(base);
+                GuiDefinition pending = GuiCodec.copy(base);
+                pending.title = "Pending draft";
+                new DraftStore(draftsDir).write(pending);
+                String pendingJson = Files.readString(draftFile);
+                if (!pendingJson.contains("Pending draft"))
+                    throw new AssertionError("the pending draft was not written: " + pendingJson);
+                Field draft = EditorScreen.class.getDeclaredField("draft");
+                draft.setAccessible(true);
+                draft.set(screen, pending);
+                // New edits on top of the document the banner is still asking about.
+                doc.gui().title = "New edits";
+                if (!doc.isDirty()) throw new AssertionError("the new edits did not dirty the document");
+                // Leaving to the settings runs removed(): the pending draft file must not change,
+                // or a crash in the settings would lose the only copy of it.
+                mc.gui.setScreen(new EditorSettingsScreen(screen));
+                if (!pendingJson.equals(Files.readString(draftFile)))
+                    throw new AssertionError("leaving the editor overwrote the pending draft: " + Files.readString(draftFile));
+                if (draft.get(screen) == null)
+                    throw new AssertionError("leaving the editor dropped the pending draft");
+                mc.gui.screen().onClose();
+            } catch (java.io.IOException | ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.waitFor(mc -> mc.gui.screen() instanceof EditorScreen, 200);
+        ctx.runOnClient(mc -> {
+            try {
+                EditorScreen screen = (EditorScreen) mc.gui.screen();
+                Path draftsDir = mc.gameDirectory.toPath().resolve("mygui-drafts");
+                GuiDefinition base = new GuiDefinition();
+                base.id = id;
+                base.title = "Base";
+                base.size = new GuiDefinition.Size(220, 150);
+                GuiDefinition offered = new DraftStore(draftsDir).read(id, base);
+                if (offered == null || !"Pending draft".equals(offered.title))
+                    throw new AssertionError("the pending draft is not offered again: " + offered);
+                // After a restore the pending state is gone, so the next write goes through again.
+                EditorState doc = (EditorState) read(screen, "doc");
+                GuiDefinition pending = (GuiDefinition) read(screen, "draft");
+                if (pending == null) throw new AssertionError("the pending draft vanished before the restore");
+                doc.restoreDraft(pending);
+                Field draft = EditorScreen.class.getDeclaredField("draft");
+                draft.setAccessible(true);
+                draft.set(screen, null);
+                doc.gui().title = "Restored edits";
+                screen.removed();
+                String written = Files.readString(draftsDir.resolve(id + ".json"));
+                if (!written.contains("Restored edits"))
+                    throw new AssertionError("after a restore, leaving did not write the draft again: " + written);
+            } catch (java.io.IOException | ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(5);
+        // The test's own draft file goes away again; leaving wrote it one last time above.
+        ctx.runOnClient(mc -> {
+            try {
+                Files.deleteIfExists(mc.gameDirectory.toPath().resolve("mygui-drafts").resolve(id + ".json"));
+            } catch (java.io.IOException e) {
+                throw new AssertionError(e);
+            }
+        });
     }
 
     /**
