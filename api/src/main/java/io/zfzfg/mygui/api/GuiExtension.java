@@ -59,7 +59,9 @@ public interface GuiExtension extends AutoCloseable {
 
     /**
      * Installs or updates a GUI shipped with the plugin. Admin changes the file's {@code editPolicy} allows survive updates.
-     * Never throws for a bad file: the result and the log name the problem.
+     * Never throws for a bad file: the result and the log name the problem — except for
+     * {@link InstallResult.Status#SKIPPED}, which is returned without checking or logging the file
+     * while the plugin is listed in {@code providers.skip-install}.
      */
     InstallResult installGui(String json, String pluginVersion);
 
