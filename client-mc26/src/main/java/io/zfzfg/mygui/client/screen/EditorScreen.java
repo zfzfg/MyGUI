@@ -144,6 +144,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     private boolean pendingRelease;
     private boolean pendingForce;
     private boolean consoleConfirmed;
+    /** The console-command confirmation while it is showing, so Esc (which bypasses its cancel action) can drop a pending force overwrite. */
+    private ConfirmDialog consoleConfirm;
     private boolean routedToList;
     /** The plugin behind the open GUI, null on a normal one. */
     private String provider;
@@ -297,6 +299,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         );
         loading = false;
         popup = null;
+        consoleConfirm = null;
         invalidFields.clear();
         syncCanvasTop();
         fitZoom();
@@ -445,13 +448,15 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                         String version = env.arr("args").size() > 1 ? env.arr("args").get(1).getAsString() : "?";
                         popup = new ConfirmDialog(Tr.c("mygui.editor.conflict.title"), Tr.c("mygui.editor.conflict.body", who, version),
                                 Tr.c("mygui.editor.conflict.yes"), Tr.c("mygui.editor.conflict.no"), false, () -> {
+                            // Clear first: save() may open the console-command confirmation, which must stay.
+                            // No close step on confirm, so the reload below runs only on "no", never before the save.
+                            popup = null;
                             pendingForce = true;
                             save(pendingRelease);
-                            popup = null;
                         }, () -> {
                             popup = null;
                             if (doc != null) load(doc.gui().id);
-                        });
+                        }, false);
                         return;
                     }
                     List<ValidationIssue> issues = new ArrayList<>();
@@ -494,13 +499,21 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             net.minecraft.network.chat.MutableComponent consoleBody = Component.empty()
                     .append(Tr.c("mygui.editor.save.console_body", String.join(", ", preview.shown())));
             if (preview.omitted() > 0) consoleBody.append(" ").append(Tr.c("mygui.editor.save.console_more", preview.omitted()));
-            popup = new ConfirmDialog(Tr.c("mygui.editor.save.console_title"), consoleBody,
+            consoleConfirm = new ConfirmDialog(Tr.c("mygui.editor.save.console_title"), consoleBody,
                     Tr.c("mygui.editor.save.console_yes"), Tr.c("mygui.editor.save.console_no"), true, () -> {
                 consoleConfirmed = true;
+                consoleConfirm = null;
                 popup = null;
                 save(pendingRelease);
                 consoleConfirmed = false;
-            }, () -> popup = null);
+                // No close step on confirm, so a pending force overwrite survives into this save.
+            }, () -> {
+                // Cancelling drops a pending force overwrite: the next save asks about the conflict again.
+                consoleConfirm = null;
+                popup = null;
+                pendingForce = false;
+            }, false);
+            popup = consoleConfirm;
             return;
         }
         String sentJson = GuiCodec.toJson(doc.gui());
@@ -3309,7 +3322,14 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     public boolean keyPressed(KeyEvent event) {
         if (popup != null) {
             if (popup.keyPressed(event)) return true;
-            if (event.isEscape()) popup = null;
+            if (event.isEscape()) {
+                // Esc bypasses the dialog's cancel action, so drop the pending force here as the "no" button does.
+                if (popup == consoleConfirm) {
+                    consoleConfirm = null;
+                    pendingForce = false;
+                }
+                popup = null;
+            }
             return true;
         }
         if (valueSuggest != null && valueSuggest.keyPressed(event)) return true;

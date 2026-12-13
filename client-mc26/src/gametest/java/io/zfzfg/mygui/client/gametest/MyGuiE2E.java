@@ -23,6 +23,7 @@ import io.zfzfg.mygui.client.screen.VersionsScreen;
 import io.zfzfg.mygui.client.ui.EditorLook;
 import io.zfzfg.mygui.client.ui.ListPopup;
 import io.zfzfg.mygui.client.ui.SuggestPopup;
+import io.zfzfg.mygui.client.ui.Tr;
 import io.zfzfg.mygui.client.ui.Toasts;
 import io.zfzfg.mygui.client.ui.Ui;
 import io.zfzfg.mygui.common.GuiCodec;
@@ -115,6 +116,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         invalidFieldEditSurvivesRebuild(ctx);
         paintedElementsLookTheSame(ctx);
         saveReleaseOpenClick(ctx);
+        conflictOverwriteKeepsConsoleConfirm(ctx);
         versionDeleteNamesTheVersion(ctx);
         pluginGui(ctx);
         menuKeyKeepsOldKeyWhenWriteFails(ctx);
@@ -356,6 +358,82 @@ public class MyGuiE2E implements FabricClientGameTest {
         // run.ps1 e2e-full finds this in the server log
         click(ctx, seen, "run");
         ctx.waitTicks(20);
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(5);
+    }
+
+    private static GuiDefinition conflictGui(String command) {
+        GuiDefinition g = new GuiDefinition();
+        g.id = "e2e_conflict";
+        g.title = "Conflict";
+        g.size = new GuiDefinition.Size(220, 150);
+        Element run = new Element("run", ElementType.BUTTON, new Rect(4, 4, 120, 20));
+        run.text = "Run";
+        run.action = new Action(ActionType.RUN_PLAYER, null);
+        run.action.command = command;
+        g.elements.add(run);
+        return g;
+    }
+
+    /**
+     * Overwriting after a gui_changed conflict with a fresh console command must leave the
+     * console-command confirmation standing. Regression: the conflict "yes" cleared the popup after
+     * save(), which had just opened that confirmation, so the save silently died; the cancel side
+     * also ran before "yes", reloading the server version over the editor copy. Cancelling the
+     * console confirmation must drop the pending force overwrite, so the next save asks about the
+     * conflict again instead of forcing through. Checked twice: Esc and the "no" button's action.
+     */
+    private void conflictOverwriteKeepsConsoleConfirm(ClientGameTestContext ctx) {
+        upload(ctx, conflictGui("say e2e-conflict-before"));
+
+        ctx.runOnClient(mc -> mc.gui.setScreen(new EditorScreen("e2e_conflict")));
+        ctx.waitFor(mc -> mc.gui.screen() instanceof EditorScreen && read(mc.gui.screen(), "doc") != null, 200);
+        // The editor copy gets a fresh console command the loaded baseline does not have.
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element run = doc.gui().find("run").orElseThrow();
+            run.action.type = ActionType.RUN_CONSOLE;
+            run.action.command = "say e2e-conflict-console";
+        });
+        // Someone else saves meanwhile, so the editor's base version goes stale.
+        upload(ctx, conflictGui("say e2e-conflict-other"));
+
+        // First save: the console confirmation, then the server answers with the conflict dialog.
+        saveInEditor(ctx);
+        waitForPopupTitle(ctx, "mygui.editor.save.console_title");
+        key(ctx, InputConstants.KEY_RETURN, 13, 0);
+        waitForPopupTitle(ctx, "mygui.editor.conflict.title");
+
+        // Overwrite: the console confirmation must still stand once every round trip has landed.
+        key(ctx, InputConstants.KEY_RETURN, 13, 0);
+        ctx.waitTicks(20);
+        assertPopupTitle(ctx, "mygui.editor.save.console_title");
+        assertPendingForce(ctx, true);
+        ctx.takeScreenshot("conflict_console_confirm");
+
+        // Esc cancels it and drops the pending force; the next save asks about the conflict again.
+        key(ctx, InputConstants.KEY_ESCAPE, 27, 0);
+        assertPendingForce(ctx, false);
+        saveInEditor(ctx);
+        waitForPopupTitle(ctx, "mygui.editor.save.console_title");
+        key(ctx, InputConstants.KEY_RETURN, 13, 0);
+        waitForPopupTitle(ctx, "mygui.editor.conflict.title");
+
+        // Same through the "no" button's own action.
+        key(ctx, InputConstants.KEY_RETURN, 13, 0);
+        ctx.waitTicks(20);
+        assertPopupTitle(ctx, "mygui.editor.save.console_title");
+        assertPendingForce(ctx, true);
+        ctx.runOnClient(mc -> ((Runnable) readField(read(mc.gui.screen(), "popup"), "close")).run());
+        ctx.waitTicks(3);
+        assertPendingForce(ctx, false);
+        saveInEditor(ctx);
+        waitForPopupTitle(ctx, "mygui.editor.save.console_title");
+        key(ctx, InputConstants.KEY_RETURN, 13, 0);
+        waitForPopupTitle(ctx, "mygui.editor.conflict.title");
+
+        // Leave it unresolved: Esc closes the dialog, then the editor itself closes.
+        key(ctx, InputConstants.KEY_ESCAPE, 27, 0);
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(5);
     }
@@ -1608,6 +1686,48 @@ public class MyGuiE2E implements FabricClientGameTest {
     private void assertPopup(ClientGameTestContext ctx, String name) {
         Object popup = field(ctx, "popup");
         if (popup == null || !popup.getClass().getSimpleName().equals(name)) throw new AssertionError("Expected " + name + ", got " + popup);
+    }
+
+    private static String popupTitle(Screen screen) {
+        Object popup = read(screen, "popup");
+        return popup == null ? null : ((Component) readField(popup, "title")).getString();
+    }
+
+    private void waitForPopupTitle(ClientGameTestContext ctx, String key) {
+        ctx.waitFor(mc -> key.equals(popupKey(mc.gui.screen())), 200);
+    }
+
+    private static String popupKey(Screen screen) {
+        Object popup = read(screen, "popup");
+        if (popup == null) return "";
+        String title = ((Component) readField(popup, "title")).getString();
+        for (String key : new String[]{"mygui.editor.save.console_title", "mygui.editor.conflict.title"})
+            if (Tr.c(key).getString().equals(title)) return key;
+        return "";
+    }
+
+    private void assertPopupTitle(ClientGameTestContext ctx, String key) {
+        String expected = ctx.computeOnClient(mc -> Tr.c(key).getString());
+        String title = ctx.computeOnClient(mc -> popupTitle(mc.gui.screen()));
+        if (!expected.equals(title)) throw new AssertionError("Expected popup " + key + " (" + expected + "), got " + title);
+    }
+
+    private void assertPendingForce(ClientGameTestContext ctx, boolean expected) {
+        boolean actual = field(ctx, "pendingForce");
+        if (actual != expected) throw new AssertionError("pendingForce=" + actual + ", expected " + expected);
+    }
+
+    private void saveInEditor(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> {
+            try {
+                Method save = EditorScreen.class.getDeclaredMethod("save");
+                save.setAccessible(true);
+                save.invoke(mc.gui.screen());
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.waitTicks(5);
     }
 
     @SuppressWarnings("unchecked")

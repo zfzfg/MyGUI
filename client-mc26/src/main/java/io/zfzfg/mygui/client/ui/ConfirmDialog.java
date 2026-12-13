@@ -17,8 +17,20 @@ public final class ConfirmDialog implements Popup {
     private final Component title, body, confirm, cancel;
     private final boolean danger;
     private final Runnable onConfirm, close;
+    private final boolean closeBeforeConfirm;
 
     public ConfirmDialog(Component title, Component body, Component confirm, Component cancel, boolean danger, Runnable onConfirm, Runnable close) {
+        this(title, body, confirm, cancel, danger, onConfirm, close, true);
+    }
+
+    /**
+     * @param closeBeforeConfirm whether confirming runs the cancel action first (the usual case:
+     *                           {@code close} only clears the popup and {@code onConfirm} relies on it).
+     *                           Pass false when the cancel action must not run on confirm and
+     *                           {@code onConfirm} clears the popup itself before its action, so an
+     *                           action that opens a follow-up dialog is not undone by the close step.
+     */
+    public ConfirmDialog(Component title, Component body, Component confirm, Component cancel, boolean danger, Runnable onConfirm, Runnable close, boolean closeBeforeConfirm) {
         this.title = title;
         this.body = body;
         this.confirm = confirm;
@@ -26,6 +38,13 @@ public final class ConfirmDialog implements Popup {
         this.danger = danger;
         this.onConfirm = onConfirm;
         this.close = close;
+        this.closeBeforeConfirm = closeBeforeConfirm;
+    }
+
+    /** Runs the confirm path: the cancel action first only where the dialog asks for it. */
+    private void confirmNow() {
+        if (closeBeforeConfirm) close.run();
+        onConfirm.run();
     }
 
     @Override
@@ -50,18 +69,14 @@ public final class ConfirmDialog implements Popup {
         }
         int bw = (w - 24) / 2, by = y + h - 22;
         ui.button(x + 8, by, bw, 16, cancel, Ui.Kind.NORMAL, true, null, close);
-        ui.button(x + 16 + bw, by, bw, 16, confirm, danger ? Ui.Kind.DANGER : Ui.Kind.PRIMARY, true, null, () -> {
-            close.run();
-            onConfirm.run();
-        });
+        ui.button(x + 16 + bw, by, bw, 16, confirm, danger ? Ui.Kind.DANGER : Ui.Kind.PRIMARY, true, null, this::confirmNow);
     }
 
     // The screens swallow every key while a popup is open, so without this the buttons stay mouse-only.
     @Override
     public boolean keyPressed(KeyEvent event) {
         if (event.isConfirmation()) {
-            close.run();
-            onConfirm.run();
+            confirmNow();
             return true;
         }
         return false;
