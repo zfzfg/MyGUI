@@ -32,6 +32,8 @@ public final class EditorSettingsScreen extends Screen implements EditorLook.Set
     private final Ui ui = new Ui();
     private Popup popup;
     private EditBox canvasBox;
+    /** Invalid in-progress canvas text, kept across rebuilds; null while the field follows the saved colour. */
+    private String canvasText;
     private int formX, formW, canvasRowY;
 
     public EditorSettingsScreen(Screen parent) {
@@ -55,7 +57,13 @@ public final class EditorSettingsScreen extends Screen implements EditorLook.Set
         canvasBox = new EditBox(font, fieldX, canvasRowY, formW - LABEL_W - 16 - 44, Theme.FIELD_H, Tr.c("mygui.settings.canvas"));
         canvasBox.setMaxLength(9);
         canvasBox.setHint(Component.literal(Colors.format(s().palette().canvasBg())).withColor(0x6B7C90));
-        if (s().canvasColor != null) canvasBox.setValue(Colors.format(s().canvasColor));
+        // A resize or rebuild recreates this widget, so restore invalid typed text instead of the saved colour.
+        if (canvasText != null) {
+            canvasBox.setValue(canvasText);
+            canvasBox.setTextColor(0xFFFF6B6B);
+        } else if (s().canvasColor != null) {
+            canvasBox.setValue(Colors.format(s().canvasColor));
+        }
         canvasBox.setResponder(this::canvasTyped);
         addRenderableWidget(canvasBox);
     }
@@ -63,6 +71,7 @@ public final class EditorSettingsScreen extends Screen implements EditorLook.Set
     private void canvasTyped(String value) {
         boolean ok = value.isEmpty() || Colors.isValid(value);
         canvasBox.setTextColor(ok ? 0xFFE0E0E0 : 0xFFFF6B6B);
+        canvasText = ok ? null : value;
         if (!ok) return;
         Integer color = value.isEmpty() ? null : Integer.valueOf(0xFF000000 | Colors.parse(value, 0));
         if (Objects.equals(color, s().canvasColor)) return;
@@ -118,6 +127,7 @@ public final class EditorSettingsScreen extends Screen implements EditorLook.Set
         int bw = (formW - 4) / 2;
         ui.button(formX, y, bw, 16, Tr.c("mygui.settings.reset"), Ui.Kind.NORMAL, true, null, () -> {
             EditorLook.reset();
+            canvasText = null;
             EditorLook.applyTheme();
             rebuildWidgets();
         });
@@ -200,12 +210,14 @@ public final class EditorSettingsScreen extends Screen implements EditorLook.Set
         ui.region(sx, y, 14, Theme.FIELD_H, e -> popup = new ColorPopup(sx, y + 16, width, height,
                 List.of("settings.canvasColor"), "settings.canvasColor", current, (path, argb) -> {
             s().canvasColor = argb == null ? null : Integer.valueOf(argb | 0xFF000000);
+            canvasText = null;
             changed();
             rebuildWidgets();
         }, () -> popup = null));
         ui.button(formX + formW - 42, y, 42, Theme.FIELD_H, Tr.c("mygui.settings.canvas.scheme"), Ui.Kind.NORMAL, s().canvasColor != null,
                 Tr.c("mygui.settings.canvas.scheme.tip"), () -> change(() -> {
                     s().canvasColor = null;
+                    canvasText = null;
                     rebuildWidgets();
                 }));
     }
