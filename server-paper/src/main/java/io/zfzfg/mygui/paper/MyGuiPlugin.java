@@ -43,12 +43,26 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
     /** A malformed {@code papi.allow} denies everything; kept apart from the list because an empty list means "allow all". */
     private boolean papiDenyAll;
     private static final int PAPI_CACHE_LIMIT = 2000;
+    private static final long PAPI_CACHE_MS = 1500L;
     private final Map<String, PapiCacheEntry> papiCache = new ConcurrentHashMap<>();
     /** PlaceholderAPI is optional, so there is no compile-time reference. Looked up once, null when it is missing. */
     private Method papiMethod;
     private boolean papiLookedUp;
 
-    private record PapiCacheEntry(String value, long expiresAt) {}
+    /** A resolved placeholder with the wall-clock time it was resolved at. Package-private for tests. */
+    record PapiCacheEntry(String value, long storedAt) {}
+
+    /**
+     * Fresh only while the clock moved forward less than the cache time. A step backwards
+     * counts as elapsed, or the stale value stays served until the clock catches up.
+     */
+    static boolean papiFresh(long storedAt, long now) {
+        return now >= storedAt && now - storedAt < PAPI_CACHE_MS;
+    }
+
+    static boolean papiExpired(long storedAt, long now) {
+        return !papiFresh(storedAt, now);
+    }
 
     @Override
     public void onEnable() {
@@ -230,7 +244,8 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
         String cacheKey = player + ":" + identifier.toLowerCase(Locale.ROOT);
         long now = System.currentTimeMillis();
         PapiCacheEntry cached = papiCache.get(cacheKey);
-        if (cached != null && cached.expiresAt() > now) {
+        // A clock that went back counts as elapsed time, or a stale value is served until the clock catches up
+        if (cached != null && papiFresh(cached.storedAt(), now)) {
             return cached.value();
         }
 
@@ -248,9 +263,9 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
             getLogger().fine("PAPI resolution failed for " + identifier + ": " + e);
         }
 
-        papiCache.put(cacheKey, new PapiCacheEntry(result, now + 1500L));
+        papiCache.put(cacheKey, new PapiCacheEntry(result, now));
         // Entries expire quickly; drop them in bulk so the cache cannot grow with every player and identifier
-        if (papiCache.size() > PAPI_CACHE_LIMIT) papiCache.values().removeIf(entry -> entry.expiresAt() <= now);
+        if (papiCache.size() > PAPI_CACHE_LIMIT) papiCache.values().removeIf(entry -> papiExpired(entry.storedAt(), now));
         return result;
     }
 

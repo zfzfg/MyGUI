@@ -9,6 +9,8 @@ import io.zfzfg.mygui.server.storage.VersionStore;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.ComponentLike;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Bukkit;
+import org.bukkit.Server;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.permissions.Permission;
@@ -51,6 +53,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code actions.yml} template field ({@code command}, {@code as}, {@code permission}
  * or {@code description}) must skip the whole entry and report it, instead of
  * Bukkit's {@code getString} stringifying the value into an accepted template.
+ * A cached PlaceholderAPI value is fresh only for forward time below 1500 ms;
+ * a clock that went back must expire it at once, so the bulk cleanup can run.
  */
 class MyGuiCommandTest {
     @TempDir
@@ -59,6 +63,9 @@ class MyGuiCommandTest {
     private final Map<UUID, Set<String>> permsOf = new ConcurrentHashMap<>();
     private final Map<UUID, Player> playersById = new ConcurrentHashMap<>();
     private final Map<UUID, List<String>> chatOf = new ConcurrentHashMap<>();
+    /** Players the fake Bukkit server reports as online. Static because the singleton server outlives one test instance. */
+    private static final Map<UUID, Player> ONLINE = new ConcurrentHashMap<>();
+    private static boolean fakeServerInstalled;
     private MyGuiServer core;
     private MyGuiCommand command;
 
@@ -237,6 +244,71 @@ class MyGuiCommandTest {
     }
 
     @Test
+    void papiCacheIsFreshOnlyBelow1500MsOfForwardTime() {
+        long storedAt = 1_000_000L;
+
+        assertTrue(MyGuiPlugin.papiFresh(storedAt, storedAt), "fresh at the time it was stored");
+        assertTrue(MyGuiPlugin.papiFresh(storedAt, storedAt + 1499), "fresh just below the cache time");
+        assertFalse(MyGuiPlugin.papiFresh(storedAt, storedAt + 1500), "expired at the cache time");
+        assertFalse(MyGuiPlugin.papiFresh(storedAt, storedAt + 1501), "expired past the cache time");
+        assertFalse(MyGuiPlugin.papiFresh(storedAt, storedAt - 1), "a step backwards is not fresh time");
+        assertFalse(MyGuiPlugin.papiFresh(storedAt, 0L), "a step back to zero expires the entry at once");
+
+        assertFalse(MyGuiPlugin.papiExpired(storedAt, storedAt + 1499));
+        assertTrue(MyGuiPlugin.papiExpired(storedAt, storedAt + 1500));
+        assertTrue(MyGuiPlugin.papiExpired(storedAt, storedAt - 1), "the bulk cleanup drops a backwards-stepped entry");
+    }
+
+    @Test
+    void resolvePapiServesFreshEntryAndExpiresForwardAndBackwards() throws Exception {
+        installFakeServer();
+        ONLINE.clear();
+        MyGuiPlugin plugin = pluginWithPapiCache();
+        Map<String, MyGuiPlugin.PapiCacheEntry> cache = papiCacheOf(plugin);
+        Player papiPlayer = player("PapiPlayer");
+        UUID id = papiPlayer.getUniqueId();
+        String key = id + ":vault_eco_balance";
+        long now = System.currentTimeMillis();
+
+        cache.put(key, new MyGuiPlugin.PapiCacheEntry("42", now));
+        assertEquals("42", plugin.resolvePapi(id, "vault_eco_balance"), "a fresh entry is served as before");
+
+        cache.put(key, new MyGuiPlugin.PapiCacheEntry("42", now - 60_000));
+        assertEquals("", plugin.resolvePapi(id, "vault_eco_balance"),
+                "past the cache time the value is resolved again instead of served stale (offline player resolves to empty)");
+
+        cache.put(key, new MyGuiPlugin.PapiCacheEntry("42", now + 3_600_000));
+        assertEquals("", plugin.resolvePapi(id, "vault_eco_balance"),
+                "a clock that went back expires the entry at once instead of serving it until the clock catches up");
+    }
+
+    @Test
+    void papiBulkCleanupDropsBackwardsAndForwardExpiredEntries() throws Exception {
+        installFakeServer();
+        ONLINE.clear();
+        MyGuiPlugin plugin = pluginWithPapiCache();
+        Map<String, MyGuiPlugin.PapiCacheEntry> cache = papiCacheOf(plugin);
+        Player papiPlayer = player("PapiPlayer");
+        UUID id = papiPlayer.getUniqueId();
+        ONLINE.put(id, papiPlayer);
+
+        long now = System.currentTimeMillis();
+        cache.put(id + ":old", new MyGuiPlugin.PapiCacheEntry("old", now - 60_000));
+        for (int i = 0; i < 2000; i++) {
+            cache.put(id + ":future" + i, new MyGuiPlugin.PapiCacheEntry("stale", now + 3_600_000));
+        }
+        cache.put(id + ":fresh", new MyGuiPlugin.PapiCacheEntry("7", System.currentTimeMillis()));
+
+        assertEquals("", plugin.resolvePapi(id, "new_placeholder"), "PlaceholderAPI is absent in tests, so a new resolution is empty");
+        assertFalse(cache.containsKey(id + ":old"), "a forward-expired entry is dropped in bulk");
+        assertFalse(cache.containsKey(id + ":future0"), "a backwards-stepped entry is dropped in bulk so the cleanup can run again");
+        assertFalse(cache.containsKey(id + ":future1999"), "a backwards-stepped entry is dropped in bulk so the cleanup can run again");
+        assertTrue(cache.containsKey(id + ":fresh"), "a fresh entry survives the bulk cleanup");
+        assertTrue(cache.containsKey(id + ":new_placeholder"), "the just-resolved entry is cached as before");
+        assertEquals(2, cache.size(), cache.keySet().toString());
+    }
+
+    @Test
     void scalarSkipInstallCountsAsOnePlugin() {
         List<String> warnings = new ArrayList<>();
         Logger logger = collectingLogger(warnings);
@@ -386,6 +458,39 @@ class MyGuiCommandTest {
         MyGuiPlugin plugin = allocate(MyGuiPlugin.class);
         plugin.applyPapiAllow(MyGuiPlugin.parsePapiAllow(config(yaml), collectingLogger(warnings)));
         return plugin;
+    }
+
+    /** A plugin with an empty PlaceholderAPI cache; {@code allocate} skips the field initializer, so the map is set here. */
+    private MyGuiPlugin pluginWithPapiCache() throws Exception {
+        MyGuiPlugin plugin = allocate(MyGuiPlugin.class);
+        setField(MyGuiPlugin.class, plugin, "papiCache", new ConcurrentHashMap<>());
+        return plugin;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, MyGuiPlugin.PapiCacheEntry> papiCacheOf(MyGuiPlugin plugin) throws Exception {
+        Field field = MyGuiPlugin.class.getDeclaredField("papiCache");
+        field.setAccessible(true);
+        return (Map<String, MyGuiPlugin.PapiCacheEntry>) field.get(plugin);
+    }
+
+    /** A fake singleton server whose {@code getPlayer} answers from {@link #ONLINE}; installed once per JVM. */
+    private static void installFakeServer() throws Exception {
+        if (fakeServerInstalled) return;
+        fakeServerInstalled = true;
+        if (Bukkit.getServer() != null) return;
+        Server server = (Server) Proxy.newProxyInstance(MyGuiCommandTest.class.getClassLoader(), new Class<?>[]{Server.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getPlayer" -> ONLINE.get(args[0]);
+                    case "equals" -> proxy == args[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "toString" -> "fake-server";
+                    default -> defaultValue(method.getReturnType());
+                });
+        // Bukkit.setServer also logs a version message through Paper's build info, which is absent in tests; set the field it sets.
+        Field serverField = Bukkit.class.getDeclaredField("server");
+        serverField.setAccessible(true);
+        if (serverField.get(null) == null) serverField.set(null, server);
     }
 
     private List<String> chat(Player player) {
