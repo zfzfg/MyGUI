@@ -48,13 +48,23 @@ Der Build führt alle Tests aus und prüft mit `checkLang`, ob Sprachdateien, Co
 
 | Kürzel | Wirkung |
 |---|---|
-| Strg+Z / Strg+Y | Rückgängig / Wiederholen |
+| Strg+K | Befehle suchen |
 | Strg+S | Speichern |
-| Strg+C / Strg+V / Strg+D | Kopieren / Einfügen / Duplizieren |
+| Strg+Z / Y | Rückgängig / wiederholen |
+| Strg+C / V | Kopieren / einfügen |
+| Strg+Alt+C / V | Stil kopieren / einfügen |
+| Strg+D | Duplizieren |
 | Entf | Löschen |
-| Pfeiltasten (+Umschalt) | um 1 (10) px verschieben |
-| Alt beim Ziehen | ohne Einrasten |
-| P / G | Vorschau / Raster ein- und ausblenden |
+| Pfeile | Bewegen (Umschalt: 10 px) |
+| Tab | Nächstes Element |
+| Umschalt+Klick | Mehrere wählen |
+| Strg+G / Strg+Umschalt+G | Gruppieren / aufheben |
+| Strg+0 / 1 / 2 | 100 % / einpassen / Auswahl |
+| Leertaste+Ziehen | Ansicht schieben (oder Mittelklick) |
+| Umschalt+Ecke | Seitenverhältnis halten |
+| Alt+Ziehen | Frei platzieren, ohne Einrasten |
+| G | Raster ein/aus |
+| P | Vorschau |
 
 ### Editor-Einstellungen
 
