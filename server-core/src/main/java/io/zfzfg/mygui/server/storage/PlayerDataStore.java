@@ -68,8 +68,8 @@ public final class PlayerDataStore {
     /** @param value Farbe oder {@code null} zum Zurücksetzen */
     public synchronized void set(UUID player, String guiId, String elementId, String path, String value) throws IOException {
         if (player == null) throw new IllegalArgumentException("player");
-        if (guiId == null) throw new IllegalArgumentException("guiId");
-        if (elementId == null) throw new IllegalArgumentException("elementId");
+        if (!Ids.isValid(guiId)) throw new IllegalArgumentException("guiId");
+        if (!Ids.isValid(elementId)) throw new IllegalArgumentException("elementId");
         if (path == null) throw new IllegalArgumentException("path");
         JsonObject all = load(player);
         JsonObject gui = child(all, guiId);
@@ -105,8 +105,8 @@ public final class PlayerDataStore {
     /** A field's last value. Skips the write when nothing changed, so closing a GUI costs no disk access. */
     public synchronized void setValue(UUID player, String guiId, String elementId, String value) throws IOException {
         if (player == null) throw new IllegalArgumentException("player");
-        if (guiId == null) throw new IllegalArgumentException("guiId");
-        if (elementId == null) throw new IllegalArgumentException("elementId");
+        if (!Ids.isValid(guiId)) throw new IllegalArgumentException("guiId");
+        if (!Ids.isValid(elementId)) throw new IllegalArgumentException("elementId");
         JsonObject all = load(player);
         if (all.get(guiId) instanceof JsonObject gui && gui.get(elementId) instanceof JsonObject element
                 && element.get(VALUE) instanceof JsonPrimitive old && old.isString() && old.getAsString().equals(value)) return;
