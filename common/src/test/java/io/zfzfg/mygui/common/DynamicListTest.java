@@ -271,6 +271,20 @@ class DynamicListTest {
     }
 
     @Test
+    void hexColourCodesLeaveNoPrefixBehind() {
+        assertEquals("Hello", Placeholders.clean("§x§F§F§0§0§0§0Hello"));
+        assertEquals("Hello", Placeholders.cleanTooltip("§x§F§F§0§0§0§0Hello"));
+        assertEquals("Hello", Placeholders.clean("&x&F&F&0&0&0&0Hello"));
+        assertEquals("Hello", Placeholders.cleanTooltip("&x&F&F&0&0&0&0Hello"));
+        assertEquals("Hello", Placeholders.clean("§X§f§f§0§0§0§0Hello"));
+        assertEquals("Hello", Placeholders.clean("§xFF0000Hello"));
+        assertEquals("Hello", Placeholders.clean("&#FF0000Hello"));
+        assertEquals("Hello", Placeholders.cleanTooltip("§#FF0000Hello"));
+        assertEquals("example text x", Placeholders.clean("example text x"));
+        assertEquals("example text x", Placeholders.cleanTooltip("example text x"));
+    }
+
+    @Test
     void replaceTooltipCapsLines() {
         String many = "x\n".repeat(Limits.MAX_TOOLTIP_LINES - 1) + "x";
         assertEquals(many, Placeholders.replaceTooltip("{k}", k -> many));

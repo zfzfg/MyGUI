@@ -24,6 +24,9 @@ public final class Placeholders {
     private static final Pattern EXT = Pattern.compile("ext:[a-z0-9_]{1,16}\\.[a-zA-Z0-9_.:-]+");
     private static final String PARAM_PREFIX = "param.";
     private static final String EXT_PREFIX = "ext:";
+    /** Hex colour codes (an x or # prefix with six hex digits, each optionally prefixed). Runs before the single codes so the digits go too. */
+    private static final Pattern HEX_CODE = Pattern.compile("[§&][xX](?:[§&]?[0-9a-fA-F]){6}|[§&]#[0-9a-fA-F]{6}");
+    private static final Pattern FORMAT_CODE = Pattern.compile("[§&][0-9a-fk-orxA-FK-ORX]");
 
     /** The open GUI's id, so a tab can tell it leads to the page it is on. */
     public static final String GUI_ID = "gui.id";
@@ -221,10 +224,14 @@ public final class Placeholders {
         return text.substring(0, end);
     }
 
+    private static String stripFormatCodes(String raw) {
+        return FORMAT_CODE.matcher(HEX_CODE.matcher(raw).replaceAll("")).replaceAll("");
+    }
+
     /** Cleans dynamic text against formatting codes, control characters and line breaks. */
     public static String clean(String raw) {
         if (raw == null) return "";
-        return raw.replaceAll("[§&][0-9a-fk-orA-FK-OR]", "")
+        return stripFormatCodes(raw)
                 .replace("§", "")
                 .replaceAll("\\p{Cntrl}", " ")
                 .trim();
@@ -233,7 +240,7 @@ public final class Placeholders {
     /** Like {@link #clean} for a tooltip: line breaks stay, every other control character goes. */
     public static String cleanTooltip(String raw) {
         if (raw == null) return "";
-        return raw.replaceAll("[§&][0-9a-fk-orA-FK-OR]", "")
+        return stripFormatCodes(raw)
                 .replace("§", "")
                 .replaceAll("[\\p{Cntrl}&&[^\\n]]", "")
                 .trim();

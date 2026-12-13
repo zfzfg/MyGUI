@@ -98,6 +98,9 @@ class InputRulesTest {
         assertEquals("mygui.error.input_length", check(text, "abcd").error());
         text.maxLength = null;
         assertEquals("a b", check(text, "§ca\nb").value());
+        assertEquals("Hello", check(text, "§x§F§F§0§0§0§0Hello").value());
+        assertEquals("Hello", check(text, "&x&F&F&0&0&0&0Hello").value());
+        assertEquals("example text x", check(text, "example text x").value());
         assertFalse(InputRules.usableInCommand(text));
         assertFalse(InputRules.usableInCommand(field(InputRules.TEXT)));
         assertFalse(InputRules.usableInCommand(field("nonsense")));
