@@ -177,6 +177,69 @@ class SmallStoresTest {
     }
 
     @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aBrokenSymlinkAppearingAfterLoadAtAnAccessFileIsNotOverwritten() throws Exception {
+        Path file = dir.resolve("shop.meta.json");
+        Logger log = Logger.getLogger("test-access-broken-symlink-after-load");
+        List<String> warnings = new ArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                warnings.add(record.getMessage());
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        log.addHandler(handler);
+        log.setUseParentHandlers(false);
+        try {
+            GuiMetaStore store = new GuiMetaStore(dir, log);
+            assertEquals(List.of(), store.loadAll(), "a genuinely missing file loads with no problem");
+            assertEquals(GuiAccess.ALL, store.access("shop"));
+            assertFalse(store.isBroken("shop"));
+            assertFalse(store.has("shop"));
+            assertTrue(warnings.isEmpty(), "a genuinely missing file is not reported: " + warnings);
+
+            Path target = dir.resolve("no-such-meta-target.json");
+            Files.createSymbolicLink(file, target);
+            assertFalse(Files.exists(file), "the link dangles");
+            assertTrue(Files.exists(file, LinkOption.NOFOLLOW_LINKS));
+
+            IOException failure = assertThrows(IOException.class, () -> store.save("shop", GuiAccess.ALL),
+                    "save is refused when the broken symlink appeared after the load");
+            assertTrue(failure.getMessage().contains("Not overwriting the broken access file shop"),
+                    failure.getMessage());
+            assertTrue(store.isBroken("shop"), "the late link marks the id broken");
+            assertTrue(store.has("shop"));
+            assertEquals(GuiAccess.ADMIN, store.access("shop"), "access fails closed as at load");
+            assertTrue(warnings.stream().anyMatch(message -> message.contains("shop.meta.json") && message.contains("broken")),
+                    warnings.toString());
+            assertTrue(Files.isSymbolicLink(file), "the broken symlink stays in place for the admin");
+            assertEquals(target, Files.readSymbolicLink(file));
+            assertFalse(Files.exists(file), "the link was not replaced by a regular file");
+            assertFalse(Files.exists(target), "the link target was not created");
+            assertThrows(IOException.class, () -> store.save("shop", GuiAccess.ADMIN),
+                    "a later save stays refused while the id is broken");
+
+            store.delete("shop");
+            assertFalse(Files.exists(file, LinkOption.NOFOLLOW_LINKS), "delete with its GUI removes the link");
+            assertFalse(store.isBroken("shop"));
+            assertFalse(store.has("shop"));
+            assertEquals(GuiAccess.ALL, store.access("shop"));
+            store.save("shop", GuiAccess.ALL);
+            assertTrue(Files.isRegularFile(file), "saving works again after the link is gone");
+        } finally {
+            log.removeHandler(handler);
+        }
+    }
+
+    @Test
     void accessWithoutAFileIsOpenAndInvalidIdsAreClosed() throws Exception {
         GuiMetaStore store = new GuiMetaStore(dir, Logger.getLogger("test"));
         store.loadAll();

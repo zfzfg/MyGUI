@@ -9,6 +9,7 @@ import io.zfzfg.mygui.common.Ids;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -86,14 +87,24 @@ public final class GuiMetaStore {
 
     public synchronized void save(String id, GuiAccess access) throws IOException {
         if (!Ids.isValid(id) || access == null) throw new IllegalArgumentException("invalid access");
+        Path file = dir.resolve(id + ".meta.json");
         if (broken.contains(id)) throw new IOException("Not overwriting the broken access file " + id);
+        if (isBrokenSymlink(file)) {
+            // The link appeared after the load that saw the file as missing: report it
+            // broken now and fail closed as at load, so the write neither replaces the
+            // link nor creates its target.
+            broken.add(id);
+            cache.put(id, GuiAccess.ADMIN);
+            log.warning("Access file " + file.getFileName() + " is broken; the GUI stays closed until it is fixed: symbolic link to a missing target");
+            throw new IOException("Not overwriting the broken access file " + id);
+        }
         JsonObject open = new JsonObject();
         open.addProperty("mode", access.mode().wire());
         if (access.permission() != null) open.addProperty("permission", access.permission());
         JsonObject root = new JsonObject();
         root.addProperty("schema", SCHEMA);
         root.add("open", open);
-        AtomicFiles.write(dir.resolve(id + ".meta.json"), GuiCodec.GSON.toJson(root));
+        AtomicFiles.write(file, GuiCodec.GSON.toJson(root));
         cache.put(id, access);
     }
 
@@ -103,6 +114,11 @@ public final class GuiMetaStore {
         Files.deleteIfExists(dir.resolve(id + ".meta.json"));
         cache.remove(id);
         broken.remove(id);
+    }
+
+    /** Present without following links but absent through them: a dangling link, not a missing file. */
+    private static boolean isBrokenSymlink(Path file) {
+        return Files.exists(file, LinkOption.NOFOLLOW_LINKS) && !Files.exists(file);
     }
 
     private static GuiAccess parse(String json) {
