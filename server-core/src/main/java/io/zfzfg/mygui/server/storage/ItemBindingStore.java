@@ -42,7 +42,7 @@ public final class ItemBindingStore {
     private final Logger log;
     private final Map<String, String> guiOf = new HashMap<>();
     private final Set<String> broken = new HashSet<>();
-    /** The gui field of a broken file, when it still reads as a valid id. */
+    /** The gui field of a broken or invalid-material file, when it still reads as a valid id. */
     private final Map<String, String> brokenGuiOf = new HashMap<>();
 
     public ItemBindingStore(Path dir, Logger log) {
@@ -67,6 +67,15 @@ public final class ItemBindingStore {
                 String material = name.substring(0, name.length() - ".json".length());
                 if (!validMaterial(material)) {
                     problems.add(name);
+                    // Attribution only: a readable gui field lets removeGui drop this file
+                    // with its GUI. The bounded read refuses oversized and non-regular files,
+                    // and any failure simply leaves the file unattributed and in place.
+                    try {
+                        String gui = readableGui(AtomicFiles.readString(file, MAX_FILE_BYTES));
+                        if (gui != null) brokenGuiOf.put(material, gui);
+                    } catch (IOException | RuntimeException | StackOverflowError e) {
+                        // No attribution; the file stays for the admin.
+                    }
                     continue;
                 }
                 String json = null;

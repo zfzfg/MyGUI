@@ -2321,6 +2321,48 @@ class SmallStoresTest {
     }
 
     @Test
+    void anInvalidMaterialBindingWithAReadableGuiFieldIsDeletedWithItsGui() throws Exception {
+        Path itemDir = dir.resolve("items");
+        Files.createDirectories(itemDir);
+        Path upper = itemDir.resolve("UPPER.json");
+        Files.writeString(upper, "{\"schema\":1,\"gui\":\"shop\"}");
+        Path truncated = itemDir.resolve("stone.json");
+        Files.writeString(truncated, "{\"schema\":1,\"gui\":\"shop\"");
+        Path other = itemDir.resolve("OTHER.json");
+        Files.writeString(other, "{\"schema\":1,\"gui\":\"bank\"}");
+        Path unattributable = itemDir.resolve("NO_GUI.json");
+        Files.writeString(unattributable, "{not-json");
+        String valid = "{\"schema\":1,\"gui\":\"shop\"}";
+        String padded = valid + " ".repeat((int) ItemBindingStore.MAX_FILE_BYTES + 1 - valid.length());
+        Path oversized = itemDir.resolve("HUGE.json");
+        Files.writeString(oversized, padded);
+        Files.writeString(itemDir.resolve("dirt.json"), "{\"schema\":1,\"gui\":\"shop\"}");
+        ItemBindingStore store = new ItemBindingStore(itemDir, Logger.getAnonymousLogger());
+
+        List<String> problems = store.loadAll();
+
+        assertTrue(problems.containsAll(List.of("UPPER.json", "stone.json", "OTHER.json", "NO_GUI.json", "HUGE.json")), problems.toString());
+        assertEquals("shop", store.guiOf("dirt"), "only the valid binding is bound");
+        assertNull(store.guiOf("UPPER"), "the invalid-material file gives no binding");
+        assertEquals("{\"schema\":1,\"gui\":\"shop\"}", Files.readString(upper),
+                "loading leaves the invalid-material file in place");
+
+        store.removeGui("shop");
+
+        assertFalse(Files.exists(upper), "a readable gui field attributes the invalid-material file to the deleted GUI");
+        assertFalse(Files.exists(truncated), "the truncated valid-material file goes with it");
+        assertFalse(Files.exists(itemDir.resolve("dirt.json")));
+        assertEquals("{\"schema\":1,\"gui\":\"bank\"}", Files.readString(other),
+                "a file naming another GUI stays");
+        assertEquals("{not-json", Files.readString(unattributable),
+                "a file without a readable gui field stays");
+        assertEquals(padded, Files.readString(oversized),
+                "an oversized file is never read for attribution, so it stays");
+        assertEquals(List.of("HUGE.json", "NO_GUI.json", "OTHER.json"), store.loadAll(),
+                "a reload still reports the files that stayed");
+    }
+
+    @Test
     void aDeeplyNestedMenuKeyFileIsBrokenAndDoesNotStopTheOthers() throws Exception {
         Path guiDir = dir.resolve("keys").resolve("gui");
         Files.createDirectories(guiDir);
