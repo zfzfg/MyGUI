@@ -69,6 +69,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * a clock that went back must expire it at once, so the bulk cleanup can run.
  * A bare {@code /mygui close} from the console must answer the usage text instead of
  * silence, while player self-close and admin {@code close <player>} stay unchanged.
+ * Tab completion must offer only the subcommands the sender may run, and the
+ * {@code versions delete} tokens and version numbers only to a creator or manager.
  */
 class MyGuiCommandTest {
     @TempDir
@@ -164,6 +166,49 @@ class MyGuiCommandTest {
         List<String> deleteMissing = chat(manager);
         assertEquals(1, deleteMissing.size());
         assertTrue(deleteMissing.get(0).contains("no GUI called \"missing\""), deleteMissing.toString());
+    }
+
+    @Test
+    void tabCompletionMirrorsSubcommandRightsForSinglePermissionSenders() {
+        assertEquals(List.of("open", "close", "keys"),
+                complete(player("TabPlain"), ""), "no rights still allows self open, close and keys");
+        assertEquals(List.of("open", "edit", "list", "close", "info", "versions", "release", "alias", "keys"),
+                complete(player("TabCreator", Permissions.CREATOR), ""));
+        assertEquals(List.of("open", "edit", "list", "close", "info", "access", "versions", "dev", "bind", "clear", "key", "keys"),
+                complete(player("TabManager", Permissions.MANAGE), ""));
+        List<String> adminOnly = complete(player("TabAdmin", Permissions.ADMIN), "");
+        assertEquals(List.of("open", "list", "close", "reset", "reload", "info", "keys"), adminOnly,
+                "an admin may list and info, but edit needs creator or manage");
+        assertFalse(adminOnly.contains("edit"), adminOnly.toString());
+        assertEquals(List.of("open", "close", "versions", "view", "keys"),
+                complete(player("TabViewer", Permissions.VERSIONS), ""));
+        assertEquals(List.of("open", "close", "look", "keys"),
+                complete(player("TabCustomizer", Permissions.CUSTOMIZE), ""));
+    }
+
+    @Test
+    void versionsDeleteCompletionNeedsCreatorOrManage() {
+        Player viewer = player("TabVersionsOnly", Permissions.VERSIONS);
+        assertEquals(List.of(), complete(viewer, "versions", "draft", ""),
+                "the versions right alone must not offer delete");
+        assertEquals(List.of(), complete(viewer, "versions", "draft", "delete", ""),
+                "the versions right alone must not offer old or version numbers for delete");
+
+        Player creator = player("TabCreatorDelete", Permissions.CREATOR);
+        assertEquals(List.of("delete"), complete(creator, "versions", "draft", ""));
+        assertEquals(List.of("old", "1"), complete(creator, "versions", "draft", "delete", ""));
+
+        Player manager = player("TabManagerDelete", Permissions.MANAGE);
+        assertEquals(List.of("delete"), complete(manager, "versions", "draft", ""));
+        assertEquals(List.of("old", "1"), complete(manager, "versions", "draft", "delete", ""));
+
+        assertEquals(List.of(), complete(player("TabAdminDelete", Permissions.ADMIN), "versions", "draft", ""),
+                "admin alone has neither the versions right nor creator or manage");
+        assertEquals(List.of(), complete(player("TabPlainDelete"), "versions", "draft", "delete", ""));
+    }
+
+    private List<String> complete(Player sender, String... args) {
+        return command.onTabComplete(sender, null, "mygui", args);
     }
 
     @Test

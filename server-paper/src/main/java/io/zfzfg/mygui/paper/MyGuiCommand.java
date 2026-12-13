@@ -418,16 +418,24 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
         return plugin.core().isCreator(player.getUniqueId()) || sender.hasPermission(Permissions.MANAGE);
     }
 
+    /** Creator or manager: the rights {@code edit} checks, and {@code versions delete} for a player. */
+    private static boolean creatorOrManage(CommandSender sender) {
+        return sender.hasPermission(Permissions.CREATOR) || sender.hasPermission(Permissions.MANAGE);
+    }
+
     /** Whether tab completion offers this subcommand. Mirrors the check each subcommand makes itself. */
     private static boolean maySee(CommandSender sender, String sub) {
         return switch (sub) {
             case "open", "close" -> true;
             case "look" -> sender.hasPermission(Permissions.CUSTOMIZE);
-            case "edit", "list", "info" -> canSeeList(sender);
+            case "edit" -> creatorOrManage(sender);
+            case "list", "info" -> canSeeList(sender);
             case "alias", "release" -> sender.hasPermission(Permissions.CREATOR);
             case "access", "dev", "bind", "clear", "key" -> sender.hasPermission(Permissions.MANAGE);
             case "keys" -> true;
-            case "versions", "view" -> sender.hasPermission(Permissions.VERSIONS);
+            // Listing versions needs the versions right, deleting one creator or manage.
+            case "versions" -> sender.hasPermission(Permissions.VERSIONS) || creatorOrManage(sender);
+            case "view" -> sender.hasPermission(Permissions.VERSIONS);
             case "reset", "reload" -> sender.hasPermission(Permissions.ADMIN);
             default -> false;
         };
@@ -635,8 +643,8 @@ final class MyGuiCommand implements CommandExecutor, TabCompleter {
         } else if (args.length == 3 && "access".equals(sub)) {
             options.addAll(List.of("all", "admin", "permission"));
         } else if (args.length == 3 && "versions".equals(sub)) {
-            options.add("delete");
-        } else if (args.length == 4 && "versions".equals(sub) && "delete".equalsIgnoreCase(args[2])) {
+            if (creatorOrManage(sender)) options.add("delete");
+        } else if (args.length == 4 && "versions".equals(sub) && "delete".equalsIgnoreCase(args[2]) && creatorOrManage(sender)) {
             options.add("old");
             addVersions(options, args[1]);
         } else if (args.length == 3 && List.of("view", "release").contains(sub)) {
