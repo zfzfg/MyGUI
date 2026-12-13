@@ -17,6 +17,7 @@ import io.zfzfg.mygui.client.core.EditorState;
 import io.zfzfg.mygui.common.PreviewView;
 import io.zfzfg.mygui.client.core.Snapping;
 import io.zfzfg.mygui.client.core.Skin;
+import io.zfzfg.mygui.client.core.StartLayout;
 import io.zfzfg.mygui.client.core.StyleResolver;
 import io.zfzfg.mygui.client.core.Templates;
 import io.zfzfg.mygui.client.core.EditorSettings;
@@ -679,7 +680,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     // ── Startbildschirm ─────────────────────────────────────────────────────────
 
     private int startCardY() {
-        return Math.max(20, height / 2 - 120);
+        return StartLayout.layout(height).topY();
     }
 
     private String suggestNewId() {
@@ -698,7 +699,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             ui.text(Tr.c("mygui.editor.no_creator"), 16, height - 16, Theme.WARNING);
             return;
         }
-        int w = Math.min(420, width - 20), x = (width - w) / 2, y = startCardY();
+        StartLayout.Layout layout = StartLayout.layout(height);
+        int w = Math.min(420, width - 20), x = (width - w) / 2, y = layout.topY();
         ui.text(Tr.c("mygui.start.title"), x, y, Theme.TEXT);
         ui.text(Tr.c("mygui.start.subtitle"), x, y + 11, Theme.TEXT_MUTED);
         ui.text(Tr.c("mygui.start.id"), width / 2 - 70, y + 21, Theme.TEXT_MUTED);
@@ -709,7 +711,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         Component idHint = !validId ? Tr.c("mygui.start.id.invalid") : exists ? Tr.c("mygui.start.id.exists") : null;
         if (idHint != null) ui.text(idHint, width / 2 - 70, y + 49, !validId ? Theme.ERROR : Theme.WARNING);
 
-        int cardsY = y + 62, cw = (w - 3 * 6) / 4, ch = 70;
+        int cardsY = layout.cardsY(), cw = (w - 3 * 6) / 4, ch = layout.cardH();
         for (int i = 0; i < Templates.IDS.size(); i++) {
             String t = Templates.IDS.get(i);
             int cx = x + i * (cw + 6);
@@ -746,9 +748,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             });
         }
 
-        int listY = cardsY + ch + 14;
-        ui.text(Tr.c("mygui.start.existing", serverGuis.size()), x, listY, Theme.TEXT_MUTED);
-        listY += 12;
+        ui.text(Tr.c("mygui.start.existing", serverGuis.size()), x, layout.headingY(), Theme.TEXT_MUTED);
+        int listY = layout.listY();
         if (loading) {
             ui.text(Tr.c("mygui.start.loading"), x, listY, Theme.TEXT_MUTED);
         } else if (serverGuis.isEmpty()) {
