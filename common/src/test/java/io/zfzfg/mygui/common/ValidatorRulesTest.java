@@ -651,6 +651,65 @@ class ValidatorRulesTest {
         });
     }
 
+    private static void setDialog(Action action, String field, String text) {
+        switch (field) {
+            case "confirm" -> action.confirm = text;
+            case "confirmYes" -> action.confirmYes = text;
+            case "confirmNo" -> action.confirmNo = text;
+            case "feedback" -> action.feedback = text;
+            default -> throw new IllegalArgumentException(field);
+        }
+    }
+
+    private static Consumer<GuiDefinition> dialog(String field, String text) {
+        return reading("give a").andThen(g -> setDialog(g.elements.getLast().action, field, text));
+    }
+
+    @Test
+    void dialogAndFeedbackTextsCheckGenericPlaceholders() {
+        String unknown = "mygui.validation.placeholder_unknown";
+        // These texts resolve placeholders at runtime like a label, so a bogus or malformed key is reported on save
+        for (String field : List.of("confirm", "confirmYes", "confirmNo", "feedback")) {
+            rejected(unknown, dialog(field, "{bogus}"));
+            rejected(unknown, dialog(field, "{param.BAD}"));
+            accepted(dialog(field, "{online}"));
+            accepted(dialog(field, "{param.ok}"));
+        }
+        ValidationContext papiMissing = new ValidationContext(null, null, () -> false, p -> true, null, null, null);
+        ValidationContext papiDenied = new ValidationContext(null, null, () -> true, p -> false, null, null, null);
+        ValidationContext extKnown = new ValidationContext(null, null, null, null, null, null, "known"::equals);
+        for (String field : List.of("confirm", "confirmYes", "confirmNo", "feedback")) {
+            GuiDefinition missing = gui();
+            dialog(field, "{papi:secret_thing}").accept(missing);
+            assertEquals(List.of("mygui.validation.papi_missing"),
+                    GuiValidator.validate(missing, papiMissing).stream().map(ValidationIssue::key).toList());
+            GuiDefinition denied = gui();
+            dialog(field, "{papi:secret_thing}").accept(denied);
+            assertEquals(List.of("mygui.validation.papi_not_allowed"),
+                    GuiValidator.validate(denied, papiDenied).stream().map(ValidationIssue::key).toList());
+            GuiDefinition ext = gui();
+            dialog(field, "{ext:other.hp}").accept(ext);
+            assertEquals(List.of("mygui.validation.ext_unknown"),
+                    GuiValidator.validate(ext, extKnown).stream().map(ValidationIssue::key).toList());
+        }
+    }
+
+    @Test
+    void dialogAndFeedbackInputAndRowChecksStaySingle() {
+        // {input.…} is already checked by inputRefs and {row.…} by rowPlaceholders, so the generic check must not add a second issue
+        for (String field : List.of("confirm", "confirmYes", "confirmNo", "feedback")) {
+            accepted(SLIDER.andThen(dialog(field, "{input.e}")));
+            rejected("mygui.validation.input_unknown", dialog(field, "{input.nothing}"));
+            rejected("mygui.validation.placeholder_row_outside", dialog(field, "{row.name}"));
+        }
+        accepted(rowButton("give {row.name}").andThen(g -> setDialog(g.elements.getLast().action, "confirmYes", "{row.name}")));
+        // Both problems in one text are still reported, each exactly once
+        assertEquals(List.of("mygui.validation.placeholder_unknown", "mygui.validation.input_unknown"),
+                keys(dialog("confirmYes", "{bogus} {input.nothing}")));
+        assertEquals(List.of("mygui.validation.placeholder_unknown", "mygui.validation.placeholder_row_outside"),
+                keys(dialog("confirmYes", "{bogus} {row.name}")));
+    }
+
     private static Consumer<GuiDefinition> rowButton(String command) {
         return g -> {
             Element list = new Element("s", ElementType.SCROLL, new Rect(0, 0, 50, 50));

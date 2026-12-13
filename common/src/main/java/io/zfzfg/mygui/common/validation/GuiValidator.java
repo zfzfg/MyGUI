@@ -293,8 +293,15 @@ public final class GuiValidator {
 
     private static void checkPlaceholders(List<ValidationIssue> out, String id, String text, Element e, GuiDefinition gui,
                                           ValidationContext context, boolean inputs) {
+        checkPlaceholders(out, id, text, e, gui, context, inputs, false);
+    }
+
+    private static void checkPlaceholders(List<ValidationIssue> out, String id, String text, Element e, GuiDefinition gui,
+                                          ValidationContext context, boolean inputs, boolean inputAndRowElsewhere) {
         if (!Placeholders.hasPlaceholders(text)) return;
         for (String key : Placeholders.extract(text)) {
+            // In a dialog or feedback text, inputRefs and rowPlaceholders already check these
+            if (inputAndRowElsewhere && (key.startsWith("input.") || key.startsWith("row."))) continue;
             if (!Placeholders.isValidSyntax(key)) {
                 out.add(new ValidationIssue(id, "mygui.validation.placeholder_unknown", key));
                 continue;
@@ -353,6 +360,9 @@ public final class GuiValidator {
             out.add(new ValidationIssue(id, "mygui.validation.text_length", Limits.MAX_TEXT_LENGTH));
         if ((a.confirmYes != null && a.confirmYes.length() > Limits.MAX_TEXT_LENGTH) || (a.confirmNo != null && a.confirmNo.length() > Limits.MAX_TEXT_LENGTH))
             out.add(new ValidationIssue(id, "mygui.validation.text_length", Limits.MAX_TEXT_LENGTH));
+        // Shown like a label, so the same placeholders resolve here, except {input.…} and {row.…} which are checked elsewhere
+        for (String text : new String[]{a.confirm, a.confirmYes, a.confirmNo, a.feedback})
+            checkPlaceholders(out, id, text, e, gui, context, true, true);
         if (a.cooldown != null && (a.cooldown < 0 || a.cooldown > Limits.MAX_COOLDOWN_SECONDS))
             out.add(new ValidationIssue(id, "mygui.validation.cooldown", Limits.MAX_COOLDOWN_SECONDS));
         if (!CommandText.whenDeniedOk(a.whenDenied)) out.add(new ValidationIssue(id, "mygui.validation.when_denied"));
