@@ -26,7 +26,7 @@ Der Build führt alle Tests aus und prüft mit `checkLang`, ob Sprachdateien, Co
 | Befehl | Recht |
 |---|---|
 | `/mygui open <gui>` | Öffnen-Regel der GUI (Standard: `mygui.use.<gui>` oder `mygui.use.*`) |
-| `/mygui open <gui> <spieler>`, `close <spieler>`, `reset`, `reload` | `mygui.admin` |
+| `/mygui open <gui> <spieler>`, `close <spieler>`, `reset <spieler> [gui]`, `reload` | `mygui.admin` |
 | `/mygui edit [gui]` | `mygui.creator` oder `mygui.manage` (ohne Creator nur die Liste) |
 | `/mygui look` | `mygui.customize` (Standard: alle). Nur das Design, nicht der Editor |
 | `/mygui alias <gui> [alias]` | `mygui.creator`. Alias für `/mygui open` und die anderen Verwaltungsbefehle |
