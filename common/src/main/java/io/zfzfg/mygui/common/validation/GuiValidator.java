@@ -361,7 +361,10 @@ public final class GuiValidator {
         }
         rowPlaceholders(out, id, e, gui, a);
         switch (a.type) {
-            case CLOSE -> {}
+            case CLOSE -> {
+                if (a.permission != null && !a.permission.isBlank() && !CommandText.isPermission(CommandText.permission(a.permission)))
+                    out.add(new ValidationIssue(id, "mygui.validation.permission"));
+            }
             case OPEN_URL -> {
                 if (!CommandText.isWebUrl(a.url)) out.add(new ValidationIssue(id, "mygui.validation.url"));
                 if (a.permission != null && !a.permission.isBlank() && !CommandText.isPermission(CommandText.permission(a.permission)))
@@ -370,6 +373,8 @@ public final class GuiValidator {
             case OPEN_GUI -> {
                 if (!Ids.isValid(a.ref)) out.add(new ValidationIssue(id, "mygui.validation.action_ref"));
                 else if (context.guiExists() != null && !context.guiExists().test(a.ref)) out.add(new ValidationIssue(id, "mygui.validation.gui_missing", a.ref));
+                if (a.permission != null && !a.permission.isBlank() && !CommandText.isPermission(CommandText.permission(a.permission)))
+                    out.add(new ValidationIssue(id, "mygui.validation.permission"));
             }
             case RUN_PLAYER, RUN_CONSOLE -> run(out, id, a, context.actionExists());
             case CALL -> call(out, id, e, gui, context);

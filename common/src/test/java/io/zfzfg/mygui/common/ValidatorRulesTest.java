@@ -730,6 +730,10 @@ class ValidatorRulesTest {
         rejected("mygui.validation.cooldown", action(ActionType.CLOSE, a -> a.cooldown = Limits.MAX_COOLDOWN_SECONDS + 1));
         for (String ok : new String[]{null, " ", "normal", "disabled", "HIDDEN "}) accepted(action(ActionType.CLOSE, a -> a.whenDenied = ok));
         rejected("mygui.validation.when_denied", action(ActionType.CLOSE, a -> a.whenDenied = "nope"));
+        accepted(action(ActionType.CLOSE, a -> a.permission = null));
+        accepted(action(ActionType.CLOSE, a -> a.permission = " "));
+        accepted(action(ActionType.CLOSE, a -> a.permission = "shop.vip"));
+        rejected("mygui.validation.permission", action(ActionType.CLOSE, a -> a.permission = "BAD NODE!!"));
     }
 
     @Test
@@ -750,6 +754,22 @@ class ValidatorRulesTest {
         }));
         accepted(action(ActionType.OPEN_GUI, a -> a.ref = "other"));
         rejected("mygui.validation.action_ref", action(ActionType.OPEN_GUI, a -> a.ref = "Bad Id"));
+        accepted(action(ActionType.OPEN_GUI, a -> {
+            a.ref = "other";
+            a.permission = null;
+        }));
+        accepted(action(ActionType.OPEN_GUI, a -> {
+            a.ref = "other";
+            a.permission = " ";
+        }));
+        accepted(action(ActionType.OPEN_GUI, a -> {
+            a.ref = "other";
+            a.permission = "shop.vip";
+        }));
+        rejected("mygui.validation.permission", action(ActionType.OPEN_GUI, a -> {
+            a.ref = "other";
+            a.permission = "BAD NODE!!";
+        }));
 
         GuiDefinition g = gui();
         action(ActionType.OPEN_GUI, a -> a.ref = "other").accept(g);
