@@ -97,11 +97,19 @@ public final class VersionStore {
     public synchronized List<String> loadAndAdopt(GuiStore guis) throws IOException {
         Files.createDirectories(dir);
         List<String> problems = new ArrayList<>();
+        // Names of regular files in the root: already reported by name below, so adoption
+        // must not report the same entry again when it fails on the file blocking its folder.
+        Set<String> blockedByFile = new HashSet<>();
         try (Stream<Path> stream = Files.list(dir)) {
-            List<Path> folders = stream.filter(Files::isDirectory).sorted().toList();
+            List<Path> entries = stream.sorted().toList();
             indexes.clear();
-            for (Path folder : folders) {
+            for (Path folder : entries) {
                 String id = folder.getFileName().toString();
+                if (!Files.isDirectory(folder)) {
+                    problems.add(id);
+                    blockedByFile.add(id);
+                    continue;
+                }
                 if (!Ids.isValid(id)) {
                     problems.add(id);
                     continue;
@@ -123,6 +131,7 @@ public final class VersionStore {
             }
         }
         for (String id : guis.ids()) {
+            if (blockedByFile.contains(id)) continue;
             try {
                 adopt(id, guis, problems);
             } catch (IOException e) {

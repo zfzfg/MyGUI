@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFileAttributeView;
@@ -175,6 +176,39 @@ class VersionStoreTest {
         } finally {
             log.removeHandler(handler);
         }
+    }
+
+    /** A regular file in the versions root is reported by name on every start and never touched. */
+    @Test
+    void regularFilesInTheVersionsRootAreReportedByNameAndKept() throws Exception {
+        release("one");
+        GuiDefinition blockedGui = gui("blocked title");
+        blockedGui.id = "blocked";
+        guis.save(blockedGui);
+
+        Path versionsDir = root.resolve("versions");
+        byte[] badId = "bad id file".getBytes(StandardCharsets.UTF_8);
+        byte[] blocked = "blocked file".getBytes(StandardCharsets.UTF_8);
+        byte[] orphan = "orphan file".getBytes(StandardCharsets.UTF_8);
+        Files.write(versionsDir.resolve("BadId"), badId);
+        Files.write(versionsDir.resolve("blocked"), blocked);
+        Files.write(versionsDir.resolve("orphan"), orphan);
+
+        List<String> problems = restart();
+
+        assertEquals(List.of("BadId", "blocked", "orphan"), problems);
+        assertArrayEquals(badId, Files.readAllBytes(versionsDir.resolve("BadId")));
+        assertArrayEquals(blocked, Files.readAllBytes(versionsDir.resolve("blocked")));
+        assertArrayEquals(orphan, Files.readAllBytes(versionsDir.resolve("orphan")));
+        assertEquals(1, versions.versionCount("shop"));
+        assertEquals("one", versions.released("shop").orElseThrow().title);
+        assertEquals("blocked title", guis.get("blocked").orElseThrow().title);
+        assertFalse(versions.has("blocked"));
+        assertFalse(versions.has("orphan"));
+
+        assertEquals(List.of("BadId", "blocked", "orphan"), restart(), "reported by name on every start, once");
+        assertArrayEquals(blocked, Files.readAllBytes(versionsDir.resolve("blocked")));
+        assertEquals("one", versions.released("shop").orElseThrow().title);
     }
 
     /** An admin `mkdir` accident at the index path rebuilds and preserves like every broken index. */
