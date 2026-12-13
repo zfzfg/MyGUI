@@ -17,6 +17,7 @@ import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -969,6 +970,228 @@ class SmallStoresTest {
         assertEquals(emptyBase, Files.readString(providerDir.resolve("empty.base.json")), "the broken base file stays unchanged");
         assertEquals(List.of("providers/empty", "providers/numeric", "providers/spaces"), again.loadAll(),
                 "a reload completes the same way");
+    }
+
+    @Test
+    void nonStringShaOrVersionInProviderMetaLoadsBrokenWithOwnerPreserved() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+
+        Map<String, String> shaVariants = Map.of(
+                "shaarray", "[\"%s\"]",
+                "shabool", "true",
+                "shanull", "null",
+                "shaobject", "{}",
+                "shanumber", "5");
+        Map<String, String> versionVariants = Map.of(
+                "verarray", "[\"2\"]",
+                "verbool", "true",
+                "vernumber", "5",
+                "verobject", "{}");
+        List<String> broken = new ArrayList<>();
+        broken.addAll(shaVariants.keySet());
+        broken.addAll(versionVariants.keySet());
+
+        for (Map.Entry<String, String> variant : shaVariants.entrySet()) {
+            String id = variant.getKey();
+            store.save(id, providerRaw(id, id), "Demo", "1");
+            String hash = store.get(id).orElseThrow().sha256();
+            Path meta = providerDir.resolve(id + ".meta.json");
+            String edited = Files.readString(meta)
+                    .replace("\"sha256\":\"" + hash + "\"", "\"sha256\":" + variant.getValue().formatted(hash));
+            assertTrue(edited.contains("\"sha256\":" + variant.getValue().formatted(hash)), id + ": " + edited);
+            Files.writeString(meta, edited);
+        }
+        for (Map.Entry<String, String> variant : versionVariants.entrySet()) {
+            String id = variant.getKey();
+            store.save(id, providerRaw(id, id), "Demo", "1");
+            Path meta = providerDir.resolve(id + ".meta.json");
+            String edited = Files.readString(meta)
+                    .replace("\"pluginVersion\":\"1\"", "\"pluginVersion\":" + variant.getValue());
+            assertTrue(edited.contains("\"pluginVersion\":" + variant.getValue()), id + ": " + edited);
+            Files.writeString(meta, edited);
+        }
+
+        store.save("verabsent", providerRaw("verabsent", "verabsent"), "Demo", "1");
+        Path absentMeta = providerDir.resolve("verabsent.meta.json");
+        Files.writeString(absentMeta, Files.readString(absentMeta).replace(",\"pluginVersion\":\"1\"", ""));
+        store.save("vernull", providerRaw("vernull", "vernull"), "Demo", "1");
+        Path nullMeta = providerDir.resolve("vernull.meta.json");
+        Files.writeString(nullMeta, Files.readString(nullMeta).replace("\"pluginVersion\":\"1\"", "\"pluginVersion\":null"));
+        store.save("verstring", providerRaw("verstring", "verstring"), "Demo", "1");
+        Path stringMeta = providerDir.resolve("verstring.meta.json");
+        Files.writeString(stringMeta, Files.readString(stringMeta).replace("\"pluginVersion\":\"1\"", "\"pluginVersion\":\"2\""));
+
+        Map<String, byte[]> metaBefore = new HashMap<>();
+        Map<String, byte[]> baseBefore = new HashMap<>();
+        for (String id : broken) {
+            metaBefore.put(id, Files.readAllBytes(providerDir.resolve(id + ".meta.json")));
+            baseBefore.put(id, Files.readAllBytes(providerDir.resolve(id + ".base.json")));
+        }
+
+        ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        List<String> expected = broken.stream().sorted().map(id -> "providers/" + id).toList();
+        assertEquals(expected, again.loadAll());
+        for (String id : broken) {
+            assertTrue(again.isBroken(id), id);
+            assertTrue(again.known(id), id);
+            assertTrue(again.get(id).isEmpty(), id);
+            assertEquals("Demo", again.owner(id), id + ": the owner is preserved");
+            assertArrayEquals(metaBefore.get(id), Files.readAllBytes(providerDir.resolve(id + ".meta.json")),
+                    id + ": the broken meta file stays unchanged");
+            assertArrayEquals(baseBefore.get(id), Files.readAllBytes(providerDir.resolve(id + ".base.json")),
+                    id + ": the broken base file stays unchanged");
+        }
+        assertEquals(expected, again.loadAll(), "a reload completes the same way");
+
+        for (String id : List.of("verabsent", "vernull")) {
+            assertFalse(again.isBroken(id), id);
+            assertEquals("Demo", again.get(id).orElseThrow().owner(), id);
+            assertNull(again.get(id).orElseThrow().pluginVersion(), id + ": absent or explicit null version loads as unset");
+        }
+        assertFalse(again.isBroken("verstring"));
+        assertEquals("2", again.get("verstring").orElseThrow().pluginVersion(), "a string version still loads");
+    }
+
+    @Test
+    void aFailedMetaWriteWithNonStringShaOrVersionMarksThePairBroken() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+
+        // A sha256 array holding the correct hash must not pass as matching the disk meta file.
+        String shopRaw = providerRaw("shop", "Shop");
+        store.save("shop", shopRaw, "Demo", "1");
+        String shopHash = store.get("shop").orElseThrow().sha256();
+        Path shopMeta = providerDir.resolve("shop.meta.json");
+        Files.writeString(shopMeta, Files.readString(shopMeta)
+                .replace("\"sha256\":\"" + shopHash + "\"", "\"sha256\":[\"" + shopHash + "\"]"));
+        byte[] shopMetaBefore = Files.readAllBytes(shopMeta);
+        Path shopMetaTmp = providerDir.resolve("shop.meta.json.tmp");
+        Files.createDirectory(shopMetaTmp);
+        assertThrows(IOException.class, () -> store.save("shop", shopRaw, "Demo", "2"));
+        assertTrue(store.isBroken("shop"), "a failed save re-reads the disk meta and marks the pair broken");
+        assertTrue(store.get("shop").isEmpty());
+        assertEquals("Demo", store.owner("shop"), "the owner still comes from the meta file on disk");
+        assertArrayEquals(shopMetaBefore, Files.readAllBytes(shopMeta), "the meta file stays unchanged");
+        Files.delete(shopMetaTmp);
+
+        // A numeric pluginVersion on disk must not load as the coerced string "5".
+        String bankRaw = providerRaw("bank", "Bank");
+        store.save("bank", bankRaw, "Demo", "1");
+        Path bankMeta = providerDir.resolve("bank.meta.json");
+        Files.writeString(bankMeta, Files.readString(bankMeta).replace("\"pluginVersion\":\"1\"", "\"pluginVersion\":5"));
+        byte[] bankMetaBefore = Files.readAllBytes(bankMeta);
+        Path bankMetaTmp = providerDir.resolve("bank.meta.json.tmp");
+        Files.createDirectory(bankMetaTmp);
+        assertThrows(IOException.class, () -> store.save("bank", bankRaw, "Demo", "2"));
+        assertTrue(store.isBroken("bank"));
+        assertTrue(store.get("bank").isEmpty(), "memory must not keep serving an entry the disk meta would not load");
+        assertEquals("Demo", store.owner("bank"));
+        assertArrayEquals(bankMetaBefore, Files.readAllBytes(bankMeta), "the meta file stays unchanged");
+        Files.delete(bankMetaTmp);
+
+        // An explicit null version is unset, so the same-base pair on disk still matches.
+        String menuRaw = providerRaw("menu", "Menu");
+        store.save("menu", menuRaw, "Demo", "1");
+        String menuHash = store.get("menu").orElseThrow().sha256();
+        Path menuMeta = providerDir.resolve("menu.meta.json");
+        Files.writeString(menuMeta, Files.readString(menuMeta).replace("\"pluginVersion\":\"1\"", "\"pluginVersion\":null"));
+        Path menuMetaTmp = providerDir.resolve("menu.meta.json.tmp");
+        Files.createDirectory(menuMetaTmp);
+        assertThrows(IOException.class, () -> store.save("menu", menuRaw, "Demo", "2"));
+        assertFalse(store.isBroken("menu"), "an explicit null version loads as absent after a failed save");
+        ProviderStore.Entry menu = store.get("menu").orElseThrow();
+        assertEquals("Demo", menu.owner());
+        assertEquals(menuHash, menu.sha256());
+        assertNull(menu.pluginVersion());
+        Files.delete(menuMetaTmp);
+
+        ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        assertEquals(List.of("providers/bank", "providers/shop"), again.loadAll());
+        assertTrue(again.isBroken("shop"));
+        assertEquals("Demo", again.owner("shop"));
+        assertTrue(again.isBroken("bank"));
+        assertEquals("Demo", again.owner("bank"));
+        assertFalse(again.isBroken("menu"));
+        assertNull(again.get("menu").orElseThrow().pluginVersion());
+    }
+
+    @Test
+    void aFailedProviderDeleteWithNonStringShaOrVersionMarksThePairBroken() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("shop", providerRaw("shop", "Shop"), "Demo", "1");
+        String shopHash = store.get("shop").orElseThrow().sha256();
+        Path shopMeta = providerDir.resolve("shop.meta.json");
+        Files.writeString(shopMeta, Files.readString(shopMeta)
+                .replace("\"sha256\":\"" + shopHash + "\"", "\"sha256\":[\"" + shopHash + "\"]"));
+        store.save("bank", providerRaw("bank", "Bank"), "Demo", "1");
+        Path bankMeta = providerDir.resolve("bank.meta.json");
+        Files.writeString(bankMeta, Files.readString(bankMeta).replace("\"pluginVersion\":\"1\"", "\"pluginVersion\":5"));
+        store.save("menu", providerRaw("menu", "Menu"), "Demo", "1");
+        Path menuMeta = providerDir.resolve("menu.meta.json");
+        Files.writeString(menuMeta, Files.readString(menuMeta).replace("\"pluginVersion\":\"1\"", "\"pluginVersion\":null"));
+
+        Map<String, byte[]> metaBefore = Map.of(
+                "shop", Files.readAllBytes(shopMeta),
+                "bank", Files.readAllBytes(bankMeta),
+                "menu", Files.readAllBytes(menuMeta));
+        Map<String, byte[]> baseBefore = Map.of(
+                "shop", Files.readAllBytes(providerDir.resolve("shop.base.json")),
+                "bank", Files.readAllBytes(providerDir.resolve("bank.base.json")),
+                "menu", Files.readAllBytes(providerDir.resolve("menu.base.json")));
+
+        PosixFileAttributeView view = Files.getFileAttributeView(providerDir, PosixFileAttributeView.class);
+        Assumptions.assumeTrue(view != null, "POSIX permissions are needed to make the providers directory read-only");
+        Set<PosixFilePermission> writable = view.readAttributes().permissions();
+        Set<PosixFilePermission> readOnly = EnumSet.copyOf(writable);
+        readOnly.remove(PosixFilePermission.OWNER_WRITE);
+        readOnly.remove(PosixFilePermission.GROUP_WRITE);
+        readOnly.remove(PosixFilePermission.OTHERS_WRITE);
+        view.setPermissions(readOnly);
+        try {
+            boolean blocked;
+            try {
+                Path probe = Files.createFile(providerDir.resolve("probe"));
+                Files.delete(probe);
+                blocked = false;
+            } catch (IOException e) {
+                blocked = true;
+            }
+            Assumptions.assumeTrue(blocked, "a read-only folder does not block deletes here");
+
+            // Neither file can be removed, so a failed delete re-reads the pair that remains on disk.
+            for (String id : List.of("shop", "bank")) {
+                assertThrows(IOException.class, () -> store.delete(id), id);
+                assertTrue(store.isBroken(id), id);
+                assertTrue(store.get(id).isEmpty(), id + ": memory must not keep serving the old entry");
+                assertEquals("Demo", store.owner(id), id + ": the owner is preserved");
+                assertArrayEquals(metaBefore.get(id), Files.readAllBytes(providerDir.resolve(id + ".meta.json")),
+                        id + ": the meta file stays unchanged");
+                assertArrayEquals(baseBefore.get(id), Files.readAllBytes(providerDir.resolve(id + ".base.json")),
+                        id + ": the base file stays unchanged");
+            }
+
+            assertThrows(IOException.class, () -> store.delete("menu"));
+            assertFalse(store.isBroken("menu"), "an explicit null version loads as absent after a failed delete");
+            ProviderStore.Entry menu = store.get("menu").orElseThrow();
+            assertEquals("Demo", menu.owner());
+            assertNull(menu.pluginVersion());
+
+            ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+            assertEquals(List.of("providers/bank", "providers/shop"), again.loadAll());
+            assertTrue(again.isBroken("shop"));
+            assertEquals("Demo", again.owner("shop"));
+            assertTrue(again.isBroken("bank"));
+            assertEquals("Demo", again.owner("bank"));
+            assertFalse(again.isBroken("menu"));
+            assertNull(again.get("menu").orElseThrow().pluginVersion());
+        } finally {
+            view.setPermissions(writable);
+        }
     }
 
     @Test

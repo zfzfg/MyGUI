@@ -69,8 +69,8 @@ public final class ProviderStore {
             try {
                 JsonObject meta = JsonParser.parseString(Files.readString(metaFile(id), StandardCharsets.UTF_8)).getAsJsonObject();
                 owner = ownerOf(meta);
-                String hash = meta.get("sha256").getAsString();
-                String version = meta.has("pluginVersion") ? meta.get("pluginVersion").getAsString() : null;
+                String hash = requiredString(meta, "sha256");
+                String version = optionalString(meta, "pluginVersion");
                 String raw = Files.readString(baseFile(id), StandardCharsets.UTF_8);
                 if (!hash.equals(Chunks.sha256(raw))) throw new IOException("the base file doesn't match its hash");
                 entries.put(id, new Entry(owner, hash, version, decode(raw), notes(meta)));
@@ -94,6 +94,22 @@ public final class ProviderStore {
         String name = owner.getAsString();
         if (name.isBlank()) throw new IOException("the provider owner is blank");
         return name;
+    }
+
+    /** Gson coerces numbers, booleans and single-element arrays in getAsString, so only a string primitive counts. */
+    private static String requiredString(JsonObject meta, String key) throws IOException {
+        if (!(meta.get(key) instanceof JsonPrimitive field) || !field.isString())
+            throw new IOException("the provider " + key + " is not a string");
+        return field.getAsString();
+    }
+
+    /** Absent or explicit null is unset, as in the sibling stores. Any other non-string value is broken. */
+    private static String optionalString(JsonObject meta, String key) throws IOException {
+        JsonElement field = meta.get(key);
+        if (field == null || field.isJsonNull()) return null;
+        if (!(field instanceof JsonPrimitive primitive) || !primitive.isString())
+            throw new IOException("the provider " + key + " is not a string");
+        return primitive.getAsString();
     }
 
     /** Only a report for the admin. Something unreadable here leaves the provider files usable. */
@@ -182,8 +198,8 @@ public final class ProviderStore {
         try {
             JsonObject diskMeta = JsonParser.parseString(Files.readString(metaFile(id), StandardCharsets.UTF_8)).getAsJsonObject();
             owner = ownerOf(diskMeta);
-            String diskHash = diskMeta.get("sha256").getAsString();
-            String version = diskMeta.has("pluginVersion") ? diskMeta.get("pluginVersion").getAsString() : null;
+            String diskHash = requiredString(diskMeta, "sha256");
+            String version = optionalString(diskMeta, "pluginVersion");
             if (hash.equals(diskHash)) {
                 entries.put(id, new Entry(owner, diskHash, version, base, notes(diskMeta)));
                 broken.remove(id);
@@ -225,8 +241,8 @@ public final class ProviderStore {
         try {
             JsonObject meta = JsonParser.parseString(Files.readString(metaFile(id), StandardCharsets.UTF_8)).getAsJsonObject();
             owner = ownerOf(meta);
-            String hash = meta.get("sha256").getAsString();
-            String version = meta.has("pluginVersion") ? meta.get("pluginVersion").getAsString() : null;
+            String hash = requiredString(meta, "sha256");
+            String version = optionalString(meta, "pluginVersion");
             String raw = Files.readString(baseFile(id), StandardCharsets.UTF_8);
             if (!hash.equals(Chunks.sha256(raw))) throw new IOException("the base file doesn't match its hash");
             entries.put(id, new Entry(owner, hash, version, decode(raw), notes(meta)));
