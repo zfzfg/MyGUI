@@ -128,6 +128,55 @@ tasks.register('checkLang') {
         usedKeys.findAll { !it.endsWith('.') && !permissions.contains(it) && !serverSideOnly.contains(it) && !enLang.containsKey(it) }
                 .each { problems << "code: $it is not in en_us.json" }
 
+        // Runtime-built keys behind a dotted prefix, which the literal check above skips:
+        // HelpPopup builds mygui.help.<row> and mygui.help.<row>.keys from its ROWS list,
+        // and LookScreen builds mygui.look.from.<from> from the server's skinFrom values
+        // plus its own "global" rewrite. Derive the values from those sites, so a new row
+        // or origin without texts fails here instead of showing raw keys in-game.
+        def builtKeys = []
+        def helpFile = sources.find { it.name == 'HelpPopup.java' }
+        if (helpFile == null) {
+            problems << 'code: HelpPopup.java not found; its help-row keys cannot be checked'
+        } else {
+            def helpText = helpFile.getText('UTF-8')
+            def rowsDecl = helpText =~ /(?s)List<String>\s+ROWS\s*=\s*List\.of\((.*?)\)\s*;/
+            if (!rowsDecl.find()) {
+                problems << 'code: HelpPopup.ROWS not found; its help-row keys cannot be checked'
+            } else {
+                def helpRows = (rowsDecl.group(1) =~ /"([^"]+)"/).collect { it[1] }
+                if (helpRows.isEmpty()) problems << 'code: HelpPopup.ROWS is empty; its help-row keys cannot be checked'
+                helpRows.each { row -> builtKeys << 'mygui.help.' + row; builtKeys << 'mygui.help.' + row + '.keys' }
+            }
+            if (!helpText.contains('"mygui.help."') || !helpText.contains('".keys"')) {
+                problems << 'code: HelpPopup no longer builds mygui.help.<row>(.keys); checkLang cannot derive its keys'
+            }
+        }
+        def lookFroms = new LinkedHashSet()
+        def lookFile = sources.find { it.name == 'LookRequests.java' }
+        if (lookFile == null) {
+            problems << 'code: LookRequests.java not found; its look-from keys cannot be checked'
+        } else {
+            (lookFile.getText('UTF-8') =~ /String from = ([^;]+);/).collect { it[1] }.each { expr ->
+                (expr =~ /"([^"]+)"/).collect { it[1] }.each { lookFroms << it }
+            }
+            if (lookFroms.isEmpty()) problems << 'code: LookRequests builds no skinFrom values; its look-from keys cannot be checked'
+        }
+        def lookScreenFile = sources.find { it.name == 'LookScreen.java' }
+        if (lookScreenFile == null) {
+            problems << 'code: LookScreen.java not found; its look-from keys cannot be checked'
+        } else {
+            def lookScreenText = lookScreenFile.getText('UTF-8')
+            if (!lookScreenText.contains('"mygui.look.from."')) {
+                problems << 'code: LookScreen no longer builds mygui.look.from.<from>; checkLang cannot derive its keys'
+            }
+            (lookScreenText =~ /(?m)^\s*from = "([^"]+)";/).collect { it[1] }.each { lookFroms << it }
+        }
+        lookFroms.each { from -> builtKeys << 'mygui.look.from.' + from }
+        builtKeys.each { key ->
+            if (!enLang.containsKey(key)) problems << "code: $key is not in en_us.json"
+            if (!deLang.containsKey(key)) problems << "code: $key is not in de_de.json"
+        }
+
         // A Messages object can sit in a variable (messages.send), not only behind the messages() accessor.
         // A ternary key (cond ? "a" : "b") names two keys; only the colon right after the
         // first literal counts, so a literal in a later argument is not treated as a key.
