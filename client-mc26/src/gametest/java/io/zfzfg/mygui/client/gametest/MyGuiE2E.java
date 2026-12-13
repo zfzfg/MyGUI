@@ -118,6 +118,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         edgeNudgeLeavesNoUndoStep(ctx);
         stackDragAlongAxisLeavesNoUndoStep(ctx);
         invalidFieldEditSurvivesRebuild(ctx);
+        spacePanDoesNotSurviveLeavingTheEditor(ctx);
         paintedElementsLookTheSame(ctx);
         saveReleaseOpenClick(ctx);
         conflictOverwriteKeepsConsoleConfirm(ctx);
@@ -1495,6 +1496,139 @@ public class MyGuiE2E implements FabricClientGameTest {
             if (e.rect.x != 4 || box == null || !"4".equals(box.getValue()))
                 throw new AssertionError("undo did not replace the field from the model: x=" + e.rect.x
                         + ", field=" + (box == null ? null : box.getValue()));
+        });
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(5);
+    }
+
+    /**
+     * Holding Space pans the canvas, but the held state must not survive leaving the editor.
+     * Regression: spaceHeld was cleared only in keyReleased, and after a screen switch (preview,
+     * settings, versions, GUI list) the release goes to the other screen while the return path
+     * (repositionElements) resets nothing, so every left-click on the canvas started a PAN drag
+     * instead of selecting or moving elements until Space was pressed and released again. Inside
+     * the editor, held Space still pans.
+     */
+    @SuppressWarnings("unchecked")
+    private void spacePanDoesNotSurviveLeavingTheEditor(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> mc.gui.setScreen(new EditorScreen(GUI)));
+        ctx.waitFor(mc -> mc.gui.screen() instanceof EditorScreen && read(mc.gui.screen(), "doc") != null, 200);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            GuiDefinition g = new GuiDefinition();
+            g.id = "e2e_space_pan";
+            g.title = "Space pan";
+            g.size = new GuiDefinition.Size(220, 150);
+            Element first = new Element("first", ElementType.LABEL, new Rect(20, 20, 100, 12));
+            first.text = "A";
+            Element second = new Element("second", ElementType.LABEL, new Rect(20, 60, 100, 12));
+            second.text = "B";
+            g.elements.add(first);
+            g.elements.add(second);
+            doc.load(g);
+            doc.select("first", false);
+            try {
+                Field dirty = EditorScreen.class.getDeclaredField("inspectorDirty");
+                dirty.setAccessible(true);
+                dirty.setBoolean(mc.gui.screen(), true);
+                // Grid 1, so the drag below reaches the element unrounded.
+                Field grid = EditorScreen.class.getDeclaredField("gridIndex");
+                grid.setAccessible(true);
+                grid.setInt(mc.gui.screen(), 0);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.waitTicks(5);
+        // Inside the editor, held Space still pans: a left-drag moves the view, not the element,
+        // and the release inside the editor clears the state again.
+        ctx.runOnClient(mc -> {
+            try {
+                EditorScreen screen = (EditorScreen) mc.gui.screen();
+                screen.setFocused(null);
+                for (EditBox box : ((Map<String, EditBox>) read(screen, "fields")).values()) box.setFocused(false);
+                EditorState doc = (EditorState) read(screen, "doc");
+                Element first = doc.gui().find("first").orElseThrow();
+                Method toScreenX = EditorScreen.class.getDeclaredMethod("toScreenX", double.class);
+                Method toScreenY = EditorScreen.class.getDeclaredMethod("toScreenY", double.class);
+                toScreenX.setAccessible(true);
+                toScreenY.setAccessible(true);
+                int startX = (Integer) toScreenX.invoke(screen, (double) (first.rect.x + first.rect.w / 2));
+                int startY = (Integer) toScreenY.invoke(screen, (double) (first.rect.y + first.rect.h / 2));
+                int panBeforeX = ((Number) read(screen, "panX")).intValue();
+                int panBeforeY = ((Number) read(screen, "panY")).intValue();
+                screen.keyPressed(new KeyEvent(InputConstants.KEY_SPACE, InputConstants.KEY_SPACE, 0));
+                if (!((Boolean) read(screen, "spaceHeld")))
+                    throw new AssertionError("Space keyPressed did not hold the pan state");
+                screen.mouseClicked(new MouseButtonEvent(startX, startY, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), false);
+                if (!"PAN".equals(String.valueOf(read(screen, "drag"))))
+                    throw new AssertionError("a held-Space click did not start a PAN drag: " + read(screen, "drag"));
+                screen.mouseDragged(new MouseButtonEvent(startX + 15, startY + 10, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), 0, 0);
+                int panAfterX = ((Number) read(screen, "panX")).intValue();
+                int panAfterY = ((Number) read(screen, "panY")).intValue();
+                screen.mouseReleased(new MouseButtonEvent(startX + 15, startY + 10, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)));
+                screen.keyReleased(new KeyEvent(InputConstants.KEY_SPACE, InputConstants.KEY_SPACE, 0));
+                if (panAfterX == panBeforeX && panAfterY == panBeforeY)
+                    throw new AssertionError("a held-Space drag did not pan the canvas");
+                if (((Boolean) read(screen, "spaceHeld")))
+                    throw new AssertionError("the Space release inside the editor did not clear the pan state");
+                if (!doc.selection().contains("first"))
+                    throw new AssertionError("the held-Space drag changed the selection");
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        // Hold Space again, leave to the settings with Space still down, release it there and return.
+        ctx.runOnClient(mc -> {
+            EditorScreen screen = (EditorScreen) mc.gui.screen();
+            screen.setFocused(null);
+            for (EditBox box : ((Map<String, EditBox>) read(screen, "fields")).values()) box.setFocused(false);
+            screen.keyPressed(new KeyEvent(InputConstants.KEY_SPACE, InputConstants.KEY_SPACE, 0));
+            if (!((Boolean) read(screen, "spaceHeld")))
+                throw new AssertionError("Space keyPressed did not hold the pan state before leaving");
+            mc.gui.setScreen(new EditorSettingsScreen(screen));
+            // The release is delivered to the settings screen, never back to the editor.
+            mc.gui.screen().keyReleased(new KeyEvent(InputConstants.KEY_SPACE, InputConstants.KEY_SPACE, 0));
+            mc.gui.screen().onClose();
+        });
+        ctx.waitFor(mc -> mc.gui.screen() instanceof EditorScreen, 200);
+        ctx.waitTicks(5);
+        // Back in the editor a canvas click selects and drags the element again instead of panning.
+        ctx.runOnClient(mc -> {
+            try {
+                EditorScreen screen = (EditorScreen) mc.gui.screen();
+                if (((Boolean) read(screen, "spaceHeld")))
+                    throw new AssertionError("spaceHeld survived leaving the editor while Space was held");
+                EditorState doc = (EditorState) read(screen, "doc");
+                doc.select(null, false);
+                Element second = doc.gui().find("second").orElseThrow();
+                Rect origin = new Rect(second.rect.x, second.rect.y, second.rect.w, second.rect.h);
+                Method toScreenX = EditorScreen.class.getDeclaredMethod("toScreenX", double.class);
+                Method toScreenY = EditorScreen.class.getDeclaredMethod("toScreenY", double.class);
+                toScreenX.setAccessible(true);
+                toScreenY.setAccessible(true);
+                int startX = (Integer) toScreenX.invoke(screen, (double) (second.rect.x + second.rect.w / 2));
+                int startY = (Integer) toScreenY.invoke(screen, (double) (second.rect.y + second.rect.h / 2));
+                int targetX = (Integer) toScreenX.invoke(screen, (double) (second.rect.x + second.rect.w / 2 + 13));
+                int targetY = startY;
+                int panBeforeX = ((Number) read(screen, "panX")).intValue();
+                int panBeforeY = ((Number) read(screen, "panY")).intValue();
+                screen.mouseClicked(new MouseButtonEvent(startX, startY, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), false);
+                if (!doc.selection().contains("second"))
+                    throw new AssertionError("a canvas click after returning did not select the element: " + doc.selection());
+                if (!"MOVE".equals(String.valueOf(read(screen, "drag"))))
+                    throw new AssertionError("a canvas click after returning started " + read(screen, "drag") + " instead of MOVE");
+                screen.mouseDragged(new MouseButtonEvent(targetX, targetY, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), 0, 0);
+                if (second.rect.x == origin.x && second.rect.y == origin.y)
+                    throw new AssertionError("the drag after returning did not move the element: x=" + second.rect.x + ", y=" + second.rect.y);
+                screen.mouseReleased(new MouseButtonEvent(targetX, targetY, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)));
+                int panAfterX = ((Number) read(screen, "panX")).intValue();
+                int panAfterY = ((Number) read(screen, "panY")).intValue();
+                if (panAfterX != panBeforeX || panAfterY != panBeforeY)
+                    throw new AssertionError("selecting and dragging after returning panned the canvas instead");
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
         });
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(5);

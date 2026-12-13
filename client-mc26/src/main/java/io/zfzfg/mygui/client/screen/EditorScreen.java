@@ -242,7 +242,9 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     @Override
     public void removed() {
-        // active bleibt gesetzt: Vorschau und Konverter kehren hierher zurück
+        // active stays set: the preview and the converter return here.
+        // The Space release is delivered to the next screen, so a held pan must not survive the return.
+        spaceHeld = false;
         if (doc != null && doc.isDirty()) writeDraft();
     }
 
