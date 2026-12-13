@@ -2,6 +2,7 @@ package io.zfzfg.mygui.client.screen;
 
 import io.zfzfg.mygui.client.ui.EditorLook;
 import com.mojang.blaze3d.platform.NativeImage;
+import io.zfzfg.mygui.client.core.ConverterPreviewFit;
 import io.zfzfg.mygui.client.core.RowScroll;
 import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.client.core.image.ImageConverter;
@@ -289,18 +290,19 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
             ui.wrapped(Tr.c("mygui.converter.empty"), x + 10, y + h / 3, w - 20, Theme.TEXT_MUTED);
             return;
         }
-        // zwei Ergebnis-Vorschauen nebeneinander, ganzzahlig vergrößert
-        int box = Math.min((w - 8) / 2, Math.max(64, h / 2 - 20));
+        // Two result previews side by side. Small outputs are enlarged by a whole number;
+        // a large one shrinks fractionally on a narrow column (ConverterPreviewFit), so
+        // neither preview covers the library or the settings.
         int n = s.size;
-        int scale = Math.max(1, box / n);
-        int size = n * scale;
-        int bx = x + (w - (size * 2 + 8)) / 2;
-        ui.checker(bx, y, size, size, Math.max(4, scale * 2));
-        g.blit(RESULT_ID, bx, y, bx + size, y + size, 0, 1, 0, 1);
+        var fit = ConverterPreviewFit.of(w, h, n);
+        int size = fit.size();
+        int bx = x + (w - fit.totalWidth()) / 2;
+        ui.checker(bx, y, size, size, fit.checker());
+        blitResult(g, bx, y, n, fit);
         g.outline(bx - 1, y - 1, size + 2, size + 2, Theme.LINE);
-        int dx = bx + size + 8;
+        int dx = bx + size + ConverterPreviewFit.GAP;
         g.fill(dx, y, dx + size, y + size, 0xFF39322D);
-        g.blit(RESULT_ID, dx, y, dx + size, y + size, 0, 1, 0, 1);
+        blitResult(g, dx, y, n, fit);
         g.outline(dx - 1, y - 1, size + 2, size + 2, Theme.LINE);
         ui.text(ui.clip(Tr.s("mygui.converter.preview.alpha", n, n), size), bx, y + size + 3, Theme.TEXT_MUTED);
         ui.text(ui.clip(Tr.s("mygui.converter.preview.dark"), size), dx, y + size + 3, Theme.TEXT_MUTED);
@@ -332,6 +334,22 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
             }
             ui.text(ui.clip(Tr.s("mygui.converter.crop_hint"), w), x, srcY + srcH + 3, Theme.TEXT_DISABLED);
         }
+    }
+
+    // Whole-number enlargements draw straight into the display rectangle, as before;
+    // only a fractionally shrunk preview goes through the pose scale, like the
+    // start cards in the editor.
+    private void blitResult(GuiGraphicsExtractor g, int x, int y, int n, ConverterPreviewFit.Fit fit) {
+        if (fit.scale() >= 1) {
+            g.blit(RESULT_ID, x, y, x + fit.size(), y + fit.size(), 0, 1, 0, 1);
+            return;
+        }
+        var pose = g.pose();
+        pose.pushMatrix();
+        pose.translate(x, y);
+        pose.scale(fit.scale(), fit.scale());
+        g.blit(RESULT_ID, 0, 0, n, n, 0, 1, 0, 1);
+        pose.popMatrix();
     }
 
     private int row(int x, int y, int w, Component label, List<Component> options, int selected, Consumer<Integer> pick) {
