@@ -1051,7 +1051,9 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     /** Names what a plugin kept out of a change on several elements. Only every few seconds, a field reports on each key. */
     private void warnLocked(List<Element> blocked) {
         long now = System.currentTimeMillis();
-        if (blocked.isEmpty() || now - lastLockToast < 2000) return;
+        long elapsed = now - lastLockToast;
+        // A backwards clock step must not suppress the warning until the clock catches up.
+        if (blocked.isEmpty() || (elapsed >= 0 && elapsed < 2000)) return;
         lastLockToast = now;
         Toasts.info(Tr.c("mygui.lock.skipped", blocked.size()));
     }
@@ -1158,7 +1160,9 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     private void clickLayer(Element e, MouseButtonEvent ev) {
         long now = System.currentTimeMillis();
-        if (e.id.equals(lastLayerClick) && now - lastLayerClickTime < DOUBLE_CLICK_MS) {
+        long elapsed = now - lastLayerClickTime;
+        // A backwards clock step makes the elapsed time negative; that click is a single one.
+        if (e.id.equals(lastLayerClick) && elapsed >= 0 && elapsed < DOUBLE_CLICK_MS) {
             COLLAPSED.remove("layout");
             pendingFocus = "el.id";
             doc.select(e.id, false);
@@ -3339,7 +3343,9 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         if ((dx != 0 || dy != 0) && !doc.selection().isEmpty()) {
             // Schnelle Pfeil-Folgen ergeben einen Undo-Schritt
             long now = System.currentTimeMillis();
-            if (now - lastNudge > 800) doc.checkpoint();
+            long elapsed = now - lastNudge;
+            // A backwards clock step makes the elapsed time negative; start a new undo step then.
+            if (elapsed < 0 || elapsed > 800) doc.checkpoint();
             lastNudge = now;
             warnLocked(doc.blockedBy(EditPolicy.LAYOUT));
             doc.moveSelected(dx, dy);
