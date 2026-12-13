@@ -1,7 +1,9 @@
 package io.zfzfg.mygui.server;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonParser;
 import io.zfzfg.mygui.api.ValueContext;
 import io.zfzfg.mygui.common.Limits;
@@ -525,6 +527,69 @@ class MenuKeyServerTest {
         assertTrue(t.server.menuKeys().isBroken(MenuKey.GUI, "a33"));
         assertEquals(Limits.MAX_MENU_KEYS, t.server.menuKeys().bindings().size());
         assertEquals("{\"schema\":1,\"key\":\"key.keyboard.7\",\"modifiers\":[]}", Files.readString(gui.resolve("a33.json")));
+    }
+
+    @Test
+    void nonArrayModifiersInKeysSetAreRefusedAndStoreNothing() throws Exception {
+        TestServer t = new TestServer(temp);
+        save(t, "shop", "Shop");
+        t.platform.perms.add(Permissions.MANAGE);
+        t.hello();
+
+        // A present modifiers field that is no array must not silently drop the intended modifiers and store a plain chord.
+        List<JsonObject> refused = new ArrayList<>();
+        for (var modifiers : List.of(new JsonPrimitive("shift"), new JsonPrimitive(3),
+                new JsonObject(), JsonNull.INSTANCE)) {
+            JsonObject packet = new JsonObject();
+            packet.addProperty("kind", "gui");
+            packet.addProperty("id", "shop");
+            packet.addProperty("key", "key.keyboard.r");
+            packet.add("modifiers", modifiers);
+            refused.add(packet);
+        }
+        for (JsonObject packet : refused) {
+            int syncs = count(t, Protocol.KEYS_SYNC);
+            t.receive(Protocol.KEYS_SET, packet);
+            assertEquals("mygui.key.bad_key", t.last().str("key"), packet.toString());
+            assertEquals(syncs, count(t, Protocol.KEYS_SYNC), "a refused packet broadcasts nothing: " + packet);
+            assertNull(t.server.menuKeys().get(MenuKey.GUI, "shop"), packet.toString());
+            assertFalse(Files.exists(temp.resolve("keys/gui/shop.json")), packet.toString());
+        }
+
+        // Absent modifiers keep meaning a plain chord, as today.
+        JsonObject plain = new JsonObject();
+        plain.addProperty("kind", "gui");
+        plain.addProperty("id", "shop");
+        plain.addProperty("key", "key.keyboard.r");
+        t.receive(Protocol.KEYS_SET, plain);
+        assertEquals(Protocol.KEYS_SYNC, t.last().type());
+        assertEquals(new MenuKey.Chord("key.keyboard.r", List.of(), false),
+                t.server.menuKeys().get(MenuKey.GUI, "shop").chord());
+
+        // A valid modifiers array behaves as today.
+        JsonObject shifted = new JsonObject();
+        shifted.addProperty("kind", "gui");
+        shifted.addProperty("id", "shop");
+        shifted.addProperty("key", "key.keyboard.r");
+        JsonArray mods = new JsonArray();
+        mods.add("shift");
+        shifted.add("modifiers", mods);
+        t.receive(Protocol.KEYS_SET, shifted);
+        assertEquals(Protocol.KEYS_SYNC, t.last().type());
+        assertEquals(List.of("shift"), t.server.menuKeys().get(MenuKey.GUI, "shop").chord().modifiers());
+
+        // A later non-array packet leaves the stored binding untouched.
+        int syncs = count(t, Protocol.KEYS_SYNC);
+        JsonObject again = new JsonObject();
+        again.addProperty("kind", "gui");
+        again.addProperty("id", "shop");
+        again.addProperty("key", "key.keyboard.t");
+        again.addProperty("modifiers", "ctrl");
+        t.receive(Protocol.KEYS_SET, again);
+        assertEquals("mygui.key.bad_key", t.last().str("key"));
+        assertEquals(syncs, count(t, Protocol.KEYS_SYNC));
+        assertEquals(new MenuKey.Chord("key.keyboard.r", List.of("shift"), false),
+                t.server.menuKeys().get(MenuKey.GUI, "shop").chord());
     }
 
     @Test

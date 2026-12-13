@@ -115,6 +115,11 @@ final class MenuKeyRequests {
             server.error(session.player, env, "mygui.key.not_published");
             return;
         }
+        // arr() reads any non-array as empty, so a present non-array must be refused instead of stored as a plain chord
+        if (env.body().has("modifiers") && !env.body().get("modifiers").isJsonArray()) {
+            server.error(session.player, env, "mygui.key.bad_key", "");
+            return;
+        }
         List<String> modifiers = new ArrayList<>();
         for (JsonElement item : env.arr("modifiers")) {
             if (item == null || !item.isJsonPrimitive()) {
