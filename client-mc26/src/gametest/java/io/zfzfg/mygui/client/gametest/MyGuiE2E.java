@@ -108,6 +108,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         brokenTexture(ctx);
         lookSurvivesPreview(ctx);
         shortcuts(ctx);
+        rightClickDoesNotPressUiButtons(ctx);
         listPopupStartsOnTheSelectedOption(ctx);
         suggestPopupStaysOnScreen(ctx);
         fieldEditsUndoApart(ctx);
@@ -874,6 +875,58 @@ public class MyGuiE2E implements FabricClientGameTest {
         key(ctx, InputConstants.KEY_RETURN, 13, 0);
         if (ctx.computeOnClient(mc -> mc.gui.screen() instanceof EditorScreen))
             throw new AssertionError("Enter did not confirm the discard dialog");
+    }
+
+    /**
+     * Right- and middle-clicks must not press Ui buttons or regions: every button (toolbar,
+     * inspector Duplicate/Delete, layer hide/lock, ConfirmDialog confirm) registers through
+     * Ui.click, and the right button is the canvas context-menu gesture, so an exploratory
+     * right-click must never run an action. Regression: Ui.click accepted any mouse button.
+     */
+    private void rightClickDoesNotPressUiButtons(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> {
+            Ui ui = new Ui();
+            int[] presses = {0};
+            ui.begin(null, 0, 0);
+            ui.region(10, 10, 100, 20, e -> presses[0]++);
+            ui.end();
+            for (int button : new int[]{InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.MOUSE_BUTTON_MIDDLE}) {
+                if (ui.click(new MouseButtonEvent(20, 15, new MouseButtonInfo(button, 0))))
+                    throw new AssertionError("Ui.click consumed a non-left click on a region");
+                if (presses[0] != 0)
+                    throw new AssertionError("Ui.click ran a region on a non-left click");
+            }
+            if (!ui.click(new MouseButtonEvent(20, 15, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0))))
+                throw new AssertionError("Ui.click no longer accepts a left click on a region");
+            if (presses[0] != 1)
+                throw new AssertionError("left click did not run the region: " + presses[0]);
+        });
+        // Through a real screen: a right-click on a drawn button must not open its popup,
+        // the left click still does (same button the skin popup test presses).
+        ctx.runOnClient(mc -> mc.gui.setScreen(new EditorSettingsScreen(new TitleScreen())));
+        ctx.waitTicks(5);
+        try {
+            ctx.runOnClient(mc -> {
+                Screen s = mc.gui.screen();
+                int formX = ((Number) readField(s, "formX")).intValue();
+                int formW = ((Number) readField(s, "formW")).intValue();
+                int canvasRowY = ((Number) readField(s, "canvasRowY")).intValue();
+                int y = canvasRowY + 125 + 7;
+                int x = formX + 92 + (formW - 92) / 2;
+                for (int button : new int[]{InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.MOUSE_BUTTON_MIDDLE}) {
+                    s.mouseClicked(new MouseButtonEvent(x, y, new MouseButtonInfo(button, 0)), false);
+                    if (readField(s, "popup") != null)
+                        throw new AssertionError("a non-left click pressed the skin button");
+                }
+                s.mouseClicked(new MouseButtonEvent(x, y, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), false);
+                Object popup = readField(s, "popup");
+                if (popup == null || !popup.getClass().getSimpleName().equals("ListPopup"))
+                    throw new AssertionError("a left click no longer presses the skin button: " + popup);
+            });
+        } finally {
+            ctx.runOnClient(mc -> mc.gui.setScreen(null));
+            ctx.waitTicks(3);
+        }
     }
 
     /**

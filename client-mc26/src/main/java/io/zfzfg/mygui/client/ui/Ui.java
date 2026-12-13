@@ -1,5 +1,6 @@
 package io.zfzfg.mygui.client.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import io.zfzfg.mygui.client.core.Theme;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -67,6 +68,9 @@ public final class Ui {
 
     /** @return true, wenn eine Fläche den Klick angenommen hat */
     public boolean click(MouseButtonEvent e) {
+        // Only the left button presses: the right button is the canvas context-menu gesture,
+        // so it (and the middle button) must never run a button, least of all a destructive one.
+        if (e.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
         int top = -1;
         Hit found = null;
         for (Hit h : hits) {
