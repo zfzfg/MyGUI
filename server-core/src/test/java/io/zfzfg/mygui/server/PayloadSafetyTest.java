@@ -3,9 +3,11 @@ package io.zfzfg.mygui.server;
 import io.zfzfg.mygui.api.OpenResult;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.common.GuiCodec;
+import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.protocol.Envelope;
+import io.zfzfg.mygui.common.protocol.EnvelopeCodec;
 import io.zfzfg.mygui.common.protocol.Protocol;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,6 +64,43 @@ class PayloadSafetyTest {
         t.platform.failRunnableCommands = false;
         t.receive(Protocol.EDITOR_LIST, new JsonObject());
         assertEquals(Protocol.EDITOR_LIST_RESULT, t.last().type());
+    }
+
+    @Test
+    void oversizedGuiOpenIsRefusedInsteadOfSent() throws Exception {
+        // Stored texts stay within the validator limits (32 tokens = 256 chars); each token resolves to 256 chars server-side,
+        // so the inflated player view passes the clientbound limit while the gzipped wire stays tiny.
+        t.platform.papiActive = true;
+        t.platform.papiValues.put("a", "x".repeat(Limits.MAX_TEXT_LENGTH));
+        String text = "{papi:a}".repeat(Limits.MAX_TEXT_LENGTH / "{papi:a}".length());
+        StringBuilder elements = new StringBuilder();
+        elements.append("{\"id\":\"btn\",\"type\":\"button\",\"rect\":{\"x\":0,\"y\":0,\"w\":10,\"h\":10},\"text\":\"Go\","
+                + "\"action\":{\"type\":\"run_console\",\"command\":\"say hi\"}}");
+        for (int i = 0; i < 200; i++) {
+            elements.append(",{\"id\":\"l").append(i).append("\",\"type\":\"label\",\"rect\":{\"x\":0,\"y\":").append(i % 100)
+                    .append(",\"w\":10,\"h\":10},\"text\":\"").append(text).append("\"}");
+        }
+        Files.createDirectories(dir.resolve("guis"));
+        Files.writeString(dir.resolve("guis/big.json"), "{\"schema\":" + GuiDefinition.SCHEMA
+                + ",\"id\":\"big\",\"size\":{\"w\":512,\"h\":320},\"elements\":[" + elements + "]}");
+        t.server.reload(Map.of());
+
+        OpenResult result = t.server.openGui(TestServer.PLAYER, "big", false);
+
+        for (byte[] raw : t.platform.sent) {
+            assertDoesNotThrow(() -> EnvelopeCodec.decode(raw, Limits.MAX_CLIENTBOUND_PACKET));
+        }
+        assertEquals(Protocol.ERROR, t.last().type());
+        assertEquals("mygui.error.internal", t.last().str("key"));
+        assertNotEquals(OpenResult.OK, result);
+        assertTrue(t.platform.warnings.stream().anyMatch(w -> w.contains("big")), () -> t.platform.warnings.toString());
+
+        // The client never received the GUI, so clicks for it must not run anything.
+        JsonObject click = new JsonObject();
+        click.addProperty("gui", "big");
+        click.addProperty("element", "btn");
+        t.receive(Protocol.GUI_CLICK, click);
+        assertTrue(t.platform.console.isEmpty(), () -> t.platform.console.toString());
     }
 
     @Test

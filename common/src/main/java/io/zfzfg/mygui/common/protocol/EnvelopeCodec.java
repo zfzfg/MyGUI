@@ -31,12 +31,32 @@ public final class EnvelopeCodec {
     private EnvelopeCodec() {}
 
     public static byte[] encode(Envelope env) {
+        return frame(jsonBytes(env));
+    }
+
+    /**
+     * Encodes like {@link #encode(Envelope)} and refuses anything the receiving decode would refuse:
+     * the inflated JSON over {@code maxInflatedBytes} or the framed packet over {@code maxPacketBytes}.
+     * The inflated check matters because gzip can make a huge packet tiny on the wire.
+     */
+    public static byte[] encode(Envelope env, int maxInflatedBytes, int maxPacketBytes) throws ProtocolException {
+        byte[] json = jsonBytes(env);
+        if (json.length > maxInflatedBytes) throw new ProtocolException("inflated packet too large");
+        byte[] out = frame(json);
+        if (out.length > maxPacketBytes) throw new ProtocolException("packet too large: " + out.length);
+        return out;
+    }
+
+    private static byte[] jsonBytes(Envelope env) {
         JsonObject root = new JsonObject();
         root.addProperty("p", env.protocol());
         root.addProperty("t", env.type());
         if (env.id() != null) root.addProperty("id", env.id());
         root.add("body", env.body());
-        byte[] json = WIRE.toJson(root).getBytes(StandardCharsets.UTF_8);
+        return WIRE.toJson(root).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static byte[] frame(byte[] json) {
         boolean gzip = json.length >= GZIP_THRESHOLD;
         byte[] payload = gzip ? gzip(json) : json;
         byte[] out = new byte[payload.length + 1];

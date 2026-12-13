@@ -234,6 +234,22 @@ class CommonTest {
     }
 
     @Test
+    void boundedEncodeRefusesByInflatedAndByWireSize() throws Exception {
+        JsonObject big = new JsonObject();
+        big.addProperty("text", "a".repeat(100_000));
+        Envelope env = Envelope.of(Protocol.GUI_OPEN, big);
+        // The wire stays tiny under gzip, but the inflated JSON is over the limit.
+        assertThrows(EnvelopeCodec.ProtocolException.class,
+                () -> EnvelopeCodec.encode(env, 1000, Limits.MAX_CLIENTBOUND_PACKET));
+        assertThrows(EnvelopeCodec.ProtocolException.class,
+                () -> EnvelopeCodec.encode(env, Limits.MAX_INFLATED_BYTES, 100));
+        Envelope back = EnvelopeCodec.decode(
+                EnvelopeCodec.encode(env, Limits.MAX_INFLATED_BYTES, Limits.MAX_CLIENTBOUND_PACKET),
+                Limits.MAX_CLIENTBOUND_PACKET);
+        assertEquals(100_000, back.str("text").length());
+    }
+
+    @Test
     void envelopeReadersRefuseWrongTypes() {
         JsonObject body = new JsonObject();
         body.addProperty("name", "shop");

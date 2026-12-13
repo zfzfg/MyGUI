@@ -315,22 +315,35 @@ public final class MyGuiServer {
         return openGui(player, guiId, checkPermission, Map.of());
     }
 
+    /** Internal open result. {@code TOO_LARGE} means the error packet is already on its way, so packet callers send no second one. */
+    enum OpenOutcome { OK, TOO_LARGE, NO_MOD, NOT_FOUND, NOT_RELEASED, NO_PERMISSION }
+
     /** @param params already checked by {@link #checkedParams}. Stay on the server, see {@code Session.params}. */
     OpenResult openGui(UUID player, String guiId, boolean checkPermission, Map<String, String> params) {
+        // The public API has no result for a packet the client would refuse; the error packet already told the player.
+        return switch (attemptOpen(player, guiId, checkPermission, params)) {
+            case OK -> OpenResult.OK;
+            case NO_MOD -> OpenResult.NO_MOD;
+            case NOT_FOUND, TOO_LARGE -> OpenResult.NOT_FOUND;
+            case NOT_RELEASED -> OpenResult.NOT_RELEASED;
+            case NO_PERMISSION -> OpenResult.NO_PERMISSION;
+        };
+    }
+
+    OpenOutcome attemptOpen(UUID player, String guiId, boolean checkPermission, Map<String, String> params) {
         Session session = sessions.get(player);
         if (session == null || !session.hasMod) {
             platform.message(player, "no_mod");
-            return OpenResult.NO_MOD;
+            return OpenOutcome.NO_MOD;
         }
         GuiDefinition live = liveGui(guiId);
         if (live == null) {
             if (versions.has(guiId) && versions.releasedNumber(guiId) == null)
-                return canVersions(player) ? OpenResult.NOT_RELEASED : OpenResult.NOT_FOUND;
-            return OpenResult.NOT_FOUND;
+                return canVersions(player) ? OpenOutcome.NOT_RELEASED : OpenOutcome.NOT_FOUND;
+            return OpenOutcome.NOT_FOUND;
         }
-        if (checkPermission && !mayOpen(player, guiId)) return OpenResult.NO_PERMISSION;
-        sendOpen(session, live, true, !checkPermission, false, 0, params);
-        return OpenResult.OK;
+        if (checkPermission && !mayOpen(player, guiId)) return OpenOutcome.NO_PERMISSION;
+        return sendOpen(session, live, true, !checkPermission, false, 0, params) ? OpenOutcome.OK : OpenOutcome.TOO_LARGE;
     }
 
     /**
@@ -1067,11 +1080,14 @@ public final class MyGuiServer {
 
     /** Opens a GUI for a click and tells the player when that fails. */
     private boolean openFromClick(Session session, Envelope env, String target, Map<String, String> params) {
-        OpenResult result = openGui(session.player, target, true, params);
-        if (result == OpenResult.NO_PERMISSION) error(session.player, env, "mygui.error.no_permission");
-        else if (result == OpenResult.NOT_RELEASED) error(session.player, env, "mygui.error.gui_not_released", target);
-        else if (result == OpenResult.NOT_FOUND) error(session.player, env, "mygui.error.gui_not_found", String.valueOf(target));
-        return result == OpenResult.OK;
+        OpenOutcome outcome = attemptOpen(session.player, target, true, params);
+        switch (outcome) {
+            case NO_PERMISSION -> error(session.player, env, "mygui.error.no_permission");
+            case NOT_RELEASED -> error(session.player, env, "mygui.error.gui_not_released", target);
+            case NOT_FOUND -> error(session.player, env, "mygui.error.gui_not_found", String.valueOf(target));
+            default -> { }
+        }
+        return outcome == OpenOutcome.OK;
     }
 
     /** A plugin function. Everything the click path checks has passed already, the handler still checks its own objects. */
@@ -2292,7 +2308,8 @@ public final class MyGuiServer {
         return guis.get(guiId).orElse(null);
     }
 
-    private void sendOpen(Session session, GuiDefinition full, boolean assign, boolean byServer, boolean preview, int version, Map<String, String> params) {
+    /** @return whether the client received the GUI. A packet over the clientbound limits is refused before the session changes. */
+    private boolean sendOpen(Session session, GuiDefinition full, boolean assign, boolean byServer, boolean preview, int version, Map<String, String> params) {
         Map<String, List<Map<String, String>>> listData = new HashMap<>();
         Set<String> bindDisabled = preview ? null : new HashSet<>();
         GuiDefinition view = preview
@@ -2308,6 +2325,19 @@ public final class MyGuiServer {
             body.addProperty("preview", true);
             body.addProperty("version", version);
         }
+        byte[] wire;
+        try {
+            wire = EnvelopeCodec.encode(Envelope.of(Protocol.GUI_OPEN, body), Limits.MAX_INFLATED_BYTES, Limits.MAX_CLIENTBOUND_PACKET);
+        } catch (EnvelopeCodec.ProtocolException e) {
+            platform.logger().warning("GUI " + full.id + " for " + platform.name(session.player)
+                    + " is too large to send (" + e.getMessage() + "), not opening");
+            JsonObject errorBody = new JsonObject();
+            errorBody.addProperty("key", "mygui.error.internal");
+            errorBody.add("args", new JsonArray());
+            send(session.player, Envelope.of(Protocol.ERROR, errorBody));
+            return false;
+        }
+        platform.send(session.player, wire);
         if (assign) {
             session.openGui = full.id;
             session.params = params;
@@ -2328,7 +2358,7 @@ public final class MyGuiServer {
                 session.nextRefreshTime = 0;
             }
         }
-        send(session.player, Envelope.of(Protocol.GUI_OPEN, body));
+        return true;
     }
 
     /**
@@ -2573,7 +2603,11 @@ public final class MyGuiServer {
     }
 
     void send(UUID player, Envelope env) {
-        platform.send(player, EnvelopeCodec.encode(env));
+        try {
+            platform.send(player, EnvelopeCodec.encode(env, Limits.MAX_INFLATED_BYTES, Limits.MAX_CLIENTBOUND_PACKET));
+        } catch (EnvelopeCodec.ProtocolException e) {
+            platform.logger().warning("Dropped oversized packet for " + platform.name(player) + " (" + env.type() + "): " + e.getMessage());
+        }
     }
 
     void error(UUID player, Envelope request, String key, Object... args) {

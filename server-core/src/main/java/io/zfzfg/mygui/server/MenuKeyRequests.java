@@ -3,7 +3,6 @@ package io.zfzfg.mygui.server;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import io.zfzfg.mygui.api.OpenResult;
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.MenuKey;
 import io.zfzfg.mygui.common.model.GuiDefinition;
@@ -14,6 +13,7 @@ import io.zfzfg.mygui.server.storage.KeyBindingStore;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -163,14 +163,14 @@ final class MenuKeyRequests {
             return;
         }
         if (MenuKey.GUI.equals(kind)) {
-            OpenResult result = server.openGui(session.player, id, true);
-            if (result == OpenResult.OK) return;
-            String key = switch (result) {
+            MyGuiServer.OpenOutcome outcome = server.attemptOpen(session.player, id, true, Map.of());
+            if (outcome == MyGuiServer.OpenOutcome.OK || outcome == MyGuiServer.OpenOutcome.TOO_LARGE) return;
+            String key = switch (outcome) {
                 case NOT_FOUND -> "mygui.error.gui_not_found";
                 case NOT_RELEASED -> "mygui.error.gui_not_released";
                 case NO_PERMISSION -> "mygui.error.no_permission";
                 case NO_MOD -> "mygui.error.no_mod";
-                case OK -> null;
+                case OK, TOO_LARGE -> null;
             };
             server.error(session.player, env, key, id);
             return;
