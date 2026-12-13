@@ -130,9 +130,27 @@ class MenuKeyTest {
         MenuKey.Chord plain = MenuKey.fromJson(JsonParser.parseString("{\"key\":\"key.keyboard.r\",\"modifiers\":null,\"force\":null}").getAsJsonObject());
         assertEquals(List.of(), plain.modifiers());
         assertFalse(plain.force());
-        assertFalse(MenuKey.fromJson(JsonParser.parseString("{\"key\":\"key.keyboard.r\",\"force\":{\"a\":true}}").getAsJsonObject()).force());
+        assertNull(MenuKey.fromJson(JsonParser.parseString("{\"key\":\"key.keyboard.r\",\"force\":{\"a\":true}}").getAsJsonObject()));
         assertFalse(MenuKey.toJson(MenuKey.parse("r").chord()).has("force"));
         assertTrue(MenuKey.toJson(MenuKey.chord(null, null, true)).get("key").isJsonNull());
+    }
+
+    @Test
+    void wrongTypedForceKeyAndModifierValuesAreRejected() {
+        assertNull(MenuKey.fromJson(JsonParser.parseString("{\"key\":\"key.keyboard.r\",\"force\":\"true\"}").getAsJsonObject()));
+        assertNull(MenuKey.fromJson(JsonParser.parseString("{\"key\":\"key.keyboard.r\",\"force\":\"junk\"}").getAsJsonObject()));
+        assertNull(MenuKey.fromJson(JsonParser.parseString("{\"key\":\"key.keyboard.r\",\"force\":1}").getAsJsonObject()));
+        assertNull(MenuKey.fromJson(JsonParser.parseString("{\"key\":\"key.keyboard.r\",\"force\":0}").getAsJsonObject()));
+        assertNull(MenuKey.fromJson(JsonParser.parseString("{\"key\":\"key.keyboard.r\",\"force\":[true]}").getAsJsonObject()));
+        assertNull(MenuKey.fromJson(JsonParser.parseString("{\"key\":null,\"force\":\"true\"}").getAsJsonObject()));
+        assertTrue(MenuKey.fromJson(JsonParser.parseString("{\"key\":\"key.keyboard.r\",\"force\":true}").getAsJsonObject()).force());
+        assertFalse(MenuKey.fromJson(JsonParser.parseString("{\"key\":\"key.keyboard.r\",\"force\":false}").getAsJsonObject()).force());
+        assertFalse(MenuKey.fromJson(JsonParser.parseString("{\"key\":\"key.keyboard.r\"}").getAsJsonObject()).force());
+        assertNull(MenuKey.fromJson(JsonParser.parseString("{\"key\":1}").getAsJsonObject()));
+        assertNull(MenuKey.fromJson(JsonParser.parseString("{\"key\":true}").getAsJsonObject()));
+        assertNull(MenuKey.fromJson(JsonParser.parseString("{\"key\":\"key.keyboard.r\",\"modifiers\":[1]}").getAsJsonObject()));
+        assertNull(MenuKey.fromJson(JsonParser.parseString("{\"key\":\"key.keyboard.r\",\"modifiers\":[true]}").getAsJsonObject()));
+        assertNull(MenuKey.fromJson(JsonParser.parseString("{\"key\":\"key.keyboard.r\",\"modifiers\":[\"shift\",1]}").getAsJsonObject()));
     }
 
     /** A name Minecraft doesn't know made {@code InputConstants.getKey} throw on every client tick. */

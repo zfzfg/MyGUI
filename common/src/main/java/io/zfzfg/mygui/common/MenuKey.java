@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -170,17 +171,25 @@ public final class MenuKey {
     public static Chord fromJson(JsonObject obj) {
         if (obj == null || !obj.has("key")) return null;
         JsonElement raw = obj.get("key");
-        String key = raw == null || raw.isJsonNull() ? null : raw.isJsonPrimitive() ? raw.getAsString() : null;
-        if (raw != null && !raw.isJsonNull() && !raw.isJsonPrimitive()) return null;
+        String key = null;
+        if (raw != null && !raw.isJsonNull()) {
+            if (!(raw instanceof JsonPrimitive p) || !p.isString()) return null;
+            key = p.getAsString();
+        }
         List<String> mods = new ArrayList<>();
         if (obj.has("modifiers") && !obj.get("modifiers").isJsonNull()) {
             if (!obj.get("modifiers").isJsonArray()) return null;
             for (JsonElement item : obj.getAsJsonArray("modifiers")) {
-                if (!item.isJsonPrimitive()) return null;
-                mods.add(item.getAsString());
+                if (!(item instanceof JsonPrimitive p) || !p.isString()) return null;
+                mods.add(p.getAsString());
             }
         }
-        boolean force = obj.has("force") && !obj.get("force").isJsonNull() && obj.get("force").isJsonPrimitive() && obj.get("force").getAsBoolean();
+        // Gson reads "true" as true and 1 as false, so a wrong-typed force must be rejected, not coerced.
+        boolean force = false;
+        if (obj.has("force") && !obj.get("force").isJsonNull()) {
+            if (!(obj.get("force") instanceof JsonPrimitive p) || !p.isBoolean()) return null;
+            force = p.getAsBoolean();
+        }
         return chord(key, mods, force);
     }
 
