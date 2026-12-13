@@ -113,6 +113,8 @@ The GUI `title`, an element's `text`, `tooltip` and `placeholder`, a list's `emp
 
 `"slots": 36` makes a fixed grid: always that many rows, and each data row goes to the position in its `slot` column. Free slots stay empty and can't be clicked. `slots` can't exceed `limit`. A row without a usable or free slot is left out and logged.
 
+A list's `limit` must be 1 to 100, its `rowHeight` 6 to 120, and its `columns`, when set, 1 to 32. When `columns` exceed 1, `columnWidth` is required and must be within 1 to 512; a `columnWidth` given otherwise must also be within 1 to 512. Install rejects values outside these ranges.
+
 A `DataSource` name must start with `<namespace>-`. A null `DataSource`, or a source whose `name()` is null, throws `IllegalArgumentException`. A name that is not a valid id (`[a-z0-9_-]{1,32}`) or does not start with `<namespace>-`, so a foreign name, also throws `IllegalArgumentException`. Registering the same list name again replaces the previous `DataSource` instead of throwing. Override `fetch(ValueContext, limit)` when rows depend on the GUI's parameters. Otherwise `fetch(UUID, limit)` is enough, but it must exist either way. `columns()` tells the editor which `{row.x}` to offer. By default it returns `rank`, `name` and `value`. If `columns()` returns `null` or throws a `RuntimeException`, fails with a `LinkageError` or throws a `StackOverflowError`, the editor offers no row keys for that source and the server logs a warning; other sources are unaffected. Invalid column names are dropped. A `null` entry in `columns()` is filtered out individually, like an invalid name, without a warning, and the other columns are still offered. If `fetch` returns `null` or throws a `RuntimeException`, fails with a `LinkageError` or throws a `StackOverflowError`, the player sees an empty list — the list's `emptyText` if one is set — and the GUI stays whole. Other `Error`s are not caught and propagate. A throw also logs a warning naming the source (`Data source <name> failed: …`); returning `null` shows the empty list without that warning. A `null` row in the returned list is skipped and the remaining rows shift up (in a `slots` grid each remaining row still goes to its `slot` column). Inside a row, entries with a `null` key or a `null` value are dropped and the other entries are kept. Either way the GUI stays whole.
 
 The server itself provides `online_players`, `top_kills`, `top_deaths`, `top_play_time` and `top_jumps`. A GUI may use those names without your plugin registering them, and `GuiCheck` accepts them without a `lists(...)` declaration. Your own sources still need the declaration in `GuiCheck`, and unknown sources are still named.
@@ -214,7 +216,7 @@ One value can drive every mode button, and `gui.id` tells a tab the page it is o
 
 `bind.min` and `bind.max` are for display. `{input.x}` is still checked against the range stored in the GUI, so check the value in your handler when your real limits differ.
 
-`scroll` lists also take `columns` and `columnWidth` for grids, and an `item` in a row may use `{row.x}` as its id.
+`scroll` lists also take `columns` (1 to 32) and `columnWidth` for grids — `columnWidth` is required within 1 to 512 when columns exceed 1 — and an `item` in a row may use `{row.x}` as its id.
 
 ### Unsaved input
 
@@ -249,7 +251,7 @@ extension.installGui(readResource("mygui/tasks.json"), version);
 { "elements": [ ], "editPolicy": { "elements": { "tab_tasks": ["text"] } } }
 ```
 
-The page names it with `"include": [{ "fragment": "nav", "dx": 0, "dy": 0 }]`, up to 16 times. Fragment elements lie below the page's own and move by `dx` and `dy`. A fragment's `editPolicy` can name `elements` and `zones`; only those two are carried over, and any other fields in it are ignored. For `elements`, an entry on the page wins per element, so a fragment entry for an element the page already names is dropped. For `zones`, the fragment's zones are added to the page's zones — duplicates kept — rather than replacing them. Fragments can't include each other. Calling `fragment` again with a name you already used replaces the previous text for that name, so only the latest text is used at install; `GuiCheck.fragment` does the same in unit tests. A null or malformed fragment name, a null fragment text, or a text larger than 512 KiB throws `IllegalArgumentException`, and a refused call stores nothing.
+The page names it with `"include": [{ "fragment": "nav", "dx": 0, "dy": 0 }]`, up to 16 times. Fragment elements lie below the page's own and move by `dx` and `dy`. `dx` and `dy` must be whole numbers within plus or minus 1024 (`-1024` to `1024`; an omitted one counts as 0): install rejects fractional values and absolute values above 1024. A fragment's `editPolicy` can name `elements` and `zones`; only those two are carried over, and any other fields in it are ignored. For `elements`, an entry on the page wins per element, so a fragment entry for an element the page already names is dropped. For `zones`, the fragment's zones are added to the page's zones — duplicates kept — rather than replacing them. Fragments can't include each other. Calling `fragment` again with a name you already used replaces the previous text for that name, so only the latest text is used at install; `GuiCheck.fragment` does the same in unit tests. A null or malformed fragment name, a null fragment text, or a text larger than 512 KiB throws `IllegalArgumentException`, and a refused call stores nothing.
 
 Everything is put in place at install, so a changed fragment counts as an update of each page, and what is stored is a normal GUI. An admin's change to a piece stays on that one page.
 
@@ -304,7 +306,11 @@ When your plugin is gone, the locks end: admins can delete the GUI, and the serv
 | Texts in the file (elements, tooltips, confirmations, feedback) | 256 characters. Longer is rejected at install. |
 | Values and texts from plugin sources and handlers at runtime | 256 characters. Longer values are cut. |
 | Tooltip lines after filling in values | 16 |
-| Rows per list | 100 |
+| List `limit` | 1 to 100 |
+| List `rowHeight` | 6 to 120 |
+| List `columns` | 1 to 32 |
+| List `columnWidth` | Required within 1 to 512 when columns exceed 1 |
+| Fragment `dx` and `dy` | Whole numbers within plus or minus 1024 |
 | Fields one button reads | 8 |
 | Fragments one GUI includes | 16 |
 | `stack` gap and padding | 0 to 64 |
