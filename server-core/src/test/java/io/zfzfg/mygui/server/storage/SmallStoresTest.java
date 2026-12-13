@@ -1041,6 +1041,63 @@ class SmallStoresTest {
     }
 
     @Test
+    void twoBlockedBindingsDoNotStopRemoveGuiAndTheSecondFailureIsSuppressed() throws Exception {
+        Path itemDir = dir.resolve("items");
+        ItemBindingStore store = new ItemBindingStore(itemDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.bind("apple", "shop");
+        store.bind("banana", "shop");
+        store.bind("cherry", "shop");
+        store.bind("date", "bank");
+        Path firstBlocked = itemDir.resolve("apple.json");
+        Path secondBlocked = itemDir.resolve("banana.json");
+        Path cherry = itemDir.resolve("cherry.json");
+        Path date = itemDir.resolve("date.json");
+        block(firstBlocked); // apple sorts before banana, so removeGui meets its failure first
+        block(secondBlocked);
+
+        IOException failure = assertThrows(IOException.class, () -> store.removeGui("shop"),
+                "the failures are thrown only after every binding was attempted");
+        assertEquals(DirectoryNotEmptyException.class, failure.getClass(),
+                "the first blocked binding in sorted order is the thrown failure");
+        assertTrue(String.valueOf(failure.getMessage()).contains(firstBlocked.toString()),
+                "the thrown failure names the first blocked binding: " + failure.getMessage());
+        assertFalse(String.valueOf(failure.getMessage()).contains(secondBlocked.toString()),
+                "the thrown failure does not name the second blocked binding: " + failure.getMessage());
+        assertEquals(1, failure.getSuppressed().length,
+                "the second blocked binding's failure is the only suppressed exception");
+        Throwable suppressed = failure.getSuppressed()[0];
+        assertEquals(DirectoryNotEmptyException.class, suppressed.getClass(),
+                "the suppressed exception is the second blocked binding's failure");
+        assertTrue(String.valueOf(suppressed.getMessage()).contains(secondBlocked.toString()),
+                "the suppressed exception names the second blocked binding: " + suppressed.getMessage());
+        assertFalse(String.valueOf(suppressed.getMessage()).contains(firstBlocked.toString()),
+                "the suppressed exception does not name the first blocked binding: " + suppressed.getMessage());
+
+        assertEquals("shop", store.guiOf("apple"), "the first blocked binding stays in memory");
+        assertEquals("shop", store.guiOf("banana"), "the second blocked binding stays in memory");
+        assertTrue(Files.isDirectory(firstBlocked));
+        assertTrue(Files.isDirectory(secondBlocked));
+        assertNull(store.guiOf("cherry"), "the unblocked binding of the deleted GUI is dropped from memory");
+        assertFalse(Files.exists(cherry), "the unblocked binding of the deleted GUI is dropped from disk");
+        assertEquals("bank", store.guiOf("date"), "the binding of another GUI remains in memory");
+        assertTrue(Files.exists(date), "the binding of another GUI remains on disk");
+        assertEquals(List.of("apple", "banana", "date"), store.materials(),
+                "only the blocked bindings of the deleted GUI and the other GUI's binding remain");
+
+        unblock(firstBlocked);
+        unblock(secondBlocked);
+        store.removeGui("shop");
+        assertNull(store.guiOf("apple"), "a retry after unblocking drops the first blocked binding too");
+        assertNull(store.guiOf("banana"), "a retry after unblocking drops the second blocked binding too");
+        assertFalse(Files.exists(firstBlocked));
+        assertFalse(Files.exists(secondBlocked));
+        assertEquals("bank", store.guiOf("date"), "a retry keeps the binding of another GUI");
+        assertTrue(Files.exists(date));
+        assertEquals(List.of("date"), store.materials());
+    }
+
+    @Test
     void aFailedKeyClearKeepsTheBinding() throws Exception {
         Path keyDir = dir.resolve("keys");
         KeyBindingStore store = new KeyBindingStore(keyDir, Logger.getAnonymousLogger());
