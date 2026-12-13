@@ -113,6 +113,23 @@ class EdgeCaseTest {
     }
 
     @Test
+    void hashUploadIdRoundTrips() throws Exception {
+        // Texture chunks carry the 64-char SHA-256 hash as upload id (server Chunks.split(hash, png), client TextureLoader).
+        byte[] png = new byte[Limits.CHUNK_RAW_BYTES * 2 + 7];
+        new Random(2).nextBytes(png);
+        String hash = Chunks.sha256(png);
+        assertEquals(64, hash.length());
+        List<JsonObject> chunks = new ArrayList<>(Chunks.split(hash, png));
+        java.util.Collections.reverse(chunks);
+        ChunkAssembler assembler = new ChunkAssembler(1, png.length);
+        for (JsonObject c : chunks) {
+            assembler.accept(c.get("upload").getAsString(), c.get("seq").getAsInt(), c.get("total").getAsInt(), c.get("data").getAsString());
+        }
+        assertTrue(assembler.isComplete(hash));
+        assertArrayEquals(png, assembler.complete(hash));
+    }
+
+    @Test
     void uploadsAreSeparateAndExpire() throws Exception {
         AtomicLong clock = new AtomicLong();
         ChunkAssembler assembler = new ChunkAssembler(2, 100, clock::get);
@@ -178,7 +195,7 @@ class EdgeCaseTest {
         assertThrows(ChunkAssembler.ChunkException.class, () -> assembler.accept("a", 0, 3, a), "duplicate");
         assertEquals(0, assembler.openUploads());
         assertThrows(ChunkAssembler.ChunkException.class, () -> assembler.accept(null, 0, 1, a));
-        assertThrows(ChunkAssembler.ChunkException.class, () -> assembler.accept("x".repeat(33), 0, 1, a));
+        assertThrows(ChunkAssembler.ChunkException.class, () -> assembler.accept("x".repeat(65), 0, 1, a));
         assertThrows(ChunkAssembler.ChunkException.class, () -> assembler.accept("a", 0, Limits.MAX_CHUNKS + 1, a));
         assertThrows(ChunkAssembler.ChunkException.class, () -> assembler.accept("a", -1, 1, a));
         assertThrows(ChunkAssembler.ChunkException.class, () -> assembler.accept("a", 1, 1, a));

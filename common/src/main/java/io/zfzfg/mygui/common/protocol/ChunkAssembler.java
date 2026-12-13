@@ -32,7 +32,7 @@ public final class ChunkAssembler {
     /** Nimmt einen Chunk an. Wirft bei jedem Regelverstoß und verwirft dann den ganzen Upload. */
     public synchronized void accept(String uploadId, int seq, int total, String base64) throws ChunkException {
         expire();
-        if (uploadId == null || uploadId.isEmpty() || uploadId.length() > 32) throw new ChunkException("invalid upload id");
+        if (uploadId == null || uploadId.isEmpty() || uploadId.length() > 64) throw new ChunkException("invalid upload id");
         if (total < 1 || total > Limits.MAX_CHUNKS) throw fail(uploadId, "invalid total");
         if (seq < 0 || seq >= total) throw fail(uploadId, "invalid seq");
         Upload u = uploads.get(uploadId);
