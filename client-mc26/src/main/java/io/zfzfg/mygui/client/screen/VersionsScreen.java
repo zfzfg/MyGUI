@@ -4,6 +4,7 @@ import io.zfzfg.mygui.client.ui.EditorLook;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.client.core.Theme;
+import io.zfzfg.mygui.client.core.VersionsRowLayout;
 import io.zfzfg.mygui.client.net.ClientSession;
 import io.zfzfg.mygui.client.ui.ConfirmDialog;
 import io.zfzfg.mygui.client.ui.Popup;
@@ -16,6 +17,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -61,13 +63,14 @@ public final class VersionsScreen extends Screen implements ClientSession.Listen
             ui.button(8, 24, 150, 14, Tr.c("mygui.versions.delete_old"), Ui.Kind.DANGER, old > 0, null, () -> confirmOld(old));
         }
         if (rows.isEmpty()) ui.text(Tr.c("mygui.versions.none"), 8, 48, Theme.TEXT_DISABLED);
-        contentHeight = rows.isEmpty() ? 0 : rows.size() * 34 + 2;
+        VersionsRowLayout.Layout layout = VersionsRowLayout.layout(width, widestButtonWidths(), textsRight());
+        contentHeight = VersionsRowLayout.contentHeight(rows.size(), layout);
         scroll = Math.max(0, Math.min(scroll, Math.max(0, contentHeight - Math.max(0, height - 44))));
         int y = 48 - scroll;
         g.enableScissor(0, 44, width, height);
         for (JsonObject row : rows) {
-            if (y + 32 > 44 && y < height) drawRow(row, y);
-            y += 34;
+            if (y + layout.rowHeight() > 44 && y < height) drawRow(row, y, layout);
+            y += layout.rowStep();
         }
         g.disableScissor();
         if (popup != null) {
@@ -79,7 +82,7 @@ public final class VersionsScreen extends Screen implements ClientSession.Listen
         Toasts.render(g);
     }
 
-    private void drawRow(JsonObject row, int y) {
+    private void drawRow(JsonObject row, int y, VersionsRowLayout.Layout layout) {
         int version = row.get("v").getAsInt();
         boolean live = row.has("released") && row.get("released").getAsBoolean();
         String message = row.has("message") ? row.get("message").getAsString() : Tr.s("mygui.versions.none");
@@ -88,22 +91,71 @@ public final class VersionsScreen extends Screen implements ClientSession.Listen
         JsonObject changes = row.has("changes") && row.get("changes").isJsonObject() ? row.getAsJsonObject("changes") : new JsonObject();
         int changed = changes.has("changed") ? changes.get("changed").getAsInt() : 0;
         int commands = changes.has("commands") ? changes.get("commands").getAsInt() : 0;
-        ui.g.fill(6, y, width - 6, y + 32, Theme.SURFACE);
-        ui.g.outline(6, y, width - 12, 32, live ? Theme.ACCENT : Theme.LINE);
+        ui.g.fill(6, y, width - 6, y + layout.rowHeight(), Theme.SURFACE);
+        ui.g.outline(6, y, width - 12, layout.rowHeight(), live ? Theme.ACCENT : Theme.LINE);
         ui.text("v" + version + "  " + ui.clip(message, 220), 12, y + 4, Theme.TEXT);
         if (live) ui.text(Tr.s("mygui.versions.released"), 240, y + 4, Theme.ACCENT);
         ui.text(ui.clip(who + "  " + when, 220), 12, y + 16, Theme.TEXT_MUTED);
         ui.text(Tr.c("mygui.versions.changes", changed, commands), 240, y + 16, Theme.TEXT_DISABLED);
-        int x = width - 250;
-        ui.button(x, y + 14, 52, 14, Tr.c("mygui.versions.view"), Ui.Kind.NORMAL, true, null, () -> view(version));
-        if (ClientSession.isCreator()) {
-            ui.button(x + 56, y + 14, 78, 14, Tr.c("mygui.versions.restore"), Ui.Kind.GHOST, true, null, () -> restore(version));
+        boolean creator = ClientSession.isCreator();
+        boolean showDelete = !live && (creator || ClientSession.canManage());
+        Component viewLabel = Tr.c("mygui.versions.view");
+        Component restoreLabel = Tr.c("mygui.versions.restore");
+        Component releaseLabel = Tr.c("mygui.versions.release");
+        Component deleteLabel = Tr.c("mygui.versions.delete");
+        int viewW = buttonWidth(viewLabel);
+        int restoreW = creator ? buttonWidth(restoreLabel) : 0;
+        int releaseW = creator ? buttonWidth(releaseLabel) : 0;
+        int deleteW = showDelete ? buttonWidth(deleteLabel) : 0;
+        int[] widths = showDelete
+                ? (creator ? new int[] {viewW, restoreW, releaseW, deleteW} : new int[] {viewW, deleteW})
+                : (creator ? new int[] {viewW, restoreW, releaseW} : new int[] {viewW});
+        int x = VersionsRowLayout.startX(width, VersionsRowLayout.totalWidth(widths));
+        int buttonY = y + layout.buttonY();
+        ui.button(x, buttonY, viewW, 14, viewLabel, Ui.Kind.NORMAL, true, null, () -> view(version));
+        x += viewW + VersionsRowLayout.GAP;
+        if (creator) {
+            ui.button(x, buttonY, restoreW, 14, restoreLabel, Ui.Kind.GHOST, true, null, () -> restore(version));
+            x += restoreW + VersionsRowLayout.GAP;
             boolean oldBase = row.has("oldBase") && row.get("oldBase").getAsBoolean();
-            ui.button(x + 138, y + 14, 56, 14, Tr.c("mygui.versions.release"), Ui.Kind.PRIMARY, !live && !oldBase,
+            ui.button(x, buttonY, releaseW, 14, releaseLabel, Ui.Kind.PRIMARY, !live && !oldBase,
                     oldBase ? Tr.c("mygui.versions.old_base") : null, () -> confirmRelease(version));
+            x += releaseW + VersionsRowLayout.GAP;
         }
-        if (!live && (ClientSession.isCreator() || ClientSession.canManage()))
-            ui.button(x + 198, y + 14, 44, 14, Tr.c("mygui.versions.delete"), Ui.Kind.DANGER, true, null, () -> confirmDelete(version));
+        if (showDelete)
+            ui.button(x, buttonY, deleteW, 14, deleteLabel, Ui.Kind.DANGER, true, null, () -> confirmDelete(version));
+    }
+
+    /** Label width plus padding, like the GUI list, so DE and EN texts are never clipped. */
+    private int buttonWidth(Component label) {
+        return font.width(label) + 12;
+    }
+
+    /** Buttons of the widest row the current rights can show; all rows share one height. */
+    private int[] widestButtonWidths() {
+        List<Integer> widths = new ArrayList<>();
+        widths.add(buttonWidth(Tr.c("mygui.versions.view")));
+        if (ClientSession.isCreator()) {
+            widths.add(buttonWidth(Tr.c("mygui.versions.restore")));
+            widths.add(buttonWidth(Tr.c("mygui.versions.release")));
+        }
+        if (ClientSession.isCreator() || ClientSession.canManage())
+            widths.add(buttonWidth(Tr.c("mygui.versions.delete")));
+        return widths.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    /** Right end of the texts on the button line, over all rows shown. */
+    private int textsRight() {
+        int right = 12 + 220;
+        for (JsonObject row : rows) {
+            JsonObject changes = row.has("changes") && row.get("changes").isJsonObject() ? row.getAsJsonObject("changes") : new JsonObject();
+            int changed = changes.has("changed") ? changes.get("changed").getAsInt() : 0;
+            int commands = changes.has("commands") ? changes.get("commands").getAsInt() : 0;
+            right = Math.max(right, 240 + font.width(Tr.c("mygui.versions.changes", changed, commands)));
+            if (row.has("released") && row.get("released").getAsBoolean())
+                right = Math.max(right, 240 + font.width(Tr.s("mygui.versions.released")));
+        }
+        return right;
     }
 
     private int countOld() {
