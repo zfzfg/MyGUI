@@ -2,6 +2,7 @@ package io.zfzfg.mygui.server.storage;
 
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.MenuKey;
+import io.zfzfg.mygui.common.ProvidedGuiMerge;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.server.RateLimiter;
 import org.junit.jupiter.api.Test;
@@ -518,6 +519,27 @@ class SmallStoresTest {
         assertFalse(store.known("shop"), "a retry after unblocking deletes both files");
         assertFalse(Files.exists(base));
         assertFalse(Files.exists(meta));
+    }
+
+    @Test
+    void notesFromGetAfterLoadAllCannotBeMutated() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        var note = ProvidedGuiMerge.Note.of("mygui.update.test", "dropped", "header");
+        store.save("shop", providerRaw("shop", "Shop"), "Demo", "1", List.of(note));
+        assertThrows(UnsupportedOperationException.class,
+                () -> store.get("shop").orElseThrow().notes().add(note), "the save path already hands out an immutable list");
+
+        ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        assertEquals(List.of(), again.loadAll());
+        var entry = again.get("shop").orElseThrow();
+        assertEquals(1, entry.notes().size());
+        assertEquals("mygui.update.test", entry.notes().getFirst().key());
+        assertEquals(List.of("header"), entry.notes().getFirst().args());
+        assertThrows(UnsupportedOperationException.class, () -> entry.notes().add(note),
+                "a list loaded from disk must not be mutable through get()");
+        assertEquals(1, again.get("shop").orElseThrow().notes().size(), "a rejected add leaves the stored notes unchanged");
     }
 
     @Test

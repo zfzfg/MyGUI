@@ -113,7 +113,7 @@ public final class ProviderStore {
     public synchronized Optional<Entry> get(String id) {
         Entry entry = id == null ? null : entries.get(id);
         if (entry == null) return Optional.empty();
-        return Optional.of(new Entry(entry.owner, entry.sha256, entry.pluginVersion, GuiCodec.copy(entry.base), entry.notes));
+        return Optional.of(new Entry(entry.owner, entry.sha256, entry.pluginVersion, GuiCodec.copy(entry.base), List.copyOf(entry.notes)));
     }
 
     public synchronized boolean isBroken(String id) {
