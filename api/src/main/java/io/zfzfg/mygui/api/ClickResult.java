@@ -19,8 +19,15 @@ public sealed interface ClickResult {
     /** The action did not happen and the text says why. Shown untranslated, with formatting codes and control characters removed and cut at 256 characters; a null text shows as empty. Starts neither feedback nor cooldown. */
     record Error(String text) implements ClickResult {}
 
-    /** Like {@link Error}, and it also marks a field the action read, so the player sees what to fix. The text is handled like {@link Error}'s, and it starts neither feedback nor cooldown. */
-    record FieldError(String elementId, String text) implements ClickResult {}
+    /** Like {@link Error}, and it also marks a field the action read, so the player sees what to fix. The text is handled like {@link Error}'s, and it starts neither feedback nor cooldown. The {@code elementId} must not be null or blank: a null id throws {@link NullPointerException} and a blank id throws {@link IllegalArgumentException} at construction. */
+    record FieldError(String elementId, String text) implements ClickResult {
+        public FieldError {
+            Objects.requireNonNull(elementId, "elementId must not be null");
+            if (elementId.isBlank()) {
+                throw new IllegalArgumentException("elementId must not be blank");
+            }
+        }
+    }
 
     /** Closes the GUI. The button's {@code feedback} and {@code cooldown} also apply; {@code closeAfter} adds nothing, because the GUI is already closed. */
     record Close() implements ClickResult {}
@@ -51,7 +58,7 @@ public sealed interface ClickResult {
         return new Error(text);
     }
 
-    /** Like {@link #error(String)}, and it also marks {@code elementId} when the action read it. The text is handled like {@link #error(String)}'s, and it starts neither feedback nor cooldown. */
+    /** Like {@link #error(String)}, and it also marks {@code elementId} when the action read it. The text is handled like {@link #error(String)}'s, and it starts neither feedback nor cooldown. The {@code elementId} must not be null or blank: a null id throws {@link NullPointerException} and a blank id throws {@link IllegalArgumentException} at construction. */
     static ClickResult fieldError(String elementId, String text) {
         return new FieldError(elementId, text);
     }

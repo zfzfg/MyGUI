@@ -89,7 +89,7 @@ private ClickResult bump(ClickContext click) {
 | `ok()` or `null` | Nothing more. The button's `feedback`, `cooldown` and `closeAfter` apply. |
 | `toast(text)` | Shows the text, and the button's `feedback`, `cooldown` and `closeAfter` also apply. |
 | `error(text)` | The action counts as not done: the text shows, with no cooldown and no feedback. |
-| `fieldError(elementId, text)` | Like `error` (no cooldown and no feedback), and it also marks that field when the action reads it. The field keeps what the player typed. |
+| `fieldError(elementId, text)` | Like `error` (no cooldown and no feedback), and it also marks that field when the action reads it. The field keeps what the player typed. `elementId` must not be null (`NullPointerException`) or blank (`IllegalArgumentException`); both throw at construction. |
 | `close()` | Closes the GUI, and the button's `feedback` and `cooldown` also apply. `closeAfter` adds nothing, because the GUI is already closed. |
 | `open(guiId, params)` | Opens that GUI after its normal access check. On success the button's `feedback` and `cooldown` also apply, but `closeAfter` does not close the GUI just opened. Params that break the limits show a generic error and go to the log. A null `params` map counts as empty. `guiId` must not be null (`NullPointerException`) or blank (`IllegalArgumentException`); both throw at construction. |
 

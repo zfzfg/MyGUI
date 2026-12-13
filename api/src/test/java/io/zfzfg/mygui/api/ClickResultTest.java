@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** {@link ClickResult.Open} copies its params at construction, so a later change to the caller's map cannot change what opens, and rejects a null or blank {@code guiId} at construction. */
+/** {@link ClickResult.Open} copies its params at construction, so a later change to the caller's map cannot change what opens, and rejects a null or blank {@code guiId} at construction. {@link ClickResult.FieldError} likewise rejects a null or blank {@code elementId}, while a well-formed id and a null text stay valid. */
 class ClickResultTest {
 
     @Test
@@ -49,6 +49,35 @@ class ClickResultTest {
         assertThrows(IllegalArgumentException.class, () -> new ClickResult.Open("", null));
         assertThrows(IllegalArgumentException.class, () -> new ClickResult.Open("   ", null));
         assertThrows(IllegalArgumentException.class, () -> new ClickResult.Open("\t", Map.of("crate", "alpha")));
+    }
+
+    @Test
+    void fieldErrorRejectsNullElementId() {
+        assertThrows(NullPointerException.class, () -> ClickResult.fieldError(null, "Taken"));
+        assertThrows(NullPointerException.class, () -> ClickResult.fieldError(null, null));
+        assertThrows(NullPointerException.class, () -> new ClickResult.FieldError(null, "Taken"));
+        assertThrows(NullPointerException.class, () -> new ClickResult.FieldError(null, null));
+    }
+
+    @Test
+    void fieldErrorRejectsBlankElementId() {
+        assertThrows(IllegalArgumentException.class, () -> ClickResult.fieldError("", "Taken"));
+        assertThrows(IllegalArgumentException.class, () -> ClickResult.fieldError("   ", "Taken"));
+        assertThrows(IllegalArgumentException.class, () -> ClickResult.fieldError("\t", null));
+        assertThrows(IllegalArgumentException.class, () -> new ClickResult.FieldError("", "Taken"));
+        assertThrows(IllegalArgumentException.class, () -> new ClickResult.FieldError("   ", null));
+        assertThrows(IllegalArgumentException.class, () -> new ClickResult.FieldError("\t", "Taken"));
+    }
+
+    @Test
+    void fieldErrorKeepsWellFormedIdAndNullText() {
+        var failed = (ClickResult.FieldError) ClickResult.fieldError("name", null);
+        assertEquals("name", failed.elementId());
+        assertEquals(null, failed.text());
+
+        var direct = new ClickResult.FieldError("elsewhere", "Taken");
+        assertEquals("elsewhere", direct.elementId());
+        assertEquals("Taken", direct.text());
     }
 
     @Test
