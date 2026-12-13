@@ -161,7 +161,7 @@ MyGUI/
 - **Gradle 9.8.2, Groovy-DSL**, wie bei den bestehenden Mods.
 - **Kein Shadow/Relocation nötig:** Eigener Code liegt unter `io.zfzfg.mygui.*`. Gson stellen Minecraft und Paper bereits bereit. Die Ausgabe von `common`/`server-core`/`client-common` wird direkt in die Jars kopiert.
 - **Minecraft 26.x ist nicht obfuskiert.** Deshalb braucht es keine Mappings und Loom arbeitet mit Mojang-Namen.
-- **`checkLang`:** Ein Gradle-Task vergleicht die Schlüssel von `en_us.json` und `de_de.json` (Client) und `messages_en.properties`/`messages_de.properties` (Paper). Unterschiede lassen den Build fehlschlagen.
+- **`checkLang`:** Ein Gradle-Task vergleicht die Schlüssel und Platzhalter-Argumente (`%s`/`%d` bzw. `{0}`) von `en_us.json` und `de_de.json` (Client) und `messages_en.properties`/`messages_de.properties` (Paper) und lässt den Build bei Unterschieden fehlschlagen. Er prüft außerdem, dass jeder wörtliche `mygui.*`-Schlüssel im Code in `en_us.json` steht (und jeder im Server-Code verwendete Chat-Schlüssel in `messages_en.properties`), dass die zur Laufzeit gebauten Schlüsselfamilien `mygui.help.<row>`/`mygui.help.<row>.keys`, `mygui.look.from.<from>`, `mygui.source.<source>`, `mygui.prop.<suffix>` und `mygui.placeholder.<key>` in beiden Sprachdateien vorhanden sind, dass alle Texte in `messages_en.properties` und `messages_de.properties` gültige `MessageFormat`-Muster sind, dass jede Berechtigungskonstante aus `Permissions.java` (ohne die auf einen Punkt endenden Familienpräfixe) in `plugin.yml` deklariert ist und dass jede Vorlage in `actions.yml` ein `command:` sowie ein `as: player` oder `as: console` hat.
 - Fertige Jars werden nach dem Build nach `dist/` kopiert.
 
 ---
