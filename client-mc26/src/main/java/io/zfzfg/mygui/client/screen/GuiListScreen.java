@@ -4,6 +4,7 @@ import io.zfzfg.mygui.client.ui.EditorLook;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import io.zfzfg.mygui.client.core.AccessBarLayout;
 import io.zfzfg.mygui.client.core.EditLocks;
 import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.client.net.ClientSession;
@@ -75,7 +76,7 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         if (!searchText.isEmpty()) search.setValue(searchText);
         search.setResponder(v -> scroll = 0);
         addRenderableWidget(search);
-        if (accessGui != null) createExtraField(370, height - 50, 140, Tr.c("mygui.prop.permission"), Limits.MAX_PERMISSION_LENGTH, extraText);
+        if (accessGui != null) createAccessField(extraText);
         else if (duplicateFrom != null) createExtraField(8, height - 36, 160, Tr.c("mygui.prop.gui_id"), 32, extraText);
         if (rows.isEmpty()) ClientSession.request(Protocol.EDITOR_LIST, new JsonObject());
     }
@@ -325,8 +326,7 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         duplicateFrom = null;
         JsonObject access = row.has("access") && row.get("access").isJsonObject() ? row.getAsJsonObject("access") : new JsonObject();
         accessMode = access.has("mode") ? access.get("mode").getAsString() : "all";
-        createExtraField(370, height - 50, 140, Tr.c("mygui.prop.permission"), Limits.MAX_PERMISSION_LENGTH,
-                access.has("permission") ? access.get("permission").getAsString() : null);
+        createAccessField(access.has("permission") ? access.get("permission").getAsString() : null);
     }
 
     private void saveAccess() {
@@ -351,6 +351,12 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         duplicateFrom = id;
         accessGui = null;
         createExtraField(8, height - 36, 160, Tr.c("mygui.prop.gui_id"), 32, id + "_copy");
+    }
+
+    /** At narrow widths the field drops beside Save instead of running off screen (see AccessBarLayout). */
+    private void createAccessField(String value) {
+        var field = AccessBarLayout.field(width, height);
+        createExtraField(field.x(), field.y(), field.w(), Tr.c("mygui.prop.permission"), Limits.MAX_PERMISSION_LENGTH, value);
     }
 
     /** The bar field is a widget at the window bottom, so init recreates it after a resize rebuild. */
