@@ -26,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -38,6 +39,9 @@ class ButtonCommandsTest {
     MyGuiServer server;
     final AtomicLong clock = new AtomicLong(10_000_000);
     int uploads;
+    private static final UUID OTHER = UUID.fromString("00000000-0000-0000-0000-000000000099");
+    private static final UUID CREATOR_ONLY = UUID.fromString("00000000-0000-0000-0000-000000000098");
+    private static final UUID MANAGE_ONLY = UUID.fromString("00000000-0000-0000-0000-000000000097");
 
     @BeforeEach
     void setUp() throws Exception {
@@ -49,6 +53,7 @@ class ButtonCommandsTest {
                 "vip", new ActionWhitelist.Entry("kit vip", false, "group.vip", "Kit")));
         server.onJoin(MyGuiServerTest.P);
         platform.perms.add(Permissions.CREATOR);
+        platform.perms.add(Permissions.MANAGE);
         platform.perms.add(Permissions.COMMAND_CONSOLE);
         platform.perms.add(Permissions.USE_ALL);
         platform.perms.add(Permissions.PUBLIC);
@@ -615,6 +620,51 @@ class ButtonCommandsTest {
         assertEquals(4, server.versions().latestNumber("shop"));
         assertTrue(server.deleteGui(MyGuiServerTest.P, "shop"));
         assertFalse(server.versions().has("shop"));
+    }
+
+    @Test
+    void coreMutatorsRefuseAPlayerWithoutTheRight() throws Exception {
+        platform.permsOf.put(OTHER, java.util.Set.of());
+        platform.permsOf.put(CREATOR_ONLY, java.util.Set.of(Permissions.CREATOR));
+        platform.permsOf.put(MANAGE_ONLY, java.util.Set.of(Permissions.MANAGE));
+        assertNull(save(buttonGui("shop", "buy", command(ActionType.RUN_PLAYER, "warp spawn", null)), true));
+        GuiDefinition draft = server.versions().latest("shop").orElseThrow();
+        draft.title = "Two";
+        assertNull(save(draft, false));
+        draft.title = "Three";
+        assertNull(save(draft, false));
+        assertEquals(3, server.versions().versionCount("shop"));
+        assertEquals(1, server.versions().releasedNumber("shop"));
+
+        assertEquals("mygui.error.no_permission", server.setAccess(OTHER, "shop", "admin", null).key());
+        assertEquals("mygui.error.no_permission", server.setAccess(CREATOR_ONLY, "shop", "admin", null).key(),
+                "the access rule needs manage, creator alone is not enough");
+        assertEquals(GuiAccess.Mode.ALL, server.meta().access("shop").mode());
+
+        assertEquals("mygui.error.no_permission", server.release(OTHER, false, "shop", 2).key());
+        assertEquals("mygui.error.no_permission", server.release(OTHER, true, "shop", 2).key(),
+                "the console flag does not turn a player into the console");
+        assertEquals("mygui.error.no_permission", server.release(MANAGE_ONLY, false, "shop", 2).key());
+        assertEquals(1, server.versions().releasedNumber("shop"));
+
+        assertEquals("mygui.error.no_permission", server.deleteVersions(OTHER, "shop", java.util.List.of(), true).key());
+        assertEquals(3, server.versions().versionCount("shop"));
+
+        assertEquals("mygui.error.no_permission", server.resetGui(OTHER, "shop").key());
+        assertEquals(3, server.versions().versionCount("shop"));
+
+        assertEquals("mygui.error.no_permission", server.removeGui(OTHER, "shop").key());
+        assertFalse(server.deleteGui(OTHER, "shop"));
+        assertTrue(server.guis().has("shop"));
+        assertTrue(server.versions().has("shop"));
+
+        assertNull(server.deleteVersions(MANAGE_ONLY, "shop", java.util.List.of(2), false));
+        assertTrue(server.versions().get("shop", 2).isEmpty());
+
+        assertNull(server.setAccess(null, "shop", "admin", null));
+        assertEquals(GuiAccess.Mode.ADMIN, server.meta().access("shop").mode());
+        assertTrue(server.deleteGui(null, "shop"));
+        assertFalse(server.guis().has("shop"));
     }
 
     @Test

@@ -597,6 +597,7 @@ public final class MyGuiServer {
     }
 
     public CallResult setAccess(UUID actor, String guiId, String mode, String permission) throws IOException {
+        if (actor != null && !isManage(actor)) return CallResult.of("mygui.error.no_permission");
         if (!exists(guiId)) return CallResult.of("mygui.error.gui_not_found", guiId);
         if (meta.isBroken(guiId)) return CallResult.of("mygui.error.storage", guiId);
         GuiAccess access = GuiAccess.parse(mode, permission);
@@ -609,6 +610,7 @@ public final class MyGuiServer {
     }
 
     public CallResult release(UUID actor, boolean console, String guiId, int version) throws IOException {
+        if (actor != null && !isCreator(actor)) return CallResult.of("mygui.error.no_permission");
         Optional<GuiDefinition> gui = versions.get(guiId, version);
         if (gui.isEmpty()) return CallResult.of("mygui.error.gui_not_found", guiId);
         if (providers.isBroken(guiId)) return CallResult.of("mygui.error.provider_broken", guiId);
@@ -629,6 +631,7 @@ public final class MyGuiServer {
     }
 
     public CallResult deleteVersions(UUID actor, String guiId, List<Integer> which, boolean old) throws IOException {
+        if (actor != null && !isCreator(actor) && !isManage(actor)) return CallResult.of("mygui.error.no_permission");
         if (!versions.has(guiId)) return CallResult.of("mygui.error.gui_not_found", guiId);
         if (old) {
             int removed = versions.deleteOld(guiId);
@@ -666,6 +669,7 @@ public final class MyGuiServer {
 
     /** Refuses a GUI whose plugin is running. Without it the GUI is the admin's. If the plugin returns, it installs its file again. */
     public CallResult removeGui(UUID actor, String guiId) throws IOException {
+        if (actor != null && !isCreator(actor) && !isManage(actor)) return CallResult.of("mygui.error.no_permission");
         if (!exists(guiId)) return CallResult.of("mygui.error.gui_not_found", guiId);
         String owner = providers.owner(guiId);
         if (owner != null && ownerActive(owner)) return CallResult.of("mygui.error.gui_provided", owner);
@@ -711,6 +715,7 @@ public final class MyGuiServer {
 
     /** Back to what the plugin ships, as a new released version. Who may open the GUI stays as it is. */
     public CallResult resetGui(UUID actor, String guiId) throws IOException {
+        if (actor != null && !isCreator(actor) && !isManage(actor)) return CallResult.of("mygui.error.no_permission");
         if (providers.isBroken(guiId)) return CallResult.of("mygui.error.provider_broken", guiId);
         ProviderStore.Entry provider = providers.get(guiId).orElse(null);
         if (provider == null) return CallResult.of("mygui.error.gui_not_provided", String.valueOf(guiId));
