@@ -13,6 +13,8 @@ public enum OpenResult {
      * No released GUI with that id exists to open.
      * This includes a GUI that exists in the versions but was never released
      * when the player does not hold {@code mygui.versions}. A player with that right gets {@link #NOT_RELEASED} for the same GUI instead.
+     * It also covers a released GUI the player may open whose {@code gui.open} packet exceeds the client-bound limits:
+     * nothing opens in that case, and the player has already received an error packet instead of the GUI.
      */
     NOT_FOUND,
     /** A released GUI with that id exists, but the player fails its access check and may not open it. */

@@ -43,7 +43,9 @@ public interface MyGuiApi {
      * @return an {@link OpenResult} saying whether the GUI opened and, when it did not, why.
      *         The results come in this order: {@code NO_MOD} first, then {@code NOT_FOUND}/{@code NOT_RELEASED},
      *         then {@code NO_PERMISSION}, then {@code OK}.
-     *         This call sends no chat message for any non-{@code OK} result, so telling the player is the caller's job.
+     *         {@code NOT_FOUND} also covers a released GUI the player may open whose {@code gui.open} packet exceeds the client-bound limits:
+     *         nothing opens in that case, and the player has already received an error packet instead of the GUI.
+     *         This call sends no chat message for any non-{@code OK} result other than that oversized {@code NOT_FOUND} case, so telling the player is otherwise the caller's job.
      *         A null or blank {@code guiId} does not throw: after the parameter check below it returns {@code NOT_FOUND} for a player with the mod (a player without the mod still gets {@code NO_MOD} first), unlike {@link ClickResult#open(String, Map)} where a null or blank id throws at construction
      * @throws IllegalArgumentException when keys or values break the limits. Parameters are validated
      *         first, so this throws before any {@link OpenResult} is returned, also when the result
