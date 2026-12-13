@@ -177,7 +177,7 @@ public final class MenuKeysScreen extends Screen implements ClientSession.Listen
         int by = y + 30;
         boolean clash = row.conflict() != null && !row.replaced();
         ui.button(x, by, 90, 14, Tr.c("mygui.keys.change"), () -> capture(row.kind(), row.id()));
-        if (clash) ui.button(x + 94, by, 140, 14, Tr.c("mygui.keys.force"), () -> force(row));
+        if (clash) ui.button(x + 94, by, 156, 14, Tr.c("mygui.keys.force"), () -> force(row));
         else {
             if (row.personal() != null) ui.button(x + 94, by, 110, 14, Tr.c("mygui.keys.use_server"), () -> drop(row.ref()));
             ui.button(x + (row.personal() == null ? 94 : 208), by, 90, 14, Tr.c("mygui.keys.turn_off"), () -> off(row.ref()));
