@@ -286,7 +286,10 @@ class InputClickTest {
         wider.find("amount").orElseThrow().max = 1_000_000.0;
         Envelope reply = save(wider);
         assertEquals(Protocol.EDITOR_REJECTED, reply.type());
-        assertTrue(reply.body().toString().contains("mygui.validation.console_no_permission"), reply.body().toString());
+        assertEquals(1, reply.arr("issues").size(), reply.body().toString());
+        assertEquals("mygui.validation.console_no_permission",
+                reply.arr("issues").get(0).getAsJsonObject().get("key").getAsString());
+        assertEquals(1, reply.arr("args").get(0).getAsInt(), reply.body().toString());
     }
 
     @Test

@@ -1981,10 +1981,10 @@ public final class MyGuiServer {
             reject(session.player, env, "mygui.error.validation_failed", issues, issues.size());
             return;
         }
-        Set<String> known = knownTuples(gui.id, false);
+        // On release the released-only set covers the latest set, so one check never reports a problem twice.
+        Set<String> known = knownTuples(gui.id, release);
         if (!versions.has(gui.id)) guis.get(gui.id).ifPresent(stored -> collectTuples(known, stored));
         List<ValidationIssue> rights = checkRights(session.player, gui, known);
-        if (release) rights.addAll(checkRights(session.player, gui, knownTuples(gui.id, true)));
         if (!rights.isEmpty()) {
             reject(session.player, env, "mygui.error.validation_failed", rights, rights.size());
             return;
