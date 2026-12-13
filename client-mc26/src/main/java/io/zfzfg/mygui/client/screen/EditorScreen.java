@@ -128,6 +128,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     /** Images the server lacked on the last save that this client still has cached. They go up one by one, then the save runs again. */
     private final java.util.ArrayDeque<String> carryQueue = new java.util.ArrayDeque<>();
     private String carryHash, carryRequest;
+    /** {@link System#nanoTime()} deadline for the next carried image. Monotonic, so a backwards wall-clock step cannot stall the queue. */
     private long carryNextAt;
     /** One carry per save the creator starts, so an image the server keeps refusing can't loop. */
     private boolean carryTried, carryRetry;
@@ -507,7 +508,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         for (String hash : TextureCarry.missing(doc.gui(), issues)) if (TextureLoader.cached(hash).isPresent()) carryQueue.add(hash);
         if (carryQueue.isEmpty()) return false;
         carryTried = true;
-        carryNextAt = 0;
+        carryNextAt = System.nanoTime();
         // Keeps the save buttons busy until the second try is through
         saving = true;
         Toasts.info(Tr.c("mygui.editor.save.carry", carryQueue.size()));
@@ -524,7 +525,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             return;
         }
         carryRequest = ClientSession.upload(Protocol.KIND_TEXTURE, png);
-        carryNextAt = System.currentTimeMillis() + 1000;
+        // Monotonic deadline: a wall-clock step backwards must not delay the remaining images by the step size
+        carryNextAt = System.nanoTime() + 1_000_000_000L;
         if (carryRequest == null) {
             endCarry();
             Toasts.error(Tr.c("mygui.error.upload_failed"));
@@ -3363,7 +3365,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
     @Override
     public void tick() {
-        if (carryRequest == null && !carryQueue.isEmpty() && System.currentTimeMillis() >= carryNextAt) sendCarry();
+        if (carryRequest == null && !carryQueue.isEmpty() && System.nanoTime() - carryNextAt >= 0) sendCarry();
         // Crash protection. A draft still waiting on the banner is not overwritten, it may be the only copy.
         if (++draftTicks >= DRAFT_INTERVAL_TICKS) {
             draftTicks = 0;
