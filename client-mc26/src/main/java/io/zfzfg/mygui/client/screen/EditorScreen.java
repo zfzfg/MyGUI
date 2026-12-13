@@ -2193,7 +2193,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             }
             return opts;
         }, Tr.c("mygui.inspector.no_guis"));
-        if (!in.build && in.visible(14)) {
+        if (!in.build && in.fullyVisible(14)) {
             String target = e.action.ref;
             ui.button(in.x, in.y, in.w, 14, Tr.c("mygui.inspector.open_target"), Ui.Kind.GHOST, target != null && serverGuis.containsKey(target), null, () -> openTarget(target));
         }
@@ -2245,7 +2245,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                 action.command = command == null || command.isBlank() ? null : command;
                 return command == null || command.isBlank() || CommandText.validate(command) == null;
             }, Tr.c("mygui.inspector.command.hint"));
-            if (!in.build && in.visible(14)) {
+            if (!in.build && in.fullyVisible(14)) {
                 ui.button(in.x, in.y, in.w, 14, Tr.c("mygui.inspector.choose"), Ui.Kind.GHOST, !commandNames.isEmpty() && in.lock == null, null,
                         () -> openSuggest(action.command == null ? "" : action.command));
             }
@@ -2303,7 +2303,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         if (showActionMore) {
             moreActionFields(in, action);
             if (!template && action.command != null) {
-                if (!in.build && in.visible(14))
+                if (!in.build && in.fullyVisible(14))
                     ui.button(in.x, in.y, in.w, 14, Tr.c("mygui.inspector.test"), Ui.Kind.NORMAL, in.lock == null, Tr.c("mygui.inspector.test.tip"), () -> testCommand(e));
                 in.y += 18;
             }
@@ -2312,7 +2312,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
     }
 
     private void moreToggle(Insp in) {
-        if (!in.build && in.visible(14)) {
+        if (!in.build && in.fullyVisible(14)) {
             ui.button(in.x, in.y, in.w, 14, Tr.c(showActionMore ? "mygui.action.more.hide" : "mygui.action.more.show"), Ui.Kind.GHOST, true, null, () -> {
                 showActionMore = !showActionMore;
                 inspectorDirty = true;
@@ -2524,6 +2524,15 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             return y + h > top && y < bottom;
         }
 
+        /** The scissor only clips a partial row; only a fully visible one may take clicks or show a tooltip. */
+        boolean fullyVisible(int h) {
+            return fullyVisibleAt(y, h);
+        }
+
+        boolean fullyVisibleAt(int rowY, int h) {
+            return rowY >= top && rowY + h <= bottom;
+        }
+
         void title(Component c) {
             if (!build) ui.text(ui.clip(c.getString(), w), x, y, Theme.TEXT);
             y += 13;
@@ -2531,10 +2540,11 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
         void group(String id, Component c) {
             if (!build) {
-                boolean hov = ui.hover(x - 2, y - 1, w + 4, 12) && popup == null;
+                boolean active = fullyVisibleAt(y - 1, 12);
+                boolean hov = active && ui.hover(x - 2, y - 1, w + 4, 12) && popup == null;
                 if (hov) ui.g.fill(x - 2, y - 1, x + w + 2, y + 11, Theme.SURFACE_RAISED);
                 ui.text((COLLAPSED.contains(id) ? "▸ " : "▾ ") + c.getString(), x, y + 1, Theme.ACCENT);
-                ui.region(x - 2, y - 1, w + 4, 12, e -> {
+                if (active) ui.region(x - 2, y - 1, w + 4, 12, e -> {
                     if (!COLLAPSED.remove(id)) COLLAPSED.add(id);
                     inspectorDirty = true;
                 });
@@ -2562,7 +2572,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         private void mark(int rowY, int rowH) {
             if (lock == null || !visible(rowH)) return;
             ui.lockMark(x + w - 7, rowY, Theme.TEXT_DISABLED);
-            if (ui.hover(x, rowY, w, rowH) && popup == null) ui.tooltip(lock);
+            if (fullyVisibleAt(rowY, rowH) && ui.hover(x, rowY, w, rowH) && popup == null) ui.tooltip(lock);
         }
 
         void hint(Component c) {
@@ -2594,7 +2604,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                     edit(key, box, () -> apply.apply(v));
                     if (!syncing) updateValueSuggest(key, box);
                 });
-            } else if (lock == null && tip != null && ui.hover(x, y - 10, w, 10)) {
+            } else if (lock == null && tip != null && fullyVisibleAt(y - 10, 10) && ui.hover(x, y - 10, w, 10)) {
                 ui.tooltip(tip);
             }
             y += Theme.FIELD_H + 4;
@@ -2649,7 +2659,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                     set.accept(hex.toUpperCase(java.util.Locale.ROOT));
                     return true;
                 }));
-            } else if (visible(sw)) {
+            } else if (fullyVisible(Theme.FIELD_H)) {
                 int shown = Colors.isValid(value) ? Colors.parse(value, fallback) : fallback;
                 ui.swatch(x, y, sw, Theme.FIELD_H, shown);
                 if (lock == null && ui.hover(x, y, sw, Theme.FIELD_H)) ui.tooltip(Tr.c("mygui.color.pick"));
@@ -2664,7 +2674,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
         void texture(Component label, String hash, Consumer<String> set) {
             label(label);
-            if (!build && visible(16)) {
+            if (!build && fullyVisible(16)) {
                 int bw = w - 20;
                 ui.button(x, y, bw, 14, Tr.c(hash == null ? "mygui.prop.image.choose" : "mygui.prop.image.change"), Ui.Kind.NORMAL, lock == null,
                         lock != null ? lock : Tr.c("mygui.prop.image.tip"), () -> minecraft.gui.setScreen(new ImageConverterScreen(EditorScreen.this, h -> mutate(() -> set.accept(h)))));
@@ -2676,7 +2686,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         /** Search over game ids. {@code clear} may be null when a value is required. */
         void picker(Component label, String value, java.util.function.Supplier<List<CommandPalette.Entry>> entries, Runnable clear) {
             label(label);
-            if (!build && visible(16)) {
+            if (!build && fullyVisible(16)) {
                 int bw = clear == null ? w : w - 20;
                 ui.button(x, y, bw, 14, value == null ? Tr.c("mygui.inspector.choose") : Component.literal(value), Ui.Kind.NORMAL, lock == null, lock,
                         () -> popup = new CommandPalette(width, height, entries.get(), () -> popup = null));
@@ -2690,7 +2700,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         }
 
         void valuePicker(java.util.function.Supplier<List<CommandPalette.Entry>> entries) {
-            if (!build && visible(14)) {
+            if (!build && fullyVisible(14)) {
                 ui.button(x, y, w, 14, Tr.c("mygui.placeholder.insert"), Ui.Kind.GHOST, lock == null, lock,
                         () -> popup = new CommandPalette(width, height, entries.get(), () -> popup = null));
             }
@@ -2707,7 +2717,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                     edit(key, box, () -> apply.apply(v));
                     if (!syncing) updateValueSuggest(key, box);
                 });
-            } else if (visible(Theme.FIELD_H)) {
+            } else if (fullyVisible(Theme.FIELD_H)) {
                 ui.button(x + fieldW + 2, y, 16, Theme.FIELD_H, Component.literal("+"), Ui.Kind.GHOST, lock == null, lock != null ? lock : Tr.c("mygui.placeholder.insert"),
                         () -> popup = new CommandPalette(width, height, bindEntries(key, e), () -> popup = null));
             }
@@ -2715,7 +2725,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         }
 
         void check(Component label, boolean value, Runnable toggle) {
-            if (!build && visible(11)) {
+            if (!build && fullyVisible(11)) {
                 if (lock == null) {
                     ui.checkbox(x, y, w, label, value, toggle);
                 } else {
@@ -2728,7 +2738,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
         void buttons(List<Component> labels, List<Runnable> actions, int selected) {
             int n = labels.size(), bw = (w - (n - 1) * 3) / n;
-            if (!build && visible(14)) {
+            if (!build && fullyVisible(14)) {
                 for (int i = 0; i < n; i++)
                     ui.button(x + i * (bw + 3), y, bw, 14, labels.get(i), i == selected ? Ui.Kind.SELECTED : Ui.Kind.NORMAL, lock == null, lock, actions.get(i));
             }
@@ -2740,7 +2750,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         }
 
         void dropdown(Component current, java.util.function.Supplier<List<ListPopup.Option>> options, Component empty) {
-            if (!build && visible(14)) {
+            if (!build && fullyVisible(14)) {
                 int dy = y;
                 boolean hov = lock == null && ui.hover(x, y, w, 14) && popup == null;
                 ui.g.fill(x, y, x + w, y + 14, hov ? Theme.SURFACE_RAISED : Theme.SURFACE_SUNKEN);
@@ -2755,7 +2765,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
 
         void actionRow() {
             int bw = (w - 3) / 2;
-            if (!build && visible(14)) {
+            if (!build && fullyVisible(14)) {
                 boolean free = doc.blockedStructure().size() < doc.selection().size();
                 Component locked = Tr.c("mygui.lock.structure");
                 ui.button(x, y, bw, 14, Tr.c("mygui.editor.duplicate"), Ui.Kind.NORMAL, free, free ? Tr.c("mygui.editor.duplicate.tip") : locked, EditorScreen.this::duplicateSelected);
