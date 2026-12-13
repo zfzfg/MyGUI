@@ -2,6 +2,7 @@ package io.zfzfg.mygui.server.storage;
 
 import io.zfzfg.mygui.common.Limits;
 import io.zfzfg.mygui.common.protocol.Chunks;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -14,10 +15,14 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -297,5 +302,44 @@ class TextureStoreTest {
         assertNotEquals(blockedHash, otherHash);
         assertTrue(store.has(otherHash));
         assertEquals(otherHash, Chunks.sha256(store.read(otherHash).orElseThrow()), "a different texture still reads back");
+    }
+
+    @Test
+    void anUnreadableTextureReadsAsAbsentAndStoringAgainRepairsIt() throws Exception {
+        TextureStore store = new TextureStore(dir);
+        String hash = store.store(png(16, 16));
+        String otherHash = store.store(png(32, 32));
+        Path file = dir.resolve(hash + ".png");
+        byte[] clean = Files.readAllBytes(file);
+
+        PosixFileAttributeView view = Files.getFileAttributeView(file, PosixFileAttributeView.class);
+        Assumptions.assumeTrue(view != null, "POSIX permissions are needed to make a file unreadable");
+        Set<PosixFilePermission> readable = view.readAttributes().permissions();
+        Set<PosixFilePermission> unreadable = EnumSet.copyOf(readable);
+        unreadable.remove(PosixFilePermission.OWNER_READ);
+        unreadable.remove(PosixFilePermission.GROUP_READ);
+        unreadable.remove(PosixFilePermission.OTHERS_READ);
+        view.setPermissions(unreadable);
+        try {
+            // Root ignores the mode bits, so only keep the test where the file really cannot be read.
+            boolean isUnreadable;
+            try {
+                Files.readAllBytes(file);
+                isUnreadable = false;
+            } catch (IOException e) {
+                isUnreadable = true;
+            }
+            Assumptions.assumeTrue(isUnreadable, "an unreadable file can still be read here");
+
+            assertTrue(store.has(hash));
+            assertTrue(store.read(hash).isEmpty(), "an unreadable texture reads as absent, not as an error");
+            assertEquals(otherHash, Chunks.sha256(store.read(otherHash).orElseThrow()),
+                    "a valid texture read afterwards still returns its bytes");
+
+            assertEquals(hash, store.store(png(16, 16)), "storing again overwrites the unreadable file");
+            assertArrayEquals(clean, store.read(hash).orElseThrow(), "the repaired file reads back");
+        } finally {
+            if (Files.exists(file)) view.setPermissions(readable);
+        }
     }
 }

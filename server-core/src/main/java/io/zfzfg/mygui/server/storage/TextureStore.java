@@ -43,10 +43,17 @@ public final class TextureStore {
     public synchronized Optional<byte[]> read(String hash) throws IOException {
         if (!has(hash)) return Optional.empty();
         Path file = dir.resolve(hash + ".png");
-        // Reject oversized files before loading them: store() never writes more than
-        // MAX_STORED_TEXTURE_BYTES, so anything larger was replaced or planted by hand.
-        if (Files.size(file) > MAX_STORED_TEXTURE_BYTES) return Optional.empty();
-        byte[] data = Files.readAllBytes(file);
+        byte[] data;
+        try {
+            // Reject oversized files before loading them: store() never writes more than
+            // MAX_STORED_TEXTURE_BYTES, so anything larger was replaced or planted by hand.
+            if (Files.size(file) > MAX_STORED_TEXTURE_BYTES) return Optional.empty();
+            data = Files.readAllBytes(file);
+        } catch (IOException e) {
+            // A file that cannot be read (wrong permissions after a backup restore, or gone since
+            // has() checked) reads as absent, so one texture does not abort the rest of a batch.
+            return Optional.empty();
+        }
         // The file name is the sha256 of its content (see store). Mismatched bytes are not the
         // requested texture, however plausible they look, and must not be sent under its hash.
         if (data.length > MAX_STORED_TEXTURE_BYTES || !Chunks.sha256(data).equals(hash)) return Optional.empty();
