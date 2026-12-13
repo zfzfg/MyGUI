@@ -878,6 +878,63 @@ class ButtonCommandsTest {
         assertEquals(action.url, last().str("url"));
     }
 
+    @Test
+    void openGuiClickChecksItsOwnPermission() throws Exception {
+        saveTarget();
+        Action action = new Action(ActionType.OPEN_GUI, "other");
+        action.permission = "shop.vip";
+        action.whenDenied = "disabled";
+        action.cooldown = 60;
+        assertNull(save(buttonGui("shop", "buy", action), true));
+        open();
+        Element buy = GuiCodec.fromTree(last().obj("gui")).find("buy").orElseThrow();
+        assertEquals(Boolean.TRUE, buy.disabled,
+                "whenDenied greys out the navigation button the player may not run");
+        assertNull(buy.action.ref, "a player who may not run the button does not learn the target");
+        int mark = platform.sent.size();
+        click("shop", "buy");
+        assertEquals("mygui.error.no_permission", last().str("key"));
+        assertTrue(sentSince(mark).stream().noneMatch(e -> Protocol.GUI_OPEN.equals(e.type())));
+
+        platform.perms.add("shop.vip");
+        clock.addAndGet(Limits.MIN_CLICK_GAP_MS);
+        server.openGui(MyGuiServerTest.P, "shop", false);
+        Element granted = GuiCodec.fromTree(last().obj("gui")).find("buy").orElseThrow();
+        assertNull(granted.disabled);
+        assertEquals("other", granted.action.ref);
+        click("shop", "buy");
+        assertEquals(Protocol.GUI_OPEN, last().type());
+        assertEquals("other", GuiCodec.fromTree(last().obj("gui")).id,
+                "the denied click started no cooldown, so this click opens at once");
+    }
+
+    @Test
+    void openGuiButtonHiddenWhenDenied() throws Exception {
+        saveTarget();
+        Action action = new Action(ActionType.OPEN_GUI, "other");
+        action.permission = "shop.vip";
+        action.whenDenied = "hidden";
+        assertNull(save(buttonGui("shop", "buy", action), true));
+        open();
+        assertTrue(GuiCodec.fromTree(last().obj("gui")).find("buy").isEmpty(),
+                "whenDenied hides the navigation button the player may not run");
+        int mark = platform.sent.size();
+        click("shop", "buy");
+        assertTrue(sentSince(mark).stream().noneMatch(e -> Protocol.GUI_OPEN.equals(e.type())));
+
+        platform.perms.add("shop.vip");
+        clock.addAndGet(Limits.MIN_CLICK_GAP_MS);
+        server.openGui(MyGuiServerTest.P, "shop", false);
+        assertTrue(GuiCodec.fromTree(last().obj("gui")).find("buy").isPresent());
+        click("shop", "buy");
+        assertEquals(Protocol.GUI_OPEN, last().type());
+        assertEquals("other", GuiCodec.fromTree(last().obj("gui")).id);
+    }
+
+    private void saveTarget() throws Exception {
+        assertNull(save(buttonGui("other", "back", new Action(ActionType.CLOSE, null)), true));
+    }
+
     private void hello() {
         JsonObject body = new JsonObject();
         body.addProperty("protocol", Protocol.VERSION);

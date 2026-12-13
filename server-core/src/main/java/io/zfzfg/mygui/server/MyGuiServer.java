@@ -1063,6 +1063,10 @@ public final class MyGuiServer {
                 closeGui(session.player);
             }
             case OPEN_GUI -> {
+                if (!mayClick(session.player, action.permission)) {
+                    denyClick(session, env, elementToRun, "gui", action.ref == null ? "" : action.ref);
+                    return;
+                }
                 // Parameters stay, so tabs of one object just work
                 if (openFromClick(session, env, action.ref, session.params)) session.lastRun.put(clickKey, now);
             }
@@ -2350,7 +2354,7 @@ public final class MyGuiServer {
         return switch (action.type) {
             case CLOSE -> false;
             case OPEN_URL -> !mayClick(player, action.permission);
-            case OPEN_GUI -> action.ref != null && !mayOpen(player, action.ref);
+            case OPEN_GUI -> !mayClick(player, action.permission) || (action.ref != null && !mayOpen(player, action.ref));
             case RUN_PLAYER, RUN_CONSOLE, CALL -> !allowedToRun(player, action);
         };
     }
