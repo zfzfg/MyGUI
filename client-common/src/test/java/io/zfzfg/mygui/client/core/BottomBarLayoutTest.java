@@ -9,11 +9,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * The bottom bars of the GUI list (access and duplicate) and of the look screen.
  * Their buttons sat at fixed x positions that assumed at least 468px: at scaled
  * width 341 (1366x768 at GUI scale 4) the look alias-clear button at x=388 was
- * fully off screen and the permission button at x=226 with width 140 ran past
+ * fully off screen and the permission button at x=268 with width 140 ran past
  * the right edge. Below the classic fit the overflowing buttons drop to a new
  * row and the bar grows upward; at width 480 and above every classic spot and
- * width stays. Button widths are the classic ones, sized to their DE/EN labels,
- * so a label that fits beside the field on a wide screen still fits on the new row.
+ * width stays. Button widths are sized to their DE/EN labels (Minecraft font
+ * width plus 12px padding, like the screens' buttonWidth helper), so a label
+ * that fits beside the field on a wide screen still fits on the new row and
+ * Ui.button, which clips at width minus 6px, never truncates the mode buttons.
  */
 class BottomBarLayoutTest {
     private static final int HEIGHT = 480;
@@ -46,8 +48,8 @@ class BottomBarLayoutTest {
             assertEquals(HEIGHT - 64, a.top(), "access top at width " + width);
             assertEquals(70, a.reserve(), "access reserve at width " + width);
             assertEquals(rect(8, HEIGHT - 50, 90), a.all(), "access all at width " + width);
-            assertEquals(rect(102, HEIGHT - 50, 120), a.admin(), "access admin at width " + width);
-            assertEquals(rect(226, HEIGHT - 50, 140), a.permission(), "access permission at width " + width);
+            assertEquals(rect(102, HEIGHT - 50, 162), a.admin(), "access admin at width " + width);
+            assertEquals(rect(268, HEIGHT - 50, 140), a.permission(), "access permission at width " + width);
             assertEquals(rect(width - 180, HEIGHT - 32, 80), a.save(), "access save stays width-relative at width " + width);
             assertEquals(rect(width - 96, HEIGHT - 32, 80), a.cancel(), "access cancel stays width-relative at width " + width);
 
@@ -73,7 +75,7 @@ class BottomBarLayoutTest {
             BottomBarLayout.Access a = BottomBarLayout.access(width, HEIGHT);
             assertEquals(HEIGHT - 82, a.top(), "access bar grows up at width " + width);
             assertEquals(rect(8, HEIGHT - 68, 90), a.all(), "access all at width " + width);
-            assertEquals(rect(102, HEIGHT - 68, 120), a.admin(), "access admin at width " + width);
+            assertEquals(rect(102, HEIGHT - 68, 162), a.admin(), "access admin at width " + width);
             assertEquals(rect(8, HEIGHT - 50, 140), a.permission(), "permission wraps below at width " + width);
             assertEquals(rect(width - 180, HEIGHT - 32, 80), a.save(), "save keeps its row at width " + width);
             assertEquals(rect(width - 96, HEIGHT - 32, 80), a.cancel(), "cancel keeps its row at width " + width);
@@ -97,17 +99,37 @@ class BottomBarLayoutTest {
 
     @Test
     void eachBarWrapsExactlyOnePixelBelowItsClassicFit() {
-        // 366 ends 8px before the right edge at 374; 384 at 392; 468 at 476.
-        assertEquals(226, BottomBarLayout.access(374, HEIGHT).permission().x(), "permission fits at 374");
-        assertEquals(8, BottomBarLayout.access(373, HEIGHT).permission().x(), "permission wraps at 373");
+        // 408 ends 8px before the right edge at 416; 384 at 392; 468 at 476.
+        assertEquals(268, BottomBarLayout.access(416, HEIGHT).permission().x(), "permission fits at 416");
+        assertEquals(8, BottomBarLayout.access(415, HEIGHT).permission().x(), "permission wraps at 415");
         assertEquals(220, BottomBarLayout.duplicate(392, HEIGHT).duplicate().x(), "duplicate fits at 392");
         assertEquals(8, BottomBarLayout.duplicate(391, HEIGHT).duplicate().x(), "duplicate wraps at 391");
         assertEquals(220, BottomBarLayout.look(476, HEIGHT).save().x(), "look save fits at 476");
         assertEquals(8, BottomBarLayout.look(475, HEIGHT).save().x(), "look save wraps at 475");
-        assertEquals(70, BottomBarLayout.accessReserve(374), "classic access reserve at its fit");
-        assertEquals(88, BottomBarLayout.accessReserve(373), "taller access reserve below its fit");
+        assertEquals(70, BottomBarLayout.accessReserve(416), "classic access reserve at its fit");
+        assertEquals(88, BottomBarLayout.accessReserve(415), "taller access reserve below its fit");
         assertEquals(52, BottomBarLayout.lookReserve(476), "classic look reserve at its fit");
         assertEquals(70, BottomBarLayout.lookReserve(475), "taller look reserve below its fit");
+    }
+
+    @Test
+    void accessModeButtonsFitTheirDeEnLabelsUnclipped() {
+        // Minecraft font widths of the labels (advance = ink width + 1, space = 4),
+        // measured from the vanilla ascii sheet; Ui.button clips at width - 6 and
+        // the screens size buttons at font width + 12, so require at least that.
+        // Regression: the admin button was 120px, clipping both labels (150/143px).
+        // DE all, EN all, DE admin, EN admin, DE permission, EN permission
+        int[] labels = {57, 67, 150, 143, 122, 109};
+        for (int width : new int[] {320, 341, 416, 640}) {
+            BottomBarLayout.Access a = BottomBarLayout.access(width, HEIGHT);
+            assertTrue(a.all().w() >= Math.max(labels[0], labels[1]) + 12,
+                    "all button fits DE/EN at width " + width + ": " + a.all().w());
+            assertTrue(a.admin().w() >= Math.max(labels[2], labels[3]) + 12,
+                    "admin button fits DE/EN at width " + width + ": " + a.admin().w());
+            assertTrue(a.permission().w() >= Math.max(labels[4], labels[5]) + 12,
+                    "permission button fits DE/EN at width " + width + ": " + a.permission().w());
+            assertTrue(a.admin().w() > 114, "admin text space is more than the old clipped 114px at width " + width);
+        }
     }
 
     @Test

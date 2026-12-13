@@ -5,9 +5,14 @@ package io.zfzfg.mygui.client.core;
  * screen. The buttons sat at fixed x positions beside the bar field, which
  * assumed at least 468px: at scaled width 341 (1366x768 at GUI scale 4) the
  * look alias-clear button at x=388 was fully off screen and the access
- * permission button at x=226 with width 140 ended at 366, past the edge. As
+ * permission button at x=268 with width 140 ended at 408, past the edge. As
  * long as the classic row ends {@link #MARGIN} before the right edge every spot
  * and width stays exactly as it was, so at width 480 and above nothing moves.
+ * The access mode buttons are sized to their DE/EN labels at Minecraft font
+ * width plus 12px padding (DE admin 150px, EN admin 143px, DE permission
+ * 122px, EN permission 109px, DE all 57px, EN all 67px), so {@code Ui.button},
+ * which clips at width minus 6px, never truncates them; the admin button
+ * needs 162px and the permission button's classic 140px already fits.
  * One pixel narrower, the buttons that no longer fit drop to a new row below
  * the field and the bar grows upward by one row step; the width-relative
  * Save/Cancel of the access bar keep their row and their places in both cases.
@@ -22,9 +27,9 @@ public final class BottomBarLayout {
     public static final int BUTTON_H = 14;
     /** Distance of two bar rows: button height plus a 4px gap. */
     public static final int ROW_STEP = BUTTON_H + GAP;
-    /** Classic widths of the access mode buttons. */
+    /** Classic widths of the access mode buttons, sized to their DE/EN labels plus padding. */
     public static final int ACCESS_ALL_W = 90;
-    public static final int ACCESS_ADMIN_W = 120;
+    public static final int ACCESS_ADMIN_W = 162;
     public static final int ACCESS_PERMISSION_W = 140;
     /** Classic width of every Save/Cancel/Duplicate/clear button of the bars. */
     public static final int ACTION_W = 80;
@@ -34,7 +39,7 @@ public final class BottomBarLayout {
 
     /** Classic left edges of the fixed buttons, from the old single-row bars. */
     private static final int ACCESS_ADMIN_X = 102;
-    private static final int ACCESS_PERMISSION_X = 226;
+    private static final int ACCESS_PERMISSION_X = 268;
     private static final int ACCESS_SAVE_FROM_RIGHT = 180;
     private static final int ACCESS_CANCEL_FROM_RIGHT = 96;
     private static final int PAIR_X = 220;

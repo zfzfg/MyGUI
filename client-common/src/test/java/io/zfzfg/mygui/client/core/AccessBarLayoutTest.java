@@ -7,8 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The permission field of the GUI list access bar. At scaled width 480 (1920x1080 at GUI
- * scale 4) the classic spot at x=370 with width 140 ends at 510, so its right 30px and the
- * caret of a long permission were off screen. Wide widths keep the classic spot.
+ * scale 4) the classic spot at x=412 with width 140 ends at 552, so its right 72px and the
+ * caret of a long permission were off screen. Wide widths keep the classic spot, 4px right
+ * of the permission mode button (x=268, width 140) after the admin button grew to 162px.
  */
 class AccessBarLayoutTest {
     private static final int HEIGHT = 480;
@@ -19,11 +20,14 @@ class AccessBarLayoutTest {
 
     @Test
     void aWideScreenKeepsTheClassicSpotBesideTheModeButtons() {
-        for (int width : new int[] {518, 640, 683, 855, 1280}) {
+        for (int width : new int[] {560, 640, 683, 855, 1280}) {
             AccessBarLayout.Field f = field(width);
-            assertEquals(370, f.x(), "width " + width);
+            assertEquals(412, f.x(), "width " + width);
             assertEquals(HEIGHT - 50, f.y(), "width " + width + " keeps the mode button row");
             assertEquals(140, f.w(), "width " + width);
+            int permissionRight = BottomBarLayout.access(width, HEIGHT).permission().right();
+            assertTrue(f.x() >= permissionRight + BottomBarLayout.GAP,
+                    "field stays clear of the permission button at width " + width);
         }
     }
 
@@ -40,8 +44,8 @@ class AccessBarLayoutTest {
 
     @Test
     void theWideSpotEndsExactlyWhereItWouldLeaveTheMargin() {
-        assertEquals(HEIGHT - 50, field(518).y(), "510 ends 8px before the right edge at 518");
-        assertEquals(HEIGHT - 32, field(517).y(), "one pixel narrower already drops to the Save row");
+        assertEquals(HEIGHT - 50, field(560).y(), "552 ends 8px before the right edge at 560");
+        assertEquals(HEIGHT - 32, field(559).y(), "one pixel narrower already drops to the Save row");
     }
 
     @Test

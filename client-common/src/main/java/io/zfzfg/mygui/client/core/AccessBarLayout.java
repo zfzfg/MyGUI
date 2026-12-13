@@ -7,9 +7,9 @@ package io.zfzfg.mygui.client.core;
  * second bar row, left of the width-relative Save button, where that row is empty.
  */
 public final class AccessBarLayout {
-    /** Classic field width and left edge, beside the mode buttons. */
+    /** Classic field width and left edge, beside the mode buttons (after the permission button at 268+140). */
     public static final int FIELD_W = 140;
-    public static final int FIELD_X = 370;
+    public static final int FIELD_X = 412;
     /** Margin kept to the screen edges. */
     public static final int MARGIN = 8;
     /** Left edge of the Save button is this far from the right edge, as drawn by the bar. */
