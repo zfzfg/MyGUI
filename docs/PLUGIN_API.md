@@ -150,7 +150,10 @@ It's the normal GUI JSON, with `editPolicy` and the optional `access` at the top
     "elements": { "crate_label": ["text", "style", "layout"] },
     "zones": ["admin_area"]
   },
-  "elements": [ ]
+  "elements": [
+    { "id": "crate_label", "type": "label", "text": "Crate: {param.crate}", "rect": { "x": 8, "y": 8, "w": 100, "h": 10 } },
+    { "id": "admin_area", "type": "panel", "rect": { "x": 8, "y": 82, "w": 204, "h": 60 } }
+  ]
 }
 ```
 
