@@ -69,7 +69,7 @@ public interface MyGuiApi {
      */
     void refresh(UUID player);
 
-    /** Same as {@link #refresh} for everyone who has this GUI open. A null {@code guiId} is a no-op. */
+    /** Same as {@link #refresh} for everyone who has this GUI open. A null {@code guiId} is a no-op on the main thread, but still throws {@link IllegalStateException} off the main thread. */
     void refreshGui(String guiId);
 
     /**
