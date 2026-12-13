@@ -3,3 +3,9 @@ dependencies {
     api project(':common')
     testImplementation rootProject.findProject(':common').sourceSets.test.output
 }
+
+// ElementDefaultsTest reads the client-mc26 lang files at runtime, outside this module's inputs.
+tasks.named('test') {
+    inputs.files(file('../client-mc26/src/main/resources/assets/mygui/lang/de_de.json'),
+            file('../client-mc26/src/main/resources/assets/mygui/lang/en_us.json'))
+}

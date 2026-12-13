@@ -20,7 +20,7 @@ Dieses Dokument legt fest, was MyGUI zusichert und welcher Test das jeweils bele
 | Q7 | Editor-Aktionen lassen sich immer rückgängig machen und erzeugen keine ungültigen Zustände. | `EditorStateModelTest`, `ClientCoreTest`, `ValueCatalogTest` |
 | Q8 | Plugin und Mod starten und funktionieren zusammen auf der echten Zielversion. | `run.ps1 smoke`, `run.ps1 e2e-full` |
 | Q8a | Ein fremdes Plugin lädt die API über Plugin-Grenzen, läuft auch ohne MyGUI, und beim Deaktivieren verschwinden seine Registrierungen. | `test-env/sample-plugin` mit `run.ps1 smoke` („plugin disabled“, „without MyGUI“) und `MyGuiE2E.pluginGui` |
-| Q9 | Jeder sichtbare Text ist in beiden Sprachen vorhanden, Platzhalter stimmen überein. | `checkLang`, `ElementDefaultsTest` (Default-Text jedes Elementtyps mit Text, auch des dynamisch gebauten Schlüssels) |
+| Q9 | Jeder sichtbare Text ist in beiden Sprachen vorhanden, Platzhalter stimmen überein. | `checkLang` (alle wörtlichen Schlüssel), `ElementDefaultsTest` (Default-Text jedes Elementtyps mit Text und alle zur Laufzeit gebauten Schlüssel aus ihren Domänen: Elementnamen und -Tipps, Aktionsarten, Animations-Presets, Varianten, Stapelrichtungen, Eingabeformate, Bind-Felder, Editor-Farbpaletten, Designs und Design-Gruppen, `when_denied`-Werte und Vorlagen) |
 
 Aussagen wie „kein Paket“ und „jedes GUI“ sind so genau, wie die Tests reichen: Sie prüfen zufällige und gezielt beschädigte Eingaben, keinen vollständigen Beweis.
 
