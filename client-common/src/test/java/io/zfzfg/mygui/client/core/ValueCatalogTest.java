@@ -269,6 +269,15 @@ class ValueCatalogTest {
     }
 
     @Test
+    void aDirectoryWithAJsonSuffixIsNotListedAsABlock(@TempDir Path dir) throws Exception {
+        BlockStore store = new BlockStore(dir);
+        Files.createDirectory(dir.resolve("dirblock.json"));
+        Files.writeString(dir.resolve("realblock.json"), "[]");
+        Files.writeString(dir.resolve("testblock.json"), "[]");
+        assertEquals(List.of("realblock", "testblock"), store.names());
+    }
+
+    @Test
     void unusableBlockEntriesAreSkippedIndividually(@TempDir Path dir) throws Exception {
         BlockStore store = new BlockStore(dir);
         String valid = "{\"id\":\"%s\",\"type\":\"label\",\"rect\":{\"x\":0,\"y\":0,\"w\":1,\"h\":1}}";

@@ -34,7 +34,7 @@ public final class BlockStore {
     public List<String> names() {
         if (!Files.isDirectory(dir)) return List.of();
         try (Stream<Path> files = Files.list(dir)) {
-            return files.map(f -> f.getFileName().toString()).filter(f -> f.endsWith(EXT))
+            return files.filter(Files::isRegularFile).map(f -> f.getFileName().toString()).filter(f -> f.endsWith(EXT))
                     .map(f -> f.substring(0, f.length() - EXT.length())).filter(Ids::isValid).sorted().toList();
         } catch (IOException e) {
             return List.of();
