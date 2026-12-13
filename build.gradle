@@ -129,8 +129,10 @@ tasks.register('checkLang') {
                 .each { problems << "code: $it is not in en_us.json" }
 
         // A Messages object can sit in a variable (messages.send), not only behind the messages() accessor.
+        // A ternary key (cond ? "a" : "b") names two keys; only the colon right after the
+        // first literal counts, so a literal in a later argument is not treated as a key.
         def usedMessages = sources.findAll { it.path.contains('server-paper') || it.path.contains('server-core') }.collectMany { f ->
-            (f.getText('UTF-8') =~ /(?:\bmsg\b|\bmessages\b|messages\(\)|\bplatform\b)\.(?:send|get|message|plain)\([^"\n]*"([a-z0-9_]+)"/).collect { it[1] }
+            (f.getText('UTF-8') =~ /(?:\bmsg\b|\bmessages\b|messages\(\)|\bplatform\b)\.(?:send|get|message|plain)\([^"\n]*"([a-z0-9_]+)"(?:\s*:\s*"([a-z0-9_]+)")?/).collect { match -> [match[1], match[2]] }.flatten().findAll { key -> key != null }
         }.toSet()
         // messageKey() returns chat keys that no literal send call names, so check its return values too.
         // Its protocol keys contain dots, so only the short chat keys match the pattern below.
