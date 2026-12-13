@@ -56,6 +56,7 @@ public interface GuiExtension extends AutoCloseable {
      * A piece several GUI files share, such as a header with tabs: {@code {"elements": [...], "editPolicy": {...}}}.
      * A GUI file names it in {@code "include": [{"fragment": "nav", "dx": 0, "dy": 0}]}. It is put in place when the GUI installs,
      * so call this first. An admin's change to the result stays on that one GUI.
+     * Registering the same name again replaces the previous text.
      *
      * @param name {@code [a-z0-9_-]{1,32}}
      * @throws IllegalArgumentException when the name is malformed or the text is missing or too large

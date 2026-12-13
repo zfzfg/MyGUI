@@ -245,7 +245,7 @@ extension.installGui(readResource("mygui/tasks.json"), version);
 { "elements": [ ], "editPolicy": { "elements": { "tab_tasks": ["text"] } } }
 ```
 
-The page names it with `"include": [{ "fragment": "nav", "dx": 0, "dy": 0 }]`, up to 16 times. Fragment elements lie below the page's own and move by `dx` and `dy`. A fragment's `editPolicy` can name `elements` and `zones`, and an entry on the page wins. Fragments can't include each other.
+The page names it with `"include": [{ "fragment": "nav", "dx": 0, "dy": 0 }]`, up to 16 times. Fragment elements lie below the page's own and move by `dx` and `dy`. A fragment's `editPolicy` can name `elements` and `zones`, and an entry on the page wins. Fragments can't include each other. Calling `fragment` again with a name you already used replaces the previous text for that name, so only the latest text is used at install; `GuiCheck.fragment` does the same in unit tests.
 
 Everything is put in place at install, so a changed fragment counts as an update of each page, and what is stored is a normal GUI. An admin's change to a piece stays on that one page.
 

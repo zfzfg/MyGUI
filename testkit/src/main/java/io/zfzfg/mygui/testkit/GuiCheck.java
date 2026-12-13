@@ -116,7 +116,7 @@ public final class GuiCheck {
         return this;
     }
 
-    /** Same as {@code GuiExtension.fragment}.
+    /** Same as {@code GuiExtension.fragment}: registering the same name again replaces the previous text.
      * @throws IllegalArgumentException when the name is not a valid id, or the json is null or larger than {@code Limits.MAX_GUI_JSON_BYTES}, like {@code fragment()} on the server */
     public GuiCheck fragment(String name, String json) {
         if (!Ids.isValid(name)) throw new IllegalArgumentException("Invalid fragment name: " + name);

@@ -167,6 +167,24 @@ class GuiCheckTest {
     }
 
     @Test
+    void reRegisteringAFragmentReplacesItLikeOnTheServer() {
+        // fragment() puts into a map on the server, so a second text for the same name replaces the first, and GuiCheck must do the same
+        String page = "{\"schema\":9,\"id\":\"demo-a\",\"title\":\"t\",\"size\":{\"w\":100,\"h\":100},\"include\":[{\"fragment\":\"nav\"}]}";
+        String stop = button("{\"type\":\"call\",\"ref\":\"demo:stop\"}");
+        GuiCheck check = GuiCheck.forNamespace("demo").actions("go");
+        check.fragment("nav", "{\"elements\":[" + CALL + "]}");
+        assertEquals(List.of(), check.check(page));
+        // Only the second text decides now: its undeclared call is named
+        check.fragment("nav", "{\"elements\":[" + stop + "]}");
+        String problems = check.check(page).toString();
+        assertTrue(problems.contains("mygui.validation.call_missing"), problems);
+        assertTrue(problems.contains("demo:stop"), problems);
+        // Replacing it with the valid text again clears the problem
+        check.fragment("nav", "{\"elements\":[" + CALL + "]}");
+        assertEquals(List.of(), check.check(page));
+    }
+
+    @Test
     void fragmentDeclarationsAreCheckedLikeOnTheServer() {
         // ServerApi.fragment refuses invalid names and null or oversize json at once, so GuiCheck must too
         String page = "{\"schema\":9,\"id\":\"demo-a\",\"title\":\"t\",\"size\":{\"w\":100,\"h\":100},\"include\":[{\"fragment\":\"nav\"}]}";
