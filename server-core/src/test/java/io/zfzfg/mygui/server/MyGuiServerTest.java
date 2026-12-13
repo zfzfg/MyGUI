@@ -28,8 +28,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -670,6 +672,43 @@ class MyGuiServerTest {
         server.tick();
 
         assertEquals(List.of(Protocol.GUI_UPDATE), sentTypesSince(mark));
+    }
+
+    @Test
+    void refreshOpenContinuesWhenSendingToOnePlayerFails() throws Exception {
+        UUID other = UUID.randomUUID();
+        server.onJoin(other);
+        JsonObject helloBody = new JsonObject();
+        helloBody.addProperty("protocol", Protocol.VERSION);
+        helloBody.addProperty("locale", "de_de");
+        server.onPayload(other, EnvelopeCodec.encode(new Envelope(Protocol.VERSION, Protocol.HELLO, "r", helloBody)));
+
+        server.guis().save(shop());
+        server.meta().save("shop", GuiAccess.parse("permission", "live.open"));
+        platform.perms.add("live.open");
+        platform.permsOf.put(other, new HashSet<>(Set.of("live.open")));
+        hello();
+        assertEquals(OpenResult.OK, server.openGui(P, "shop", true));
+        assertEquals(OpenResult.OK, server.openGui(other, "shop", true));
+
+        // Refresh: P's send fails, the other player still gets the refreshed GUI and nothing propagates.
+        platform.failSendFor.add(P);
+        assertDoesNotThrow(() -> server.refreshOpen("shop"));
+        assertEquals(Protocol.GUI_OPEN, lastSentTo(other).type());
+        assertTrue(platform.warnings().stream().anyMatch(w -> w.contains("Refresh failed for shop")),
+                "failure is logged: " + platform.warnings());
+
+        // Close: access revoked for both, P still fails, the other player still gets closed.
+        platform.perms.remove("live.open");
+        platform.permsOf.put(other, new HashSet<>());
+        assertDoesNotThrow(() -> server.refreshOpen("shop"));
+        assertEquals(Protocol.GUI_CLOSE, lastSentTo(other).type());
+        assertEquals(List.of(), platform.severe);
+    }
+
+    Envelope lastSentTo(UUID player) throws Exception {
+        List<byte[]> to = platform.sentTo.getOrDefault(player, List.of());
+        return EnvelopeCodec.decode(to.get(to.size() - 1), Limits.MAX_CLIENTBOUND_PACKET);
     }
 
     static byte[] png(int w, int h) throws Exception {

@@ -2411,11 +2411,16 @@ public final class MyGuiServer {
     void refreshOpen(String guiId) {
         for (Session session : sessions.values()) {
             if (!guiId.equals(session.openGui)) continue;
-            GuiDefinition live = liveGui(guiId);
-            if (live == null || (!session.openedByServer && !mayOpen(session.player, guiId))) {
-                closeGui(session.player);
-            } else {
-                sendOpen(session, live, true, session.openedByServer, false, 0, session.params);
+            // One broken GUI or data source must not stop the refresh for every other player, like in tick()
+            try {
+                GuiDefinition live = liveGui(guiId);
+                if (live == null || (!session.openedByServer && !mayOpen(session.player, guiId))) {
+                    closeGui(session.player);
+                } else {
+                    sendOpen(session, live, true, session.openedByServer, false, 0, session.params);
+                }
+            } catch (RuntimeException e) {
+                platform.logger().warning("Refresh failed for " + guiId + " player " + session.player + ": " + e);
             }
         }
     }
