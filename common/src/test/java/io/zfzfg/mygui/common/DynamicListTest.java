@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -43,6 +44,19 @@ class DynamicListTest {
         e.parent = "list";
         e.item = item;
         return e;
+    }
+
+    private static Element panel(String id) {
+        Element p = new Element(id, ElementType.PANEL, new Rect(0, 0, 90, 90));
+        p.stack = new Element.StackConfig();
+        return p;
+    }
+
+    private static Element member(String id, String stackIn) {
+        Element m = new Element(id, ElementType.BUTTON, new Rect(0, 0, 30, 10));
+        m.stackIn = stackIn;
+        m.action = new Action(ActionType.CLOSE, null);
+        return m;
     }
 
     private static List<Element> expand(GuiDefinition g, List<Map<String, String>> rows) {
@@ -388,5 +402,49 @@ class DynamicListTest {
     @Test
     void anEmptyBindIsFine() {
         assertEquals(List.of(), keys(gui(toggle(b -> { }))));
+    }
+
+    // ---- Hidden stack containers
+
+    @Test
+    void aHiddenPanelHidesItsStackMembers() {
+        Element box = panel("box");
+        box.hidden = true;
+        Element m1 = member("m1", "box");
+        Element m2 = member("m2", "box");
+        Element inner = new Element("inner", ElementType.LABEL, new Rect(0, 0, 10, 10));
+        inner.parent = "m1";
+        Element free = new Element("free", ElementType.LABEL, new Rect(0, 0, 10, 10));
+        List<Element> all = List.of(box, m1, m2, inner, free);
+        assertEquals(Set.of("box", "m1", "m2", "inner"), ListExpander.hiddenIds(all),
+                "panel members have no parent, so hiding has to follow stackIn");
+        assertEquals(List.of("free"), ListExpander.withoutHidden(all).stream().map(e -> e.id).toList());
+    }
+
+    @Test
+    void thePreviewLeavesOutTheMembersOfAHiddenPanelWithIt() {
+        Element box = panel("box");
+        box.hidden = true;
+        Element free = new Element("free", ElementType.LABEL, new Rect(0, 0, 10, 10));
+        GuiDefinition view = PreviewView.sample(gui(box, member("m1", "box"), member("m2", "box"), free));
+        assertTrue(view.find("box").isEmpty());
+        assertTrue(view.find("m1").isEmpty(), "a member of a hidden panel must not float in the preview");
+        assertTrue(view.find("m2").isEmpty());
+        assertTrue(view.find("free").isPresent());
+    }
+
+    @Test
+    void thePreviewLeavesOutTheMembersOfABoundAwayPanelWithIt() {
+        Element box = panel("box");
+        box.bind = new Element.Bindings();
+        box.bind.visible = "ext:demo.on";
+        GuiDefinition g = gui(box, member("m1", "box"), member("m2", "box"));
+        GuiDefinition hidden = PreviewView.sample(g, Map.of("ext:demo.on", "false"));
+        assertTrue(hidden.find("box").isEmpty());
+        assertTrue(hidden.find("m1").isEmpty());
+        assertTrue(hidden.find("m2").isEmpty());
+        GuiDefinition shown = PreviewView.sample(g, Map.of("ext:demo.on", "true"));
+        assertTrue(shown.find("m1").isPresent(), "a shown panel keeps its members");
+        assertTrue(shown.find("m2").isPresent());
     }
 }

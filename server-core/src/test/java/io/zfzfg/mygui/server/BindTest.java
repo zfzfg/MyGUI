@@ -366,6 +366,55 @@ class BindTest {
         assertTrue(update.getAsJsonArray("elements").toString().contains("\"y\":10"), update.toString());
     }
 
+    private static Element stackPanel() {
+        Element box = el("box", ElementType.PANEL);
+        box.rect = new Rect(0, 0, 90, 90);
+        box.stack = new Element.StackConfig();
+        return box;
+    }
+
+    private static Element stackButton(String id) {
+        Element e = call(el(id, ElementType.BUTTON));
+        e.stackIn = "box";
+        return e;
+    }
+
+    @Test
+    void aHiddenPanelHidesItsMembersAndTheirClicks() throws Exception {
+        Element box = stackPanel();
+        box.hidden = true;
+        open(box, stackButton("first"), stackButton("second"));
+        GuiDefinition v = view();
+        assertTrue(v.find("box").isEmpty());
+        assertTrue(v.find("first").isEmpty(), "a member of a hidden panel must not reach the player");
+        assertTrue(v.find("second").isEmpty());
+        click("first", null);
+        click("second", null);
+        assertTrue(calls.isEmpty(), "a click on a former member must do nothing");
+    }
+
+    @Test
+    void aBoundAwayPanelHidesItsMembersAndTheirClicks() throws Exception {
+        values.put("on", "false");
+        Element box = bound("box", ElementType.PANEL, b -> b.visible = "ext:demo.on");
+        box.rect = new Rect(0, 0, 90, 90);
+        box.stack = new Element.StackConfig();
+        open(box, stackButton("first"), stackButton("second"));
+        GuiDefinition v = view();
+        assertTrue(v.find("box").isEmpty());
+        assertTrue(v.find("first").isEmpty(), "a member of a bound-away panel must not reach the player");
+        assertTrue(v.find("second").isEmpty());
+        click("first", null);
+        assertTrue(calls.isEmpty(), "a click on a former member must do nothing");
+
+        values.put("on", "true");
+        api.refresh(TestServer.PLAYER);
+        t.server.tick();
+        JsonObject update = lastUpdate();
+        assertTrue(update.has("elements"));
+        assertTrue(update.getAsJsonArray("elements").toString().contains("\"first\""), update.toString());
+    }
+
     // ---- Async actions
 
     private final List<java.util.concurrent.CompletableFuture<ClickResult>> futures = new ArrayList<>();

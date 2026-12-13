@@ -28,7 +28,10 @@ public final class ListExpander {
         return e != null && e.type == ElementType.SCROLL && e.list != null;
     }
 
-    /** Hidden elements and everything inside them. Children of a hidden scroll would otherwise float without their parent. */
+    /**
+     * Hidden elements and everything inside them. Children of a hidden scroll would otherwise float without their
+     * parent, and members of a hidden panel have no parent at all, so {@code stackIn} counts the same way.
+     */
     public static Set<String> hiddenIds(List<Element> elements) {
         Set<String> hidden = new HashSet<>();
         if (elements == null) return hidden;
@@ -37,7 +40,9 @@ public final class ListExpander {
             grew = false;
             for (Element e : elements) {
                 if (e == null || e.id == null || hidden.contains(e.id)) continue;
-                if (Boolean.TRUE.equals(e.hidden) || (e.parent != null && hidden.contains(e.parent))) {
+                if (Boolean.TRUE.equals(e.hidden)
+                        || (e.parent != null && hidden.contains(e.parent))
+                        || (e.stackIn != null && hidden.contains(e.stackIn))) {
                     hidden.add(e.id);
                     grew = true;
                 }

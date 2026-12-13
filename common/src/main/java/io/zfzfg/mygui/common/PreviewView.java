@@ -130,6 +130,14 @@ public final class PreviewView {
         Function<String, String> value = key -> real.containsKey(key) ? real.get(key) : Placeholders.GUI_ID.equals(key) ? gui.id : Placeholders.previewValue(key);
         if (copy.title != null) copy.title = Placeholders.replace(copy.title, value);
 
+        // Like the player view: an element bound away by a real value is hidden before expanding, so its stack
+        // members and scroll children go with it. Row copies still decide per row below.
+        for (Element element : copy.elements) {
+            if (element == null || element.bind == null || element.bind.visible == null) continue;
+            if (ListExpander.isList(copy.find(element.parent).orElse(null))) continue;
+            if (real.containsKey(element.bind.visible) && !"true".equalsIgnoreCase(real.get(element.bind.visible))) element.hidden = true;
+        }
+
         List<Element> expanded = ListExpander.expand(ListExpander.withoutHidden(copy.elements), PreviewView::sampleRows, value);
 
         List<Element> kept = new ArrayList<>();
