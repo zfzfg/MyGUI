@@ -917,6 +917,96 @@ class MyGuiServerTest {
         assertTrue(server.versions().get("shop", 3).isPresent());
     }
 
+    @Test
+    void malformedGuiFieldIsRejectedWithoutNullArgument() throws Exception {
+        // env.str returns null for a missing or wrong-typed gui, and toArray used to stringify
+        // that to a literal "null" argument in gui_not_found (or gui_not_provided for reset).
+        // gui_not_found has one %s in DE and EN, so the reply must carry one empty-string argument:
+        // no argument would show the raw %s, and a null argument showed the literal "null".
+        platform.perms.add(Permissions.CREATOR);
+        platform.perms.add(Permissions.MANAGE);
+        platform.perms.add(Permissions.VERSIONS);
+        hello();
+        upload(Protocol.KIND_GUI, GuiCodec.toJson(shop()).getBytes(StandardCharsets.UTF_8), release());
+        assertEquals(Protocol.EDITOR_SAVED, last().type());
+
+        List<String> editorTypes = List.of(Protocol.EDITOR_LOAD, Protocol.EDITOR_VERSIONS, Protocol.EDITOR_ACCESS,
+                Protocol.EDITOR_RELEASE, Protocol.EDITOR_VERSION_DELETE, Protocol.EDITOR_RESET, Protocol.EDITOR_DELETE);
+        List<String> malformed = List.of("123", "true", "{}", "[]", "null");
+        for (String type : editorTypes) {
+            for (String raw : malformed) {
+                JsonObject body = new JsonObject();
+                body.add("gui", JsonParser.parseString(raw));
+                if (Protocol.EDITOR_ACCESS.equals(type)) body.addProperty("mode", "admin");
+                if (Protocol.EDITOR_RELEASE.equals(type)) body.addProperty("version", 1);
+                if (Protocol.EDITOR_VERSION_DELETE.equals(type)) {
+                    body.add("versions", JsonParser.parseString("[1]"));
+                    body.addProperty("old", false);
+                }
+                receive(type, body);
+                Envelope rejected = last();
+                assertEquals(Protocol.EDITOR_REJECTED, rejected.type(), type + " gui=" + raw);
+                assertEquals("mygui.error.gui_not_found", rejected.str("key"), type + " gui=" + raw);
+                assertEquals(1, rejected.arr("args").size(), type + " gui=" + raw);
+                assertEquals("", rejected.arr("args").get(0).getAsString(), type + " gui=" + raw);
+            }
+            receive(type, new JsonObject());
+            Envelope rejected = last();
+            assertEquals(Protocol.EDITOR_REJECTED, rejected.type(), type + " without gui");
+            assertEquals("mygui.error.gui_not_found", rejected.str("key"), type + " without gui");
+            assertEquals(1, rejected.arr("args").size(), type + " without gui");
+            assertEquals("", rejected.arr("args").get(0).getAsString(), type + " without gui");
+        }
+        // A fresh session, so the packet rate limiter does not drop the view requests after the editor loop
+        server.onQuit(P);
+        server.onJoin(P);
+        hello();
+        for (String raw : malformed) {
+            JsonObject body = new JsonObject();
+            body.add("gui", JsonParser.parseString(raw));
+            receive(Protocol.GUI_VIEW, body);
+            Envelope rejected = last();
+            assertEquals(Protocol.ERROR, rejected.type(), "gui.view gui=" + raw);
+            assertEquals("mygui.error.gui_not_found", rejected.str("key"), "gui.view gui=" + raw);
+            assertEquals(1, rejected.arr("args").size(), "gui.view gui=" + raw);
+            assertEquals("", rejected.arr("args").get(0).getAsString(), "gui.view gui=" + raw);
+        }
+        receive(Protocol.GUI_VIEW, new JsonObject());
+        assertEquals(Protocol.ERROR, last().type(), "gui.view without gui");
+        assertEquals("mygui.error.gui_not_found", last().str("key"), "gui.view without gui");
+        assertEquals(1, last().arr("args").size(), "gui.view without gui");
+        assertEquals("", last().arr("args").get(0).getAsString(), "gui.view without gui");
+
+        // Nothing on disk changed: the shop, its version and its access rule are as released.
+        assertTrue(server.guis().has("shop"));
+        assertEquals(1, server.versions().latestNumber("shop"));
+        assertTrue(server.versions().get("shop", 1).isPresent());
+        assertEquals(GuiAccess.Mode.ALL, server.meta().access("shop").mode());
+        assertTrue(Files.isRegularFile(dir.resolve("guis").resolve("shop.json")));
+        assertTrue(Files.isRegularFile(dir.resolve("versions").resolve("shop").resolve("1.json")));
+        assertEquals(List.of(), platform.severe);
+
+        // A valid string id behaves as before, including naming a missing gui.
+        JsonObject load = new JsonObject();
+        load.addProperty("gui", "shop");
+        receive(Protocol.EDITOR_LOAD, load);
+        assertEquals(Protocol.EDITOR_LOAD_RESULT, last().type());
+        receive(Protocol.EDITOR_VERSIONS, load);
+        assertEquals(Protocol.EDITOR_VERSIONS_RESULT, last().type());
+        JsonObject view = new JsonObject();
+        view.addProperty("gui", "shop");
+        view.addProperty("version", 1);
+        receive(Protocol.GUI_VIEW, view);
+        assertEquals(Protocol.GUI_OPEN, last().type());
+        JsonObject ghost = new JsonObject();
+        ghost.addProperty("gui", "ghost");
+        receive(Protocol.EDITOR_LOAD, ghost);
+        assertEquals(Protocol.EDITOR_REJECTED, last().type());
+        assertEquals("mygui.error.gui_not_found", last().str("key"));
+        assertEquals(1, last().arr("args").size());
+        assertEquals("ghost", last().arr("args").get(0).getAsString());
+    }
+
     JsonObject guiRow(Envelope envelope, String id) {
         for (com.google.gson.JsonElement element : envelope.arr("guis")) {
             JsonObject candidate = element.getAsJsonObject();

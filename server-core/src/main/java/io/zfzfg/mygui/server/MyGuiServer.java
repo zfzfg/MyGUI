@@ -1594,7 +1594,14 @@ public final class MyGuiServer {
             error(session.player, env, "mygui.error.no_permission");
             return;
         }
-        CallResult result = view(session.player, env.str("gui"), env.integer("version", 0));
+        // env.str is null for a missing or wrong-typed gui; naming it would send a literal "null".
+        // gui_not_found has one %s, so pass an empty name instead of no argument or the raw %s shows.
+        String id = env.str("gui");
+        if (id == null) {
+            error(session.player, env, "mygui.error.gui_not_found", "");
+            return;
+        }
+        CallResult result = view(session.player, id, env.integer("version", 0));
         if (result != null && !"mygui.error.no_mod".equals(result.key)) error(session.player, env, result.key, result.args);
     }
 
@@ -1608,6 +1615,10 @@ public final class MyGuiServer {
             case Protocol.EDITOR_LOAD -> loadEditor(session, env);
             case Protocol.EDITOR_DELETE -> {
                 String id = env.str("gui");
+                if (id == null) {
+                    reject(session.player, env, "mygui.error.gui_not_found", List.of(), "");
+                    return;
+                }
                 CallResult refused = removeGui(session.player, id);
                 if (refused != null) {
                     reject(session.player, env, refused.key, refused.issues, refused.args);
@@ -1637,6 +1648,10 @@ public final class MyGuiServer {
 
     private void onReset(Session session, Envelope env) throws IOException {
         String id = env.str("gui");
+        if (id == null) {
+            reject(session.player, env, "mygui.error.gui_not_found", List.of(), "");
+            return;
+        }
         CallResult result = resetGui(session.player, id);
         if (result != null) {
             reject(session.player, env, result.key, result.issues, result.args);
@@ -1807,6 +1822,10 @@ public final class MyGuiServer {
 
     private void loadEditor(Session session, Envelope env) {
         String id = env.str("gui");
+        if (id == null) {
+            reject(session.player, env, "mygui.error.gui_not_found", List.of(), "");
+            return;
+        }
         int requested = env.integer("version", 0);
         Optional<GuiDefinition> gui = requested > 0 ? versions.get(id, requested) : versions.latest(id);
         int version = requested > 0 ? requested : versions.latestNumber(id);
@@ -1977,16 +1996,25 @@ public final class MyGuiServer {
     }
 
     private void onAccess(Session session, Envelope env) throws IOException {
-        CallResult result = setAccess(session.player, env.str("gui"), env.str("mode"), env.str("permission"));
+        String id = env.str("gui");
+        if (id == null) {
+            reject(session.player, env, "mygui.error.gui_not_found", List.of(), "");
+            return;
+        }
+        CallResult result = setAccess(session.player, id, env.str("mode"), env.str("permission"));
         if (result != null) {
             reject(session.player, env, result.key, result.issues, result.args);
             return;
         }
-        saved(session, env, Protocol.KIND_ACCESS, env.str("gui"), null);
+        saved(session, env, Protocol.KIND_ACCESS, id, null);
     }
 
     private void sendHistory(Session session, Envelope env) {
         String id = env.str("gui");
+        if (id == null) {
+            reject(session.player, env, "mygui.error.gui_not_found", List.of(), "");
+            return;
+        }
         if (!versions.has(id)) {
             reject(session.player, env, "mygui.error.gui_not_found", List.of(), id);
             return;
@@ -2023,6 +2051,10 @@ public final class MyGuiServer {
 
     private void onRelease(Session session, Envelope env) throws IOException {
         String id = env.str("gui");
+        if (id == null) {
+            reject(session.player, env, "mygui.error.gui_not_found", List.of(), "");
+            return;
+        }
         CallResult result = release(session.player, false, id, env.integer("version", -1));
         if (result != null) {
             reject(session.player, env, result.key, result.issues, result.args);
@@ -2034,6 +2066,10 @@ public final class MyGuiServer {
 
     private void onDeleteVersions(Session session, Envelope env) throws IOException {
         String id = env.str("gui");
+        if (id == null) {
+            reject(session.player, env, "mygui.error.gui_not_found", List.of(), "");
+            return;
+        }
         List<Integer> which = new ArrayList<>();
         for (var value : env.arr("versions")) {
             // Only an integral JSON number in int range names a version: getAsInt would parse "1" and truncate 1.9.
@@ -2714,7 +2750,8 @@ public final class MyGuiServer {
 
     private static JsonArray toArray(Object... args) {
         JsonArray array = new JsonArray();
-        if (args != null) for (Object arg : args) array.add(new JsonPrimitive(String.valueOf(arg)));
+        // A null argument (say a missing gui id) must not reach the player as a literal "null"
+        if (args != null) for (Object arg : args) array.add(new JsonPrimitive(arg == null ? "" : String.valueOf(arg)));
         return array;
     }
 }
