@@ -18,7 +18,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * clip widths now end {@link StartLayout#RIGHT_MARGIN} before that edge, so
  * {@code Ui.clip} ends them with an ellipsis there; at width 480 and above
  * both clip widths exceed every DE/EN wording of those texts, so they stay
- * exactly as they were.
+ * exactly as they were. The no-creator warning at the bottom left (440px in
+ * English, 419px in German) was unclipped the same way and clips the same
+ * way now; at width 480 its clip exceeds both wordings.
  */
 class StartLayoutTest {
     private static int buttonBottom(StartLayout.Layout layout) {
@@ -76,7 +78,7 @@ class StartLayoutTest {
     }
 
     @Test
-    void narrowWidths320And341ClipSubtitleAndIdHintBeforeTheRightMargin() {
+    void narrowWidths320And341ClipSubtitleIdHintAndNoCreatorBeforeTheRightMargin() {
         // Block: 420px wide where it fits, 20px of margins in total below that.
         assertEquals(300, StartLayout.blockWidth(320));
         assertEquals(10, StartLayout.blockX(320));
@@ -90,22 +92,32 @@ class StartLayoutTest {
         assertEquals(222, StartLayout.idHintWidth(320));
         assertEquals(100, StartLayout.idFieldX(341));
         assertEquals(233, StartLayout.idHintWidth(341));
+        // No-creator warning: left edge 16px, same right margin. Its DE/EN
+        // wordings measure 419px/440px in the game font, so both clip there.
+        assertEquals(16, StartLayout.NO_CREATOR_X);
+        assertEquals(296, StartLayout.noCreatorWidth(320));
+        assertEquals(317, StartLayout.noCreatorWidth(341));
+        assertTrue(StartLayout.noCreatorWidth(320) < 419, "German warning clips at 320");
+        assertTrue(StartLayout.noCreatorWidth(341) < 440, "English warning clips at 341");
     }
 
     @Test
-    void width480KeepsSubtitleAndIdHintUnclipped() {
+    void width480KeepsSubtitleIdHintAndNoCreatorUnclipped() {
         // Measured in the game font, the longest DE/EN subtitle is about 325px
         // and the longest id hint (DE "already exists") about 278px, so at 480
-        // Ui.clip returns both texts unchanged.
+        // Ui.clip returns both texts unchanged. The no-creator warning is
+        // 419px in German and 440px in English, below its 456px clip there.
         assertEquals(420, StartLayout.blockWidth(480));
         assertEquals(30, StartLayout.blockX(480));
         assertEquals(442, StartLayout.subtitleWidth(480));
         assertEquals(170, StartLayout.idFieldX(480));
         assertEquals(302, StartLayout.idHintWidth(480));
+        assertEquals(456, StartLayout.noCreatorWidth(480));
+        assertTrue(StartLayout.noCreatorWidth(480) >= 440, "English warning fits at 480");
     }
 
     @Test
-    void subtitleAndIdHintEndBeforeTheRightMarginAtEveryWidthFrom320Up() {
+    void subtitleIdHintAndNoCreatorEndBeforeTheRightMarginAtEveryWidthFrom320Up() {
         for (int width = 320; width <= 1280; width++) {
             assertEquals(width - StartLayout.RIGHT_MARGIN,
                     StartLayout.blockX(width) + StartLayout.subtitleWidth(width),
@@ -113,8 +125,12 @@ class StartLayoutTest {
             assertEquals(width - StartLayout.RIGHT_MARGIN,
                     StartLayout.idFieldX(width) + StartLayout.idHintWidth(width),
                     "id hint end at width " + width);
+            assertEquals(width - StartLayout.RIGHT_MARGIN,
+                    StartLayout.NO_CREATOR_X + StartLayout.noCreatorWidth(width),
+                    "no-creator warning end at width " + width);
             assertTrue(StartLayout.subtitleWidth(width) >= 1, "subtitle stays usable at width " + width);
             assertTrue(StartLayout.idHintWidth(width) >= 1, "id hint stays usable at width " + width);
+            assertTrue(StartLayout.noCreatorWidth(width) >= 1, "no-creator warning stays usable at width " + width);
         }
     }
 

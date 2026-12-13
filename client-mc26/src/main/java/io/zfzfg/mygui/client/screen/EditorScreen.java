@@ -709,7 +709,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             ui.button(16, 48, 140, 16, Tr.c("mygui.start.list"), Ui.Kind.PRIMARY, true, null,
                     () -> minecraft.gui.setScreen(new GuiListScreen(this)));
             ui.button(width - 64, 4, 60, 14, Tr.c("mygui.editor.close"), Ui.Kind.GHOST, true, null, this::onClose);
-            ui.text(Tr.c("mygui.editor.no_creator"), 16, height - 16, Theme.WARNING);
+            ui.text(ui.clip(Tr.s("mygui.editor.no_creator"), StartLayout.noCreatorWidth(width)), StartLayout.NO_CREATOR_X, height - 16, Theme.WARNING);
             return;
         }
         StartLayout.Layout layout = StartLayout.layout(height);
@@ -773,7 +773,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
                     () -> minecraft.gui.setScreen(new GuiListScreen(this)));
         }
         ui.button(width - 64, 4, 60, 14, Tr.c("mygui.editor.close"), Ui.Kind.GHOST, true, null, this::onClose);
-        if (!ClientSession.isCreator()) ui.text(Tr.c("mygui.editor.no_creator"), 6, height - 12, Theme.WARNING);
+        if (!ClientSession.isCreator()) ui.text(ui.clip(Tr.s("mygui.editor.no_creator"), StartLayout.noCreatorWidth(width)), 6, height - 12, Theme.WARNING);
     }
 
     // ── Werkzeugleiste ──────────────────────────────────────────────────────────

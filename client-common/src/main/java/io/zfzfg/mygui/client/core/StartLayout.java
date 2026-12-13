@@ -15,6 +15,11 @@ package io.zfzfg.mygui.client.core;
  * scaled widths 320 and 341 their DE/EN texts overflowed the right side,
  * partly past the edge itself. They now clip at {@link #RIGHT_MARGIN} before that edge; at width 480 and above
  * the clip widths exceed every DE/EN wording, so both texts stay unchanged.
+ *
+ * <p>The no-creator warning at the bottom left was drawn unclipped too: at
+ * 440px in English and 419px in German it ran past the right edge at scaled
+ * widths 320 and 341. It now clips at {@link #RIGHT_MARGIN} before that edge;
+ * at width 480 the 456px clip exceeds both wordings, so it stays unchanged.
  */
 public final class StartLayout {
     /** Height of the GUI-list button below the heading. */
@@ -29,6 +34,8 @@ public final class StartLayout {
     public static final int BLOCK_MARGIN = 20;
     /** Distance from the screen centre to the left edge of the new-id field and its texts. */
     public static final int ID_FIELD_CENTER_OFFSET = 70;
+    /** Left edge of the no-creator warning at the bottom of the start screen. */
+    public static final int NO_CREATOR_X = 16;
 
     private static final int CLASSIC_TOP_MIN = 20;
     private static final int CLASSIC_CARDS_OFFSET = 62;
@@ -73,6 +80,11 @@ public final class StartLayout {
     /** Clip width of the id hint: from the field's left edge to {@link #RIGHT_MARGIN} before the right edge. */
     public static int idHintWidth(int screenW) {
         return Math.max(1, screenW - RIGHT_MARGIN - idFieldX(screenW));
+    }
+
+    /** Clip width of the no-creator warning: from {@link #NO_CREATOR_X} to {@link #RIGHT_MARGIN} before the right edge. */
+    public static int noCreatorWidth(int screenW) {
+        return Math.max(1, screenW - RIGHT_MARGIN - NO_CREATOR_X);
     }
 
     /** Layout for a scaled screen height; the classic layout wherever its button fits. */
