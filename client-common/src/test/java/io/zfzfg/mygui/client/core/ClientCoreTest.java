@@ -82,6 +82,29 @@ class ClientCoreTest {
     }
 
     @Test
+    void editorSettingsFallBackOnFractionalOrOverflowingNumbers() {
+        EditorSettings defaults = new EditorSettings();
+        EditorSettings fractional = EditorSettings.parse("{\"scale\":2.9,\"gridStrength\":2.9,\"gridSize\":2.9}");
+        assertEquals(defaults.scale, fractional.scale);
+        assertEquals(defaults.gridStrength, fractional.gridStrength);
+        assertEquals(defaults.gridSize, fractional.gridSize);
+        assertEquals(defaults.scale, EditorSettings.parse("{\"scale\":-0.9}").scale);
+        assertEquals(defaults.gridStrength, EditorSettings.parse("{\"gridStrength\":0.9}").gridStrength);
+        assertEquals(defaults.gridSize, EditorSettings.parse("{\"gridSize\":8.9}").gridSize);
+        assertEquals(defaults.scale, EditorSettings.parse("{\"scale\":9999999999}").scale);
+        assertEquals(defaults.gridStrength, EditorSettings.parse("{\"gridStrength\":9999999999}").gridStrength);
+        assertEquals(defaults.gridSize, EditorSettings.parse("{\"gridSize\":9999999999}").gridSize);
+        // Integral values keep loading and clamping as before, including 2.0.
+        EditorSettings integral = EditorSettings.parse("{\"scale\":2.0,\"gridStrength\":2,\"gridSize\":8}");
+        assertEquals(2, integral.scale);
+        assertEquals(2, integral.gridStrength);
+        assertEquals(8, integral.gridSize);
+        EditorSettings clamped = EditorSettings.parse("{\"scale\":99,\"gridStrength\":99}");
+        assertEquals(EditorSettings.MAX_SCALE, clamped.scale);
+        assertEquals(EditorSettings.GRID_STRONG, clamped.gridStrength);
+    }
+
+    @Test
     void globalDesignFollowsTheServerWhenAPersonalChoiceExists() {
         assertFalse(GuiSkinChoice.applyGlobal("personal", "oak"));
         assertFalse(GuiSkinChoice.applyGlobal("file", null));

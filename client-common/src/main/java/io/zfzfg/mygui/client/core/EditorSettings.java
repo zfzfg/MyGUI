@@ -9,6 +9,7 @@ import io.zfzfg.mygui.common.Colors;
 import io.zfzfg.mygui.common.Placeholders;
 import io.zfzfg.mygui.common.Skins;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -127,7 +128,14 @@ public final class EditorSettings {
 
     private static int intOf(JsonObject o, String key, int fallback) {
         JsonPrimitive p = primitive(o, key);
-        return p != null && p.isNumber() ? p.getAsInt() : fallback;
+        if (p == null || !p.isNumber()) return fallback;
+        try {
+            var value = new BigDecimal(p.getAsNumber().toString());
+            if (value.stripTrailingZeros().scale() > 0) return fallback;
+            return value.intValueExact();
+        } catch (NumberFormatException | ArithmeticException e) {
+            return fallback;
+        }
     }
 
     private static boolean boolOf(JsonObject o, String key, boolean fallback) {
