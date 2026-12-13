@@ -130,9 +130,11 @@ tasks.register('checkLang') {
 
         // Runtime-built keys behind a dotted prefix, which the literal check above skips:
         // HelpPopup builds mygui.help.<row> and mygui.help.<row>.keys from its ROWS list,
-        // and LookScreen builds mygui.look.from.<from> from the server's skinFrom values
-        // plus its own "global" rewrite. Derive the values from those sites, so a new row
-        // or origin without texts fails here instead of showing raw keys in-game.
+        // LookScreen builds mygui.look.from.<from> from the server's skinFrom values
+        // plus its own "global" rewrite, and EditorScreen builds mygui.source.<source>
+        // from the names BuiltinDataSources registers. Derive the values from those
+        // sites, so a new row, origin or source without texts fails here instead of
+        // showing raw keys in-game.
         def builtKeys = []
         def helpFile = sources.find { it.name == 'HelpPopup.java' }
         if (helpFile == null) {
@@ -172,6 +174,23 @@ tasks.register('checkLang') {
             (lookScreenText =~ /(?m)^\s*from = "([^"]+)";/).collect { it[1] }.each { lookFroms << it }
         }
         lookFroms.each { from -> builtKeys << 'mygui.look.from.' + from }
+        def builtinFile = sources.find { it.name == 'BuiltinDataSources.java' }
+        if (builtinFile == null) {
+            problems << 'code: BuiltinDataSources.java not found; its mygui.source.* keys cannot be checked'
+        } else {
+            def builtinText = builtinFile.getText('UTF-8')
+            def builtinSources = new LinkedHashSet()
+            (builtinText =~ /String name\(\) \{ return "([^"]+)"/).collect { it[1] }.each { builtinSources << it }
+            (builtinText =~ /\btop\("([^"]+)"/).collect { it[1] }.each { builtinSources << it }
+            if (builtinSources.isEmpty()) problems << 'code: BuiltinDataSources registers no literal source names; its mygui.source.* keys cannot be checked'
+            builtinSources.each { source -> builtKeys << 'mygui.source.' + source }
+        }
+        def editorScreenFile = sources.find { it.name == 'EditorScreen.java' }
+        if (editorScreenFile == null) {
+            problems << 'code: EditorScreen.java not found; its mygui.source.* keys cannot be checked'
+        } else if (!editorScreenFile.getText('UTF-8').contains('"mygui.source."')) {
+            problems << 'code: EditorScreen no longer builds mygui.source.<source>; checkLang cannot derive its keys'
+        }
         builtKeys.each { key ->
             if (!enLang.containsKey(key)) problems << "code: $key is not in en_us.json"
             if (!deLang.containsKey(key)) problems << "code: $key is not in de_de.json"
