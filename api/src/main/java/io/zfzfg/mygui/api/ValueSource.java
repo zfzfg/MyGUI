@@ -10,7 +10,9 @@ public interface ValueSource {
     /**
      * What the editor offers to insert. Each key is the bare key or the full form for this namespace,
      * {@code ext:<namespace>.<key>}; null entries, null keys, foreign namespaces and bad syntax are
-     * silently left out. A null label falls back to the full key, and a null sample is omitted.
+     * silently left out. A null label falls back to the full key, and a null sample is omitted. Returning
+     * {@code null} or throwing a {@code RuntimeException} (or failing with a {@code LinkageError}) offers
+     * no values for this namespace and logs a warning; other namespaces are unaffected.
      */
     default List<ValueInfo> catalog() {
         return List.of();

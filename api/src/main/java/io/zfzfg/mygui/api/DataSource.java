@@ -21,7 +21,11 @@ public interface DataSource {
         return fetch(context.player(), limit);
     }
 
-    /** Row keys this source fills. The editor offers them as {@code {row.<key>}}. */
+    /**
+     * Row keys this source fills. The editor offers them as {@code {row.<key>}}. Returning {@code null} or
+     * throwing a {@code RuntimeException} (or failing with a {@code LinkageError}) offers no row keys for
+     * this source and logs a warning; other sources are unaffected.
+     */
     default List<String> columns() {
         return List.of("rank", "name", "value");
     }
