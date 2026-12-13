@@ -89,8 +89,11 @@ public final class MenuKeysScreen extends Screen implements ClientSession.Listen
         MenuKey.Chord now = MenuKeyClient.serverKey(MenuKey.kindOf(sentRef), MenuKey.idOf(sentRef));
         boolean taken = now != null && now.sameBinding(sentChord);
         if (taken) Toasts.show(Tr.c("mygui.keys.saved", MenuKeyClient.serverName()), Toasts.Level.INFO);
-        // A refusal sends no sync, only its error, so an unrelated sync later ends the wait
-        if (taken || System.currentTimeMillis() - sentAt > SENT_WAIT_MS) {
+        long elapsed = System.currentTimeMillis() - sentAt;
+        // A refusal sends no sync, only its error, so an unrelated sync later ends the wait.
+        // A backwards clock step makes the elapsed time negative; expire the wait then instead of
+        // sticking until the clock catches up (a taken key still confirms above).
+        if (taken || elapsed < 0 || elapsed > SENT_WAIT_MS) {
             sentRef = null;
             sentChord = null;
         }
