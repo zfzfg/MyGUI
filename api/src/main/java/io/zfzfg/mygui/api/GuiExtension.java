@@ -28,7 +28,8 @@ public interface GuiExtension extends AutoCloseable {
     void values(ValueSource source);
 
     /**
-     * Makes a list available to scroll elements.
+     * Makes a list available to scroll elements. Registering the same name again
+     * replaces the previous {@link DataSource} instead of throwing.
      *
      * @throws IllegalArgumentException when {@link DataSource#name()} does not start with {@code <namespace>-}
      */
