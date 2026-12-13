@@ -46,7 +46,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * must not repeat the no-mod line the core already sent. A scalar {@code papi.allow},
  * and a non-empty list with no usable entry, must deny every placeholder instead of
  * reading as the allow-all empty list. A scalar {@code providers.skip-install} must
- * count as that one plugin instead of reading as no names.
+ * count as that one plugin instead of reading as no names, and a non-string entry
+ * in scalar or list form must warn instead of becoming a plugin name.
  */
 class MyGuiCommandTest {
     @TempDir
@@ -264,6 +265,30 @@ class MyGuiCommandTest {
         assertEquals(List.of(), MyGuiPlugin.parseSkipInstall(config("providers:\n  skip-install: 123\n"), logger));
         assertEquals(1, warnings.size(), warnings.toString());
         assertTrue(warnings.get(0).contains("providers.skip-install"), warnings.toString());
+    }
+
+    @Test
+    void nonStringListSkipInstallSkipsNothingAndWarns() {
+        List<String> warnings = new ArrayList<>();
+        Logger logger = collectingLogger(warnings);
+
+        assertEquals(List.of(),
+                MyGuiPlugin.parseSkipInstall(config("providers:\n  skip-install: [123, true]\n"), logger),
+                "a non-string list entry must not become a plugin name");
+        assertEquals(2, warnings.size(), warnings.toString());
+        assertTrue(warnings.stream().allMatch(warning -> warning.contains("providers.skip-install")), warnings.toString());
+    }
+
+    @Test
+    void mixedListSkipInstallKeepsStringEntriesAndWarnsForNonStrings() {
+        List<String> warnings = new ArrayList<>();
+        Logger logger = collectingLogger(warnings);
+
+        assertEquals(List.of("Demo", "Other"),
+                MyGuiPlugin.parseSkipInstall(config(
+                        "providers:\n  skip-install:\n    - 123\n    - Demo\n    - true\n    - Other\n"), logger));
+        assertEquals(2, warnings.size(), warnings.toString());
+        assertTrue(warnings.stream().allMatch(warning -> warning.contains("providers.skip-install")), warnings.toString());
     }
 
     private static YamlConfiguration config(String yaml) {

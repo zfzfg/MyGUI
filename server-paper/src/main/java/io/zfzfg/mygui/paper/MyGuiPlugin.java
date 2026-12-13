@@ -144,16 +144,29 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
      * Reads {@code providers.skip-install} from the raw value: Bukkit's {@code getStringList}
      * reads a scalar such as {@code skip-install: MyPlugin} as an empty list, which would install
      * and update that plugin's GUIs although the admin meant to skip them while building. A scalar
-     * string therefore counts as that one plugin. A list keeps the {@code getStringList} reading,
-     * and a missing, blank or empty value skips nothing. Any other type skips nothing and warns.
+     * string therefore counts as that one plugin. In a list only string entries count, because
+     * {@code getStringList} would stringify numbers and booleans into plugin names; every
+     * non-string entry warns and is ignored, like a non-string scalar. A missing, blank or
+     * empty value skips nothing.
      */
     static List<String> parseSkipInstall(ConfigurationSection config, Logger logger) {
         Object raw = config.get("providers.skip-install");
         if (raw == null) return List.of();
         if (raw instanceof String s) return s.isBlank() ? List.of() : List.of(s.trim());
-        if (raw instanceof List<?>) return config.getStringList("providers.skip-install");
-        logger.warning("providers.skip-install in config.yml is not a list or a plugin name (found: " + raw + "); ignoring it. Use a YAML list of plugin names or one plugin name.");
+        if (raw instanceof List<?> list) {
+            List<String> names = new ArrayList<>();
+            for (Object entry : list) {
+                if (entry instanceof String s) names.add(s);
+                else warnBadSkipInstall(logger, entry);
+            }
+            return Collections.unmodifiableList(names);
+        }
+        warnBadSkipInstall(logger, raw);
         return List.of();
+    }
+
+    private static void warnBadSkipInstall(Logger logger, Object found) {
+        logger.warning("providers.skip-install in config.yml is not a list or a plugin name (found: " + found + "); ignoring it. Use a YAML list of plugin names or one plugin name.");
     }
 
     public boolean isPapiAllowed(String identifier) {
