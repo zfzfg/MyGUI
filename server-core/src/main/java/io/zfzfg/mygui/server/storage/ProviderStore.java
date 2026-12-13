@@ -68,7 +68,7 @@ public final class ProviderStore {
             String owner = null;
             try {
                 JsonObject meta = JsonParser.parseString(Files.readString(metaFile(id), StandardCharsets.UTF_8)).getAsJsonObject();
-                owner = meta.get("owner").getAsString();
+                owner = ownerOf(meta);
                 String hash = meta.get("sha256").getAsString();
                 String version = meta.has("pluginVersion") ? meta.get("pluginVersion").getAsString() : null;
                 String raw = Files.readString(baseFile(id), StandardCharsets.UTF_8);
@@ -85,6 +85,15 @@ public final class ProviderStore {
 
     public static GuiDefinition decode(String raw) throws GuiCodec.CodecException {
         return GuiBundleCheck.decode(raw);
+    }
+
+    /** The owner a meta file names. A blank or non-string owner is broken, as save() rejects it. */
+    private static String ownerOf(JsonObject meta) throws IOException {
+        if (!(meta.get("owner") instanceof JsonPrimitive owner) || !owner.isString())
+            throw new IOException("the provider owner is not a string");
+        String name = owner.getAsString();
+        if (name.isBlank()) throw new IOException("the provider owner is blank");
+        return name;
     }
 
     /** Only a report for the admin. Something unreadable here leaves the provider files usable. */
@@ -172,7 +181,7 @@ public final class ProviderStore {
         String owner = null;
         try {
             JsonObject diskMeta = JsonParser.parseString(Files.readString(metaFile(id), StandardCharsets.UTF_8)).getAsJsonObject();
-            owner = diskMeta.get("owner").getAsString();
+            owner = ownerOf(diskMeta);
             String diskHash = diskMeta.get("sha256").getAsString();
             String version = diskMeta.has("pluginVersion") ? diskMeta.get("pluginVersion").getAsString() : null;
             if (hash.equals(diskHash)) {
@@ -215,7 +224,7 @@ public final class ProviderStore {
         String owner = null;
         try {
             JsonObject meta = JsonParser.parseString(Files.readString(metaFile(id), StandardCharsets.UTF_8)).getAsJsonObject();
-            owner = meta.get("owner").getAsString();
+            owner = ownerOf(meta);
             String hash = meta.get("sha256").getAsString();
             String version = meta.has("pluginVersion") ? meta.get("pluginVersion").getAsString() : null;
             String raw = Files.readString(baseFile(id), StandardCharsets.UTF_8);

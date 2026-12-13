@@ -750,6 +750,46 @@ class SmallStoresTest {
     }
 
     @Test
+    void aProviderWithABlankOrNonStringOwnerInTheMetaFileLoadsAsBroken() throws Exception {
+        Path providerDir = dir.resolve("providers");
+        ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("good", providerRaw("good", "Good"), "Demo", "1");
+        store.save("empty", providerRaw("empty", "Empty"), "Demo", "1");
+        store.save("spaces", providerRaw("spaces", "Spaces"), "Demo", "1");
+        store.save("numeric", providerRaw("numeric", "Numeric"), "Demo", "1");
+
+        // Hand-edit the meta files so only the owner is wrong; the hash still matches the base file.
+        Path emptyMeta = providerDir.resolve("empty.meta.json");
+        Path spacesMeta = providerDir.resolve("spaces.meta.json");
+        Path numericMeta = providerDir.resolve("numeric.meta.json");
+        Files.writeString(emptyMeta, Files.readString(emptyMeta).replace("\"owner\":\"Demo\"", "\"owner\":\"\""));
+        Files.writeString(spacesMeta, Files.readString(spacesMeta).replace("\"owner\":\"Demo\"", "\"owner\":\"   \""));
+        Files.writeString(numericMeta, Files.readString(numericMeta).replace("\"owner\":\"Demo\"", "\"owner\":42"));
+        String emptyBefore = Files.readString(emptyMeta);
+        String spacesBefore = Files.readString(spacesMeta);
+        String numericBefore = Files.readString(numericMeta);
+        String emptyBase = Files.readString(providerDir.resolve("empty.base.json"));
+
+        ProviderStore again = new ProviderStore(providerDir, Logger.getAnonymousLogger());
+        assertEquals(List.of("providers/empty", "providers/numeric", "providers/spaces"), again.loadAll());
+        for (String id : List.of("empty", "numeric", "spaces")) {
+            assertTrue(again.isBroken(id), id);
+            assertTrue(again.known(id), id);
+            assertTrue(again.get(id).isEmpty(), id);
+            assertNull(again.owner(id), id + ": the meta file is the broken part, so it names no owner");
+        }
+        assertTrue(again.get("good").isPresent(), "a sibling entry still loads");
+        assertEquals("Good", again.get("good").orElseThrow().base().title);
+        assertEquals(emptyBefore, Files.readString(emptyMeta), "the broken meta file stays unchanged");
+        assertEquals(spacesBefore, Files.readString(spacesMeta), "the broken meta file stays unchanged");
+        assertEquals(numericBefore, Files.readString(numericMeta), "the broken meta file stays unchanged");
+        assertEquals(emptyBase, Files.readString(providerDir.resolve("empty.base.json")), "the broken base file stays unchanged");
+        assertEquals(List.of("providers/empty", "providers/numeric", "providers/spaces"), again.loadAll(),
+                "a reload completes the same way");
+    }
+
+    @Test
     void notesFromGetAfterLoadAllCannotBeMutated() throws Exception {
         Path providerDir = dir.resolve("providers");
         ProviderStore store = new ProviderStore(providerDir, Logger.getAnonymousLogger());
