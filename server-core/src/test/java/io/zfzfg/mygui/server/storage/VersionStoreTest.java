@@ -713,6 +713,72 @@ class VersionStoreTest {
         }
     }
 
+    /** A broken symlink at the index path is preserved as the link itself, not silently replaced by the rewritten index. */
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void brokenSymlinkAtIndexJsonIsRebuiltAndPreservedLikeABrokenIndex() throws Exception {
+        release("one");
+        draft("two");
+        Path index = folder().resolve("index.json");
+        Files.delete(index);
+        Path target = root.resolve("no-such-index-target.json");
+        Files.createSymbolicLink(index, target);
+        assertFalse(Files.exists(index), "the link dangles");
+        assertTrue(Files.exists(index, LinkOption.NOFOLLOW_LINKS));
+
+        List<String> problems = restart();
+
+        assertTrue(problems.contains("shop/index.json"), problems.toString());
+        assertEquals(2, versions.versionCount("shop"));
+        assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+        assertEquals("two", versions.get("shop", 2).orElseThrow().title);
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertEquals("one", versions.released("shop").orElseThrow().title);
+        Path preserved = folder().resolve("index.broken.0.json");
+        assertTrue(Files.isSymbolicLink(preserved), "the link itself stays for the admin");
+        assertEquals(target, Files.readSymbolicLink(preserved));
+        assertFalse(Files.exists(preserved), "the preserved link still dangles");
+        assertTrue(Files.isRegularFile(index), "a rewritten index is in place");
+        assertFalse(Files.isSymbolicLink(index));
+
+        assertTrue(restart().isEmpty(), "the rebuilt index loads clean on the next start");
+        assertEquals(2, versions.versionCount("shop"));
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertFalse(Files.exists(folder().resolve("index.broken.1.json"), LinkOption.NOFOLLOW_LINKS), "a clean load preserves nothing new");
+    }
+
+    /** A broken symlink at the first preserved name is skipped when numbering, so the rebuild does not collide with it on every start. */
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void brokenSymlinkAtFirstPreservedIndexNameIsSkippedWhenNumbering() throws Exception {
+        release("one");
+        draft("two");
+        Files.writeString(folder().resolve("index.json"), "{ broken");
+        Path target = root.resolve("no-such-preserved-target.json");
+        Path first = folder().resolve("index.broken.0.json");
+        Files.createSymbolicLink(first, target);
+
+        List<String> problems = restart();
+
+        assertEquals(List.of("shop/index.json"), problems);
+        assertTrue(versions.has("shop"));
+        assertEquals(2, versions.versionCount("shop"));
+        assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+        assertEquals("two", versions.get("shop", 2).orElseThrow().title);
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertTrue(Files.isSymbolicLink(first), "the dangling link keeps its name");
+        assertEquals(target, Files.readSymbolicLink(first));
+        assertFalse(Files.exists(first), "the dangling link still dangles");
+        Path preserved = folder().resolve("index.broken.1.json");
+        assertEquals("{ broken", Files.readString(preserved), "the broken index lands at the next free name");
+        assertTrue(Files.isRegularFile(folder().resolve("index.json")), "a rewritten index is in place");
+
+        assertTrue(restart().isEmpty(), "the rebuilt index loads clean on the next start");
+        assertEquals(2, versions.versionCount("shop"));
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertFalse(Files.exists(folder().resolve("index.broken.2.json"), LinkOption.NOFOLLOW_LINKS), "a clean load preserves nothing new");
+    }
+
     /** A fifo at the version path is left in place and reads as no version, like a directory. */
     @Test
     @EnabledOnOs({OS.LINUX, OS.MAC})

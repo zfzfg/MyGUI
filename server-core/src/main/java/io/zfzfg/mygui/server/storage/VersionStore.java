@@ -144,7 +144,9 @@ public final class VersionStore {
                 }
                 Path indexFile = folder.resolve("index.json");
                 try {
-                    if (Files.exists(indexFile)) {
+                    // No-follow: a broken symlink at this path is a broken index to rebuild
+                    // and preserve, not a missing one a rewrite may silently replace.
+                    if (Files.exists(indexFile, LinkOption.NOFOLLOW_LINKS)) {
                         indexes.put(id, readIndex(indexFile));
                     } else if (!versionNumbers(folder).isEmpty()) {
                         addProblem(problems, id, id + "/index.json");
@@ -336,9 +338,12 @@ public final class VersionStore {
             if (live.isPresent() && live.get().equals(meta.sha256)) index.released = number;
         }
         Path broken = folder.resolve("index.json");
-        if (Files.exists(broken)) {
+        // No-follow: a broken symlink is present and must be preserved like any broken
+        // index, and a dangling link at a preserved name is taken, so the move below
+        // cannot collide with it and fail every later rebuild the same way.
+        if (Files.exists(broken, LinkOption.NOFOLLOW_LINKS)) {
             int free = 0;
-            while (Files.exists(folder.resolve("index.broken." + free + ".json"))) free++;
+            while (Files.exists(folder.resolve("index.broken." + free + ".json"), LinkOption.NOFOLLOW_LINKS)) free++;
             Files.move(broken, folder.resolve("index.broken." + free + ".json"));
         }
         writeIndex(id, index);
