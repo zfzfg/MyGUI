@@ -538,9 +538,25 @@ public final class MyGuiServer {
         return null;
     }
 
+    /**
+     * The GUI a list row describes: the newest version, read from its file, except when the newest
+     * version is the released one. That copy is already in memory, so a list must not re-read and
+     * re-parse its file for every row (a broken file would log an unreadable warning on every
+     * list). Without a released copy in memory the latest file is read as before, as it is when
+     * a draft is ahead of the released version.
+     */
+    private GuiDefinition latestForList(String guiId) {
+        Integer released = versions.releasedNumber(guiId);
+        if (released != null && released == versions.latestNumber(guiId)) {
+            Optional<GuiDefinition> live = guis.get(guiId);
+            if (live.isPresent()) return live.get();
+        }
+        return versions.latest(guiId).orElseGet(() -> guis.get(guiId).orElse(null));
+    }
+
     public GuiInfo describe(String guiId, UUID subject) {
         if (!exists(guiId)) return null;
-        GuiDefinition gui = versions.latest(guiId).orElse(guis.get(guiId).orElse(null));
+        GuiDefinition gui = latestForList(guiId);
         GuiAccess access = meta.access(guiId);
         List<ButtonInfo> buttons = new ArrayList<>();
         if (gui != null && gui.elements != null) {
@@ -1717,7 +1733,7 @@ public final class MyGuiServer {
     private JsonObject guiSummary(UUID viewer, String id) {
         JsonObject row = new JsonObject();
         row.addProperty("id", id);
-        GuiDefinition latest = versions.latest(id).orElse(guis.get(id).orElse(null));
+        GuiDefinition latest = latestForList(id);
         row.addProperty("title", latest == null || latest.title == null ? "" : latest.title);
         GuiAccess access = meta.access(id);
         JsonObject accessJson = new JsonObject();

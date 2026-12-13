@@ -18,6 +18,7 @@ import io.zfzfg.mygui.common.protocol.Envelope;
 import io.zfzfg.mygui.common.protocol.EnvelopeCodec;
 import io.zfzfg.mygui.common.protocol.Protocol;
 import io.zfzfg.mygui.server.storage.GuiAccess;
+import io.zfzfg.mygui.server.storage.VersionStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -180,6 +181,58 @@ class MyGuiServerTest {
         platform.perms.remove(Permissions.CREATOR); // Recht entzogen
         upload(Protocol.KIND_GUI, GuiCodec.toJson(shop()).getBytes(StandardCharsets.UTF_8));
         assertFalse(server.guis().has("shop"));
+    }
+
+    @Test
+    void listsUseReleasedGuiWhenLatestIsTheReleasedVersion() throws Exception {
+        platform.perms.add(Permissions.CREATOR);
+        hello();
+        GuiDefinition releasedGui = shop();
+        releasedGui.title = "released-title";
+        upload(Protocol.KIND_GUI, GuiCodec.toJson(releasedGui).getBytes(StandardCharsets.UTF_8), release());
+        assertEquals(Protocol.EDITOR_SAVED, last().type());
+        assertEquals(Integer.valueOf(1), server.versions().releasedNumber("shop"));
+        assertEquals(1, server.versions().latestNumber("shop"));
+
+        // Latest and released are the same version: the lists must take the GUI already in memory,
+        // so a broken latest version file stays unread and logs no warning on every list.
+        Path latestFile = dir.resolve("versions").resolve("shop").resolve("1.json");
+        assertTrue(Files.isRegularFile(latestFile));
+        Files.writeString(latestFile, "{ broken");
+        platform.warnings.clear();
+        platform.warnings().clear();
+
+        receive(Protocol.EDITOR_LIST, new JsonObject());
+        assertEquals(Protocol.EDITOR_LIST_RESULT, last().type());
+        assertEquals("released-title", guiRow(last(), "shop").get("title").getAsString());
+        assertEquals("released-title", server.describe("shop", null).title());
+        assertEquals(1, server.listPage(List.of()).rows().size());
+        assertEquals("released-title", server.listPage(List.of()).rows().get(0).title());
+        assertTrue(platform.warnings().stream().noneMatch(warning -> warning.contains("unreadable")),
+                "a released GUI must not re-read its latest version file: " + platform.warnings());
+
+        // A draft ahead of the released version still supplies the row title from the latest version.
+        GuiDefinition draft = shop();
+        draft.title = "draft-title";
+        VersionStore.Outcome saved = server.versions().save(draft, "draft", null, "test", false,
+                server.guis().get("shop").orElse(null), g -> {});
+        assertEquals(VersionStore.Status.SAVED, saved.status());
+        assertEquals(2, server.versions().latestNumber("shop"));
+
+        receive(Protocol.EDITOR_LIST, new JsonObject());
+        assertEquals("draft-title", guiRow(last(), "shop").get("title").getAsString());
+        assertEquals("draft-title", server.describe("shop", null).title());
+
+        // No released copy in memory: the row falls back to the latest version file.
+        GuiDefinition fileOnly = shop();
+        fileOnly.id = "fileonly";
+        fileOnly.title = "file-only-title";
+        upload(Protocol.KIND_GUI, GuiCodec.toJson(fileOnly).getBytes(StandardCharsets.UTF_8), release());
+        assertEquals(Protocol.EDITOR_SAVED, last().type());
+        assertTrue(server.guis().delete("fileonly"));
+        assertTrue(server.guis().get("fileonly").isEmpty());
+        assertEquals(Integer.valueOf(1), server.versions().releasedNumber("fileonly"));
+        assertEquals("file-only-title", server.describe("fileonly", null).title());
     }
 
     @Test
@@ -817,6 +870,15 @@ class MyGuiServerTest {
         assertTrue(server.versions().get("shop", 1).isPresent());
         assertTrue(server.versions().get("shop", 2).isEmpty());
         assertTrue(server.versions().get("shop", 3).isPresent());
+    }
+
+    JsonObject guiRow(Envelope envelope, String id) {
+        for (com.google.gson.JsonElement element : envelope.arr("guis")) {
+            JsonObject candidate = element.getAsJsonObject();
+            if (id.equals(candidate.get("id").getAsString())) return candidate;
+        }
+        fail("no gui row for " + id);
+        return null;
     }
 
     Envelope lastSentTo(UUID player) throws Exception {
