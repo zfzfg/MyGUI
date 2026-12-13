@@ -131,6 +131,21 @@ class ValueCatalogTest {
     }
 
     @Test
+    void cursorInsideAClosedPlaceholderReplacesTheWholeSpan() {
+        ValueCatalog.Typing typing = ValueCatalog.typingAt("{online}", 4);
+        assertEquals(new ValueCatalog.Typing(0, "onl"), typing);
+        assertEquals("{online}", typing.apply("{online}", 4, "online"), "the rest after the cursor is not duplicated");
+        assertEquals("{player}", typing.apply("{online}", 4, "player"));
+        assertEquals("{player}", new ValueCatalog.Typing(0, "onl").apply("{online}", 4, "player"), "apply alone replaces the span");
+        assertEquals("{player} next", typing.apply("{online} next", 4, "player"));
+        assertEquals("Hi {player} there", ValueCatalog.typingAt("Hi {online} there", 7).apply("Hi {online} there", 7, "player"));
+        assertEquals("{player}", ValueCatalog.typingAt("{online}", 7).apply("{online}", 7, "player"), "cursor right before the closing brace");
+        assertEquals("{online}", ValueCatalog.typingAt("{}", 1).apply("{}", 1, "online"), "cursor right after the opening brace");
+        // Still open: what follows a space stays where it is.
+        assertEquals("Hi {online} there", ValueCatalog.typingAt("Hi {onl", 7).apply("Hi {onl there", 7, "online"));
+    }
+
+    @Test
     void anythingElseIsNotTyping() {
         assertNull(ValueCatalog.typingAt("no brace", 3));
         assertNull(ValueCatalog.typingAt("{online} next", 13), "the placeholder is closed");

@@ -205,9 +205,16 @@ public final class ValueCatalog {
             return found;
         }
 
-        /** The text with the typed part replaced. */
+        /**
+         * The text with the typed part replaced. When the cursor sits inside an already-closed placeholder,
+         * the rest of it up to its closing brace is replaced too, so that rest is not kept as literal text.
+         */
         public String apply(String text, int cursor, String key) {
-            return text.substring(0, start) + "{" + key + "}" + text.substring(cursor);
+            int end = cursor;
+            int scan = cursor;
+            while (scan < text.length() && isKeyChar(text.charAt(scan))) scan++;
+            if (scan < text.length() && text.charAt(scan) == '}') end = scan + 1;
+            return text.substring(0, start) + "{" + key + "}" + text.substring(end);
         }
     }
 
@@ -218,5 +225,10 @@ public final class ValueCatalog {
         if (cursor == 0 || open < 0) return null;
         String partial = text.substring(open + 1, cursor);
         return partial.isEmpty() || Placeholders.isValidSyntax(partial) ? new Typing(open, partial) : null;
+    }
+
+    /** One character of a placeholder key, as in {@link Placeholders#isValidSyntax(String)}. */
+    private static boolean isKeyChar(char c) {
+        return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == ':' || c == '.' || c == '-';
     }
 }
