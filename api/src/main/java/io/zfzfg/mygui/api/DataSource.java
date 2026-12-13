@@ -11,8 +11,10 @@ public interface DataSource {
 
     /**
      * Rows for this player. Each row maps column to value. Returning {@code null} shows an empty list
-     * (the list's {@code emptyText}, if set). Throwing instead also shows an empty list and logs a
-     * warning naming this source, so a failing source does not break the GUI. A {@code null} row is
+     * (the list's {@code emptyText}, if set). Throwing a {@code RuntimeException} (or failing with a
+     * {@code LinkageError}) instead also shows an empty list and logs a warning naming this source, so a
+     * failing source does not break the GUI. Other {@code Error}s, such as an {@code AssertionError}, are
+     * not caught and propagate. A {@code null} row is
      * skipped and the remaining rows shift up; entries with a {@code null} key or value are dropped
      * and the rest of the row is kept. Either way the GUI stays whole.
      */
