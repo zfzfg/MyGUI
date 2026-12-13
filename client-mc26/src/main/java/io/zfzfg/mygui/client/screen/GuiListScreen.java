@@ -6,6 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.client.core.AccessBarLayout;
 import io.zfzfg.mygui.client.core.EditLocks;
+import io.zfzfg.mygui.client.core.GuiListLayout;
 import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.client.net.ClientSession;
 import io.zfzfg.mygui.client.ui.ConfirmDialog;
@@ -93,8 +94,9 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         ui.text(Tr.c("mygui.list.title"), 8, 6, Theme.TEXT);
         ui.button(width - 70, 4, 62, 14, Tr.c("mygui.list.back"), Ui.Kind.GHOST, true, null, this::back);
         int y = 42;
-        ui.checkbox(180, 22, 150, Tr.c("mygui.list.console_only"), consoleOnly, () -> { consoleOnly = !consoleOnly; scroll = 0; });
-        ui.checkbox(340, 22, 160, Tr.c("mygui.list.warnings_only"), warningsOnly, () -> { warningsOnly = !warningsOnly; scroll = 0; });
+        var header = GuiListLayout.header(width);
+        ui.checkbox(header.firstX(), 22, header.firstW(), Tr.c("mygui.list.console_only"), consoleOnly, () -> { consoleOnly = !consoleOnly; scroll = 0; });
+        ui.checkbox(header.secondX(), 22, header.secondW(), Tr.c("mygui.list.warnings_only"), warningsOnly, () -> { warningsOnly = !warningsOnly; scroll = 0; });
         List<JsonObject> shown = filtered();
         if (shown.isEmpty()) ui.text(Tr.c("mygui.list.empty"), 8, y, Theme.TEXT_DISABLED);
         int view = height - y - (accessGui != null || duplicateFrom != null ? 70 : 8);
@@ -158,19 +160,20 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         ui.text(id, 12, y + 16, Theme.TEXT_MUTED);
         ui.text(Tr.c("mygui.list.commands", commands, console), 200, y + 4, console > 0 ? Theme.WARNING : Theme.TEXT_MUTED);
         ui.text(ui.clip(accessText(row), 160), 200, y + 16, Theme.TEXT_MUTED);
-        ui.text(ui.clip(statusText(row), 180), 370, y + 4, Theme.TEXT);
+        var third = GuiListLayout.third(width, warn);
+        ui.text(ui.clip(statusText(row), third.statusW()), 370, y + 4, Theme.TEXT);
         String by = row.has("updatedBy") ? row.get("updatedBy").getAsString() : "";
         String provider = row.has("provider") ? row.get("provider").getAsString() : null;
         boolean providerActive = row.has("providerActive") && row.get("providerActive").getAsBoolean();
         if (provider != null) {
             String badge = Tr.s(providerActive ? "mygui.list.provider" : "mygui.list.provider_inactive", provider);
-            ui.text(ui.clip(badge, 140), 370, y + 16, providerActive ? Theme.ACCENT : Theme.WARNING);
-            if (active && ui.hover(370, y + 16, 140, 10)) ui.tooltip(Tr.c(providerActive ? "mygui.list.provider.tip" : "mygui.plugin.inactive", provider));
+            ui.text(ui.clip(badge, third.subW()), 370, y + 16, providerActive ? Theme.ACCENT : Theme.WARNING);
+            if (active && ui.hover(370, y + 16, third.subW(), 10)) ui.tooltip(Tr.c(providerActive ? "mygui.list.provider.tip" : "mygui.plugin.inactive", provider));
         } else if (!by.isEmpty()) {
-            ui.text(ui.clip(Tr.s("mygui.list.by", by), 140), 370, y + 16, Theme.TEXT_DISABLED);
+            ui.text(ui.clip(Tr.s("mygui.list.by", by), third.subW()), 370, y + 16, Theme.TEXT_DISABLED);
         }
         if (warn) {
-            ui.text("!", width - 18, y + 4, Theme.WARNING);
+            ui.text("!", third.warnX(), y + 4, Theme.WARNING);
             if (active && ui.hover(width - 22, y, 16, 16)) ui.tooltip(warningTip(row));
         }
         // The scissor only hides a partial row; its buttons would still take clicks below the view or under the bar.
