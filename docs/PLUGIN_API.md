@@ -338,7 +338,7 @@ When your plugin is gone, the locks end: admins can delete the GUI, and the serv
 | Authored slider `value` | Within its `min` and `max` |
 | Fragments one GUI includes | 16 |
 | `stack` gap and padding | 0 to 64 |
-| `anim` duration and delay | 0 to 2000 ms |
+| `anim` `preset`, `duration` and `delay` | `preset` is required and must be one of `fade`, `slide_up`, `slide_down`, `slide_left`, `slide_right`, `scale`; a null or unknown preset is rejected at install and by `GuiCheck` (`mygui.validation.anim`). `duration` and `delay` 0 to 2000 ms. |
 | `style.scale` | 1 or 2 |
 | Button `cooldown` | 0 to 3600 seconds |
 | GUI `refresh` | 0 or omitted is off, else 1 to 3600 seconds |
