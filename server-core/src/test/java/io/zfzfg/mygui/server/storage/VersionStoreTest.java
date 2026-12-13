@@ -419,6 +419,32 @@ class VersionStoreTest {
         assertEquals(1, versions.versionCount("shop"));
     }
 
+    /** Deep nesting inside a versions entry must rebuild like every broken index, never overflow or stop the load. */
+    @Test
+    void aDeeplyNestedIndexIsRebuiltFromTheVersionFiles() throws Exception {
+        assertEquals(VersionStore.Status.SAVED, versions.save(gui("one"), "first label", "u", "n", true, null, guis::save).status());
+        draft("two");
+        String deep = "[".repeat(200_000) + "]".repeat(200_000);
+        String broken = "{\"schema\":1,\"next\":3,\"released\":1,\"versions\":[{\"v\":1,\"message\":" + deep + "},{\"v\":2}]}";
+        Files.writeString(folder().resolve("index.json"), broken);
+
+        List<String> problems = restart();
+
+        assertTrue(problems.contains("shop/index.json"), problems.toString());
+        assertEquals(2, versions.versionCount("shop"));
+        assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+        assertEquals("two", versions.get("shop", 2).orElseThrow().title);
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertNull(versions.meta("shop", 1).message, "rebuilt from the version files, not trusted");
+        assertEquals(broken, Files.readString(folder().resolve("index.broken.0.json")), "the broken index stays for the admin");
+
+        assertEquals(3, versions.save(gui("three"), null, "u", "n", false, null, guis::save).version());
+        assertTrue(restart().isEmpty(), "the rebuilt index loads clean");
+        assertEquals(3, versions.versionCount("shop"));
+        assertEquals("three", versions.get("shop", 3).orElseThrow().title);
+        assertFalse(Files.exists(folder().resolve("index.broken.1.json")), "a clean load preserves nothing new");
+    }
+
     /** Impossible or duplicate version numbers in the index are phantom rows; the history must come from the files. */
     @Test
     void indexWithImpossibleOrDuplicateVersionNumbersIsRebuilt() throws Exception {
