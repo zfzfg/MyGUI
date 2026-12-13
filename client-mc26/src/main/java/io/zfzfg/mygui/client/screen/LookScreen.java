@@ -80,13 +80,20 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
     @Override
     protected void init() {
         EditorLook.enter(this);
+        // A resize rebuilds the widgets and re-runs init, so carry the typed texts over
+        // or the filter and the open bar's field would vanish at the old height.
+        String searchText = search == null ? "" : search.getValue();
+        String extraText = extra == null ? null : extra.getValue();
         if (focus == null) {
             search = new EditBox(font, 8, 22, 160, 14, Tr.c("mygui.look.search"));
             search.setMaxLength(48);
             search.setHint(Tr.c("mygui.look.search"));
+            if (!searchText.isEmpty()) search.setValue(searchText);
             search.setResponder(v -> scroll = 0);
             addRenderableWidget(search);
         }
+        if (bar != null) createExtraField(8, height - 30, 200, Component.literal(bar),
+                "alias".equals(bar) ? 32 : Limits.MAX_GROUP_TITLE, extraText);
         if (rows.isEmpty()) ClientSession.request(Protocol.LOOK_LIST, new JsonObject());
     }
 
@@ -407,12 +414,18 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
     private void startBar(String kind, String id, String value) {
         bar = kind;
         barId = id;
-        if (extra != null) removeWidget(extra);
-        extra = new EditBox(font, 8, height - 30, 200, 14, Component.literal(kind));
-        extra.setMaxLength("alias".equals(kind) ? 32 : Limits.MAX_GROUP_TITLE);
-        extra.setValue(value == null ? "" : value);
-        addRenderableWidget(extra);
+        createExtraField(8, height - 30, 200, Component.literal(kind),
+                "alias".equals(kind) ? 32 : Limits.MAX_GROUP_TITLE, value == null ? "" : value);
         setFocused(extra);
+    }
+
+    /** The bar field is a widget at the window bottom, so init recreates it after a resize rebuild. */
+    private void createExtraField(int x, int y, int w, Component label, int maxLength, String value) {
+        if (extra != null) removeWidget(extra);
+        extra = new EditBox(font, x, y, w, 14, label);
+        extra.setMaxLength(maxLength);
+        if (value != null) extra.setValue(value);
+        addRenderableWidget(extra);
     }
 
     private void commitBar() {
