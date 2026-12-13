@@ -3411,10 +3411,16 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             long now = System.currentTimeMillis();
             long elapsed = now - lastNudge;
             // A backwards clock step makes the elapsed time negative; start a new undo step then.
-            if (elapsed < 0 || elapsed > 800) doc.checkpoint();
+            boolean checkpointed = elapsed < 0 || elapsed > 800;
+            if (checkpointed) doc.checkpoint();
             lastNudge = now;
             warnLocked(doc.blockedBy(EditPolicy.LAYOUT));
             doc.moveSelected(dx, dy);
+            // At the canvas edge (or with only locked elements selected) nothing moved: drop the
+            // dead checkpoint so redo survives and the next undo reaches the previous real edit,
+            // and end the nudge run so the next press checkpoints again instead of moving
+            // without a snapshot.
+            if (checkpointed && doc.dropCheckpointIfUnchanged()) lastNudge = 0;
             syncFields();
             return true;
         }

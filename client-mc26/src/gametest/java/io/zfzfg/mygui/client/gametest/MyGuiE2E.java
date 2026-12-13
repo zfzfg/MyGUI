@@ -111,6 +111,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         suggestPopupStaysOnScreen(ctx);
         fieldEditsUndoApart(ctx);
         invalidFieldEditLeavesNoUndoStep(ctx);
+        edgeNudgeLeavesNoUndoStep(ctx);
         invalidFieldEditSurvivesRebuild(ctx);
         paintedElementsLookTheSame(ctx);
         saveReleaseOpenClick(ctx);
@@ -987,6 +988,114 @@ public class MyGuiE2E implements FabricClientGameTest {
     }
 
     /**
+     * An arrow-key nudge that moves nothing (element at the canvas edge) leaves no undo step of its
+     * own. Regression: the nudge checkpoint stayed on the stack although nothing had changed, so the
+     * next undo visibly did nothing and the redo branch was already discarded. The next press inside
+     * the 800 ms grouping window checkpoints again, so a moving nudge right after a dead one is still
+     * undone on its own; a burst that moves keeps exactly one undo step.
+     */
+    @SuppressWarnings("unchecked")
+    private void edgeNudgeLeavesNoUndoStep(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> mc.gui.setScreen(new EditorScreen(GUI)));
+        ctx.waitFor(mc -> mc.gui.screen() instanceof EditorScreen && read(mc.gui.screen(), "doc") != null, 200);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            GuiDefinition g = new GuiDefinition();
+            g.id = "e2e_undo_nudge";
+            g.title = "Undo nudge";
+            g.size = new GuiDefinition.Size(220, 150);
+            Element first = new Element("first", ElementType.LABEL, new Rect(0, 4, 100, 12));
+            first.text = "A";
+            g.elements.add(first);
+            doc.load(g);
+            doc.select("first", false);
+            try {
+                Field dirty = EditorScreen.class.getDeclaredField("inspectorDirty");
+                dirty.setAccessible(true);
+                dirty.setBoolean(mc.gui.screen(), true);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.waitTicks(5);
+        // Two real edits: the text edit is the previous edit a dead nudge must not push out of
+        // reach, and undoing the x edit opens the redo branch the dead nudge must not discard.
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.text");
+            if (box == null || !"A".equals(box.getValue()))
+                throw new AssertionError("no text field for the element: " + (box == null ? null : box.getValue()));
+            mc.gui.screen().setFocused(box);
+            box.setFocused(true);
+            box.moveCursorToEnd(false);
+            box.insertText("1");
+        });
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.x");
+            if (box == null || !"0".equals(box.getValue()))
+                throw new AssertionError("no x field with the starting value: " + (box == null ? null : box.getValue()));
+            mc.gui.screen().setFocused(box);
+            box.setFocused(true);
+            box.setValue("9");
+        });
+        undoEditor(ctx);
+        // Arrow keys go to the canvas, not to a focused field.
+        ctx.runOnClient(mc -> {
+            mc.gui.screen().setFocused(null);
+            for (EditBox box : ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).values()) box.setFocused(false);
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("first").orElseThrow();
+            if (e.rect.x != 0 || !"A1".equals(e.text) || !doc.canRedo())
+                throw new AssertionError("the undo did not open the expected redo branch: x=" + e.rect.x + ", text=" + e.text + ", canRedo=" + doc.canRedo());
+        });
+        // At the left edge a Left nudge moves nothing.
+        key(ctx, InputConstants.KEY_LEFT, InputConstants.KEY_LEFT, 0);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("first").orElseThrow();
+            if (e.rect.x != 0) throw new AssertionError("the edge nudge moved the element: x=" + e.rect.x);
+            if (!doc.canRedo()) throw new AssertionError("the dead nudge discarded the redo branch");
+        });
+        undoEditor(ctx);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("first").orElseThrow();
+            if (e.rect.x != 0 || !"A".equals(e.text))
+                throw new AssertionError("undo after a dead nudge did not undo the previous edit: x=" + e.rect.x + ", text=" + e.text);
+        });
+        redoEditor(ctx);
+        redoEditor(ctx);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("first").orElseThrow();
+            if (e.rect.x != 9 || !"A1".equals(e.text))
+                throw new AssertionError("redo did not restore both edits after the dead nudge: x=" + e.rect.x + ", text=" + e.text);
+        });
+        // Back to the edge with the x edit undone; a dead Left and two moving Rights in one burst:
+        // the first Right checkpoints again (the dead press ended the nudge run) and the burst as a
+        // whole is one undo step, so one undo takes only the Rights back, not the text edit with it.
+        undoEditor(ctx);
+        ctx.runOnClient(mc -> {
+            mc.gui.screen().keyPressed(new KeyEvent(InputConstants.KEY_LEFT, InputConstants.KEY_LEFT, 0));
+            mc.gui.screen().keyPressed(new KeyEvent(InputConstants.KEY_RIGHT, InputConstants.KEY_RIGHT, 0));
+            mc.gui.screen().keyPressed(new KeyEvent(InputConstants.KEY_RIGHT, InputConstants.KEY_RIGHT, 0));
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("first").orElseThrow();
+            if (e.rect.x != 2 || !"A1".equals(e.text))
+                throw new AssertionError("the moving nudges after the dead one did not apply: x=" + e.rect.x + ", text=" + e.text);
+        });
+        ctx.takeScreenshot("undo_edge_nudge");
+        undoEditor(ctx);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("first").orElseThrow();
+            if (e.rect.x != 0 || !"A1".equals(e.text))
+                throw new AssertionError("one undo did not just take the moving burst back: x=" + e.rect.x + ", text=" + e.text);
+        });
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(5);
+    }
+
+    /**
      * Invalid inspector text survives a widget rebuild. Regression: a resize, and returning from the
      * preview, the settings or the converter, recreate every EditBox from the model, and text that
      * never reached the model (a lone "-" in a number field) vanished with its red marking while the
@@ -1127,6 +1236,18 @@ public class MyGuiE2E implements FabricClientGameTest {
                 Method undo = EditorScreen.class.getDeclaredMethod("undo");
                 undo.setAccessible(true);
                 undo.invoke(mc.gui.screen());
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+    }
+
+    private void redoEditor(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> {
+            try {
+                Method redo = EditorScreen.class.getDeclaredMethod("redo");
+                redo.setAccessible(true);
+                redo.invoke(mc.gui.screen());
             } catch (ReflectiveOperationException e) {
                 throw new AssertionError(e);
             }
