@@ -150,7 +150,9 @@ public final class EditorState {
             }
             return true;
         }
-        redoAtCheckpoint = null;
+        // The checkpoint is still pending, so keep the branch it cleared: a field run
+        // drops after every keystroke and may end back at its start value. The next
+        // checkpoint, undo, redo or load discards it when the run ends changed.
         return false;
     }
 

@@ -204,6 +204,42 @@ class EditorStateModelTest {
     }
 
     @Test
+    void anEditRunBackAtItsStartValueRestoresTheRedoBranch() {
+        EditorState doc = new EditorState(start());
+        doc.checkpoint();
+        doc.add(ElementType.PANEL, 10, 10, null);
+        doc.undo();
+        assertTrue(doc.canRedo());
+
+        // EditorScreen.edit() checkpoints once per field run, then drops after every
+        // keystroke: the first keystroke already differs from the checkpoint, and
+        // deleting back to the start value must still restore the redo branch.
+        doc.checkpoint();
+        doc.gui().title = "X";
+        assertFalse(doc.dropCheckpointIfUnchanged());
+        assertFalse(doc.canRedo());
+        doc.gui().title = "";
+        assertTrue(doc.dropCheckpointIfUnchanged());
+        assertTrue(doc.canRedo());
+        doc.redo();
+        assertEquals(1, doc.gui().elements.size());
+        assertEquals(ElementType.PANEL, doc.gui().elements.getFirst().type);
+
+        // A run that ends changed discards the branch for good: the next checkpoint
+        // supersedes it, so dropping that one unchanged must not resurrect it.
+        doc.undo();
+        assertTrue(doc.canRedo());
+        doc.checkpoint();
+        doc.gui().title = "Y";
+        assertFalse(doc.dropCheckpointIfUnchanged());
+        assertFalse(doc.canRedo());
+        doc.checkpoint();
+        assertTrue(doc.dropCheckpointIfUnchanged());
+        assertFalse(doc.canRedo());
+        assertEquals("Y", doc.gui().title);
+    }
+
+    @Test
     void historyIsBoundedAndKeepsTheNewestSteps() {
         EditorState doc = new EditorState(start());
         for (int i = 0; i < 150; i++) {
