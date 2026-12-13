@@ -79,7 +79,10 @@ public final class PreviewView {
         if (bind.selected != null && bind.selects(bound.apply(bind.selected))) element.selected = true;
         if (bind.enabled != null && known(bind.enabled, element, gui, real)
                 && !"true".equalsIgnoreCase(bound.apply(bind.enabled))) element.disabled = true;
-        if (bind.variant != null && real.containsKey(bind.variant)) element.style().variant = Style.VARIANTS.contains(real.get(bind.variant)) ? real.get(bind.variant) : null;
+        if (bind.variant != null && real.containsKey(bind.variant)) {
+            String variant = real.get(bind.variant);
+            if (variant != null) element.style().variant = Style.VARIANTS.contains(variant) ? variant : null;
+        }
         // Like the player view: a missing or invalid icon keeps the authored one, an invalid item is cleared to the stone placeholder.
         if (bind.icon != null && (element.type == ElementType.BUTTON || element.type == ElementType.IMAGE)
                 && real.containsKey(bind.icon) && Ids.isHash(real.get(bind.icon))) element.style().icon = real.get(bind.icon);

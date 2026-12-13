@@ -11,6 +11,7 @@ import io.zfzfg.mygui.common.validation.ValidationContext;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -226,6 +227,20 @@ class DynamicListTest {
         assertNull(view.find("c~0").orElseThrow().selected);
         assertEquals("3", view.find("c~2").orElseThrow().count);
         assertNull(view.find("c~2").orElseThrow().selected);
+    }
+
+    @Test
+    void thePreviewKeepsTheAuthoredVariantWhenTheRealVariantIsNull() {
+        Element button = new Element("b", ElementType.BUTTON, new Rect(0, 0, 10, 10));
+        button.style().variant = "success";
+        button.bind = new Element.Bindings();
+        button.bind.variant = "ext:demo.state";
+        Map<String, String> real = new HashMap<>();
+        real.put("ext:demo.state", null);
+        assertEquals("success", PreviewView.sample(gui(button), real).find("b").orElseThrow().style().variant,
+                "a null real value leaves the authored variant in place");
+        assertEquals("danger", PreviewView.sample(gui(button), Map.of("ext:demo.state", "danger")).find("b").orElseThrow().style().variant);
+        assertNull(PreviewView.sample(gui(button), Map.of("ext:demo.state", "bogus")).find("b").orElseThrow().style().variant);
     }
 
     @Test
