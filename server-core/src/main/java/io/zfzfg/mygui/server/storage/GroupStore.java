@@ -2,6 +2,7 @@ package io.zfzfg.mygui.server.storage;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Ids;
@@ -49,8 +50,9 @@ public final class GroupStore {
             List<String> ids = new java.util.ArrayList<>(groups.keySet());
             ids.sort(String::compareTo);
             for (String id : ids) {
-                if (!Ids.isValid(id) || !groups.get(id).isJsonPrimitive()) throw new IllegalStateException("id");
-                String title = groups.get(id).getAsString();
+                if (!Ids.isValid(id) || !(groups.get(id) instanceof JsonPrimitive titleField) || !titleField.isString())
+                    throw new IllegalStateException("id");
+                String title = titleField.getAsString();
                 if (!validTitle(title)) throw new IllegalStateException("title");
                 titles.put(id, title);
             }

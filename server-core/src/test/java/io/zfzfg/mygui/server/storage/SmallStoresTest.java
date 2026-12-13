@@ -1305,4 +1305,131 @@ class SmallStoresTest {
         clock.addAndGet(100);
         assertTrue(limiter.tryAcquire(), "refill starts from zero, not from the skipped hour");
     }
+
+    @Test
+    void nonStringAliasAndGroupInALookFileLoadAsBroken() throws Exception {
+        Path lookDir = dir.resolve("look");
+        Files.createDirectories(lookDir);
+        Files.writeString(lookDir.resolve("boolalias.json"), "{\"schema\":1,\"alias\":true}");
+        Files.writeString(lookDir.resolve("numalias.json"), "{\"schema\":1,\"alias\":5}");
+        Files.writeString(lookDir.resolve("boolgroup.json"), "{\"schema\":1,\"group\":true}");
+        Files.writeString(lookDir.resolve("numgroup.json"), "{\"schema\":1,\"group\":5}");
+        Files.writeString(lookDir.resolve("claimbool.json"), "{\"schema\":99,\"alias\":true}");
+        Files.writeString(lookDir.resolve("claimnum.json"), "{\"schema\":99,\"alias\":5}");
+        Files.writeString(lookDir.resolve("claimstr.json"), "{\"schema\":99,\"alias\":\"store\"}");
+        Files.writeString(lookDir.resolve("stringnum.json"), "{\"schema\":1,\"alias\":\"5\",\"group\":\"5\"}");
+        LookStore store = new LookStore(lookDir, Logger.getAnonymousLogger());
+
+        List<String> problems = store.loadAll();
+
+        assertEquals(7, problems.size(), problems.toString());
+        for (String id : List.of("boolalias", "numalias", "boolgroup", "numgroup", "claimbool", "claimnum", "claimstr")) {
+            assertTrue(store.isBroken(id), id);
+            assertTrue(store.get(id).empty(), id);
+        }
+        assertFalse(store.isBroken("stringnum"));
+        assertEquals(new LookStore.Look("5", "5", null), store.get("stringnum"),
+                "a JSON string that reads as a number still loads");
+        assertEquals("stringnum", store.aliasOwner("5"));
+        assertNull(store.aliasOwner("true"), "a boolean alias must not become an active alias");
+        assertNull(store.brokenAliasOwner("true"), "a broken file must not claim a boolean alias");
+        assertNull(store.brokenAliasOwner("5"), "a broken file must not claim a numeric alias");
+        assertEquals("claimstr", store.brokenAliasOwner("store"),
+                "a broken file still claims a string alias");
+        assertEquals("{\"schema\":1,\"alias\":true}", Files.readString(lookDir.resolve("boolalias.json")),
+                "the broken file stays in place");
+        assertEquals("{\"schema\":1,\"group\":5}", Files.readString(lookDir.resolve("numgroup.json")),
+                "the broken file stays in place");
+    }
+
+    @Test
+    void nonStringGuiInAnItemBindingLoadsAsBroken() throws Exception {
+        Path itemDir = dir.resolve("items");
+        Files.createDirectories(itemDir);
+        Files.writeString(itemDir.resolve("stone.json"), "{\"schema\":1,\"gui\":true}");
+        Files.writeString(itemDir.resolve("dirt.json"), "{\"schema\":1,\"gui\":5}");
+        Files.writeString(itemDir.resolve("banana.json"), "{\"schema\":99,\"gui\":true}");
+        Files.writeString(itemDir.resolve("cherry.json"), "{\"schema\":99,\"gui\":\"bank\"}");
+        Files.writeString(itemDir.resolve("sand.json"), "{\"schema\":1,\"gui\":\"5\"}");
+        Files.writeString(itemDir.resolve("apple.json"), "{\"schema\":1,\"gui\":\"shop\"}");
+        ItemBindingStore store = new ItemBindingStore(itemDir, Logger.getAnonymousLogger());
+
+        List<String> problems = store.loadAll();
+
+        assertEquals(4, problems.size(), problems.toString());
+        for (String material : List.of("stone", "dirt", "banana", "cherry")) {
+            assertTrue(store.isBroken(material), material);
+            assertNull(store.guiOf(material), material);
+        }
+        assertEquals("5", store.guiOf("sand"), "a JSON string that reads as a number still loads");
+        assertEquals("shop", store.guiOf("apple"));
+        assertEquals("{\"schema\":1,\"gui\":true}", Files.readString(itemDir.resolve("stone.json")),
+                "the broken file stays in place");
+
+        store.removeGui("true");
+        assertTrue(Files.exists(itemDir.resolve("banana.json")),
+                "a broken file must not claim a boolean gui, so removing that GUI leaves it");
+        assertTrue(store.isBroken("banana"));
+
+        store.removeGui("bank");
+        assertFalse(Files.exists(itemDir.resolve("cherry.json")),
+                "a broken file still claims a string gui, so removing that GUI drops it");
+        assertFalse(store.isBroken("cherry"));
+        assertEquals("5", store.guiOf("sand"));
+    }
+
+    @Test
+    void nonStringPermissionInAnAccessFileLoadsAsBroken() throws Exception {
+        Files.writeString(dir.resolve("boolperm.meta.json"),
+                "{\"schema\":1,\"open\":{\"mode\":\"permission\",\"permission\":true}}");
+        Files.writeString(dir.resolve("numperm.meta.json"),
+                "{\"schema\":1,\"open\":{\"mode\":\"permission\",\"permission\":5}}");
+        Files.writeString(dir.resolve("stringnum.meta.json"),
+                "{\"schema\":1,\"open\":{\"mode\":\"permission\",\"permission\":\"5\"}}");
+        Files.writeString(dir.resolve("good.meta.json"),
+                "{\"schema\":1,\"open\":{\"mode\":\"permission\",\"permission\":\"mygui.shop\"}}");
+        GuiMetaStore store = new GuiMetaStore(dir, Logger.getAnonymousLogger());
+
+        List<String> problems = store.loadAll();
+
+        assertEquals(2, problems.size(), problems.toString());
+        for (String id : List.of("boolperm", "numperm")) {
+            assertTrue(store.isBroken(id), id);
+            assertEquals(GuiAccess.ADMIN, store.access(id), id + " stays closed");
+            assertTrue(store.has(id), id);
+            assertThrows(IOException.class, () -> store.save(id, GuiAccess.ALL), id);
+        }
+        assertEquals("{\"schema\":1,\"open\":{\"mode\":\"permission\",\"permission\":true}}",
+                Files.readString(dir.resolve("boolperm.meta.json")), "the broken file stays in place");
+        assertEquals("{\"schema\":1,\"open\":{\"mode\":\"permission\",\"permission\":5}}",
+                Files.readString(dir.resolve("numperm.meta.json")), "the broken file stays in place");
+
+        assertFalse(store.isBroken("stringnum"));
+        assertEquals(GuiAccess.Mode.PERMISSION, store.access("stringnum").mode());
+        assertEquals("5", store.access("stringnum").permission(),
+                "a JSON string that reads as a number still loads");
+        assertFalse(store.isBroken("good"));
+        assertEquals("mygui.shop", store.access("good").permission());
+    }
+
+    @Test
+    void nonStringGroupTitleLoadsAsBroken() throws Exception {
+        Path file = dir.resolve("groups.json");
+        String broken = "{\"schema\":1,\"groups\":{\"bank\":5,\"economy\":true}}";
+        Files.writeString(file, broken);
+        GroupStore store = new GroupStore(file, Logger.getAnonymousLogger());
+
+        assertEquals(List.of("groups.json"), store.loadAll());
+        assertTrue(store.isBroken());
+        assertFalse(store.known("economy"));
+        assertFalse(store.known("bank"));
+        assertEquals("economy", store.title("economy"), "headings fall back to the id");
+        assertThrows(IOException.class, () -> store.create("other", "Other"));
+        assertEquals(broken, Files.readString(file), "the broken file stays in place");
+
+        Files.writeString(file, "{\"schema\":1,\"groups\":{\"economy\":\"5\"}}");
+        assertEquals(List.of(), store.loadAll());
+        assertFalse(store.isBroken());
+        assertEquals("5", store.title("economy"), "a JSON string that reads as a number still loads");
+    }
 }

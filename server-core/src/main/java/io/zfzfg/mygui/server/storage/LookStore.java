@@ -2,6 +2,7 @@ package io.zfzfg.mygui.server.storage;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.Skins;
@@ -204,8 +205,8 @@ public final class LookStore {
     private static String readableAlias(String json) {
         try {
             JsonObject root = JsonParser.parseString(json).getAsJsonObject();
-            if (!root.has("alias") || root.get("alias").isJsonNull() || !root.get("alias").isJsonPrimitive()) return null;
-            String alias = root.get("alias").getAsString();
+            if (!(root.get("alias") instanceof JsonPrimitive aliasField) || !aliasField.isString()) return null;
+            String alias = aliasField.getAsString();
             return Ids.isValid(alias) ? alias : null;
         } catch (RuntimeException | StackOverflowError e) {
             // A truncated file can still carry its alias value intact.
@@ -224,7 +225,9 @@ public final class LookStore {
 
     private static String optionalId(JsonObject root, String key) {
         if (!root.has(key) || root.get(key).isJsonNull()) return null;
-        String value = root.get(key).getAsString();
+        if (!(root.get(key) instanceof JsonPrimitive field) || !field.isString())
+            throw new IllegalStateException(key);
+        String value = field.getAsString();
         if (!Ids.isValid(value)) throw new IllegalStateException(key);
         return value;
     }

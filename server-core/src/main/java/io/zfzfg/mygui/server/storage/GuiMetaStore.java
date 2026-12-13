@@ -2,6 +2,7 @@ package io.zfzfg.mygui.server.storage;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Ids;
 
@@ -102,7 +103,12 @@ public final class GuiMetaStore {
             throw new IllegalStateException("schema");
         JsonObject open = root.getAsJsonObject("open");
         if (open == null || !open.has("mode")) throw new IllegalStateException("open");
-        String permission = open.has("permission") && !open.get("permission").isJsonNull() ? open.get("permission").getAsString() : null;
+        String permission = null;
+        if (open.has("permission") && !open.get("permission").isJsonNull()) {
+            if (!(open.get("permission") instanceof JsonPrimitive permissionField) || !permissionField.isString())
+                throw new IllegalStateException("permission");
+            permission = permissionField.getAsString();
+        }
         GuiAccess access = GuiAccess.parse(open.get("mode").getAsString(), permission);
         if (access == null) throw new IllegalStateException("mode");
         return access;

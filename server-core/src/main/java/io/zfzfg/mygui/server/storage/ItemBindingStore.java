@@ -2,6 +2,7 @@ package io.zfzfg.mygui.server.storage;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Ids;
 
@@ -141,8 +142,8 @@ public final class ItemBindingStore {
     private static String readableGui(String json) {
         try {
             JsonObject root = JsonParser.parseString(json).getAsJsonObject();
-            if (!root.has("gui") || root.get("gui").isJsonNull() || !root.get("gui").isJsonPrimitive()) return null;
-            String gui = root.get("gui").getAsString();
+            if (!(root.get("gui") instanceof JsonPrimitive guiField) || !guiField.isString()) return null;
+            String gui = guiField.getAsString();
             return Ids.isValid(gui) ? gui : null;
         } catch (RuntimeException | StackOverflowError e) {
             // A truncated file can still carry its gui value intact.
@@ -156,9 +157,9 @@ public final class ItemBindingStore {
         JsonObject root = JsonParser.parseString(json).getAsJsonObject();
         if (root.has("schema") && !root.get("schema").isJsonNull() && root.get("schema").getAsInt() != SCHEMA)
             throw new IllegalStateException("schema");
-        if (!root.has("gui") || root.get("gui").isJsonNull() || !root.get("gui").isJsonPrimitive())
+        if (!(root.get("gui") instanceof JsonPrimitive guiField) || !guiField.isString())
             throw new IllegalStateException("gui");
-        String gui = root.get("gui").getAsString();
+        String gui = guiField.getAsString();
         if (!Ids.isValid(gui)) throw new IllegalStateException("gui");
         return gui;
     }
