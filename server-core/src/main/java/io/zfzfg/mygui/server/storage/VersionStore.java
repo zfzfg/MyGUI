@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -501,6 +502,12 @@ public final class VersionStore {
                 if (parent != null && !Files.isWritable(parent)) throw new AccessDeniedException(parent.toString());
             }
             for (Path path : ordered) Files.deleteIfExists(path);
+        } else if (Files.exists(folder, LinkOption.NOFOLLOW_LINKS)) {
+            // A regular file or other non-directory entry there blocks every later save for this id,
+            // so it goes like the folder. The parent check fails before anything is removed, as above.
+            Path parent = folder.getParent();
+            if (parent != null && !Files.isWritable(parent)) throw new AccessDeniedException(parent.toString());
+            Files.deleteIfExists(folder);
         }
         // Only after the folder is gone: a failed delete must keep the history in memory, matching the files.
         indexes.remove(id);

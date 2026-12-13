@@ -1499,6 +1499,78 @@ class VersionStoreTest {
         assertFalse(versions.deleteGui("shop"), "a successful delete reports true only once");
     }
 
+    /** A regular file where the versions folder should be must not survive deleteGui, or the next save fails forever. */
+    @Test
+    void deleteGuiRemovesARegularFileAtTheVersionsFolder() throws Exception {
+        release("one");
+        draft("two");
+        Path folder = folder();
+        List<Path> paths;
+        try (var walk = Files.walk(folder)) {
+            paths = walk.sorted(java.util.Comparator.reverseOrder()).toList();
+        }
+        for (Path path : paths) Files.delete(path);
+        Files.writeString(folder, "stray file");
+
+        assertTrue(Files.isRegularFile(folder));
+
+        assertTrue(versions.deleteGui("shop"));
+        assertFalse(Files.exists(folder, LinkOption.NOFOLLOW_LINKS), "the stray file is gone");
+        assertFalse(versions.has("shop"));
+        assertFalse(versions.deleteGui("shop"), "a successful delete reports true only once");
+
+        assertEquals(VersionStore.Status.SAVED,
+                versions.save(gui("new"), null, "u", "n", true, null, guis::save).status(), "the same id can be created again");
+        assertEquals("new", versions.released("shop").orElseThrow().title);
+        assertEquals(1, versions.versionCount("shop"));
+    }
+
+    /** An unwritable versions root must fail the delete before the stray file goes, keeping the history. */
+    @Test
+    void failedDeleteGuiKeepsHistoryWhenParentOfStrayFileIsBlocked() throws Exception {
+        release("one");
+        Path folder = folder();
+        List<Path> paths;
+        try (var walk = Files.walk(folder)) {
+            paths = walk.sorted(java.util.Comparator.reverseOrder()).toList();
+        }
+        for (Path path : paths) Files.delete(path);
+        Files.writeString(folder, "stray file");
+
+        Path versionsDir = root.resolve("versions");
+        PosixFileAttributeView view = Files.getFileAttributeView(versionsDir, PosixFileAttributeView.class);
+        Assumptions.assumeTrue(view != null, "POSIX permissions are needed to make the folder read-only");
+        Set<PosixFilePermission> writable = view.readAttributes().permissions();
+        Set<PosixFilePermission> readOnly = EnumSet.copyOf(writable);
+        readOnly.remove(PosixFilePermission.OWNER_WRITE);
+        readOnly.remove(PosixFilePermission.GROUP_WRITE);
+        readOnly.remove(PosixFilePermission.OTHERS_WRITE);
+        view.setPermissions(readOnly);
+        try {
+            // Root ignores the mode bits, so only keep the test where the folder really blocks deletes.
+            boolean blocked;
+            try {
+                Path probe = Files.createFile(versionsDir.resolve("probe"));
+                Files.delete(probe);
+                blocked = false;
+            } catch (IOException e) {
+                blocked = true;
+            }
+            Assumptions.assumeTrue(blocked, "a read-only folder does not block deletes here");
+
+            assertThrows(IOException.class, () -> versions.deleteGui("shop"));
+            assertTrue(versions.has("shop"), "a failed delete must keep the history in memory, matching the files");
+            assertEquals(1, versions.latestNumber("shop"));
+            assertTrue(Files.exists(folder, LinkOption.NOFOLLOW_LINKS), "the stray file stays when the delete fails before it");
+        } finally {
+            view.setPermissions(writable);
+        }
+
+        assertTrue(versions.deleteGui("shop"));
+        assertFalse(Files.exists(folder, LinkOption.NOFOLLOW_LINKS));
+        assertFalse(versions.deleteGui("shop"), "a successful delete reports true only once");
+    }
+
     @Test
     void releaseChecksItsInput() throws Exception {
         release("one");
