@@ -362,6 +362,23 @@ class ValidatorRulesTest {
     }
 
     @Test
+    void placeholdersAfterAStrayClosingBraceAreChecked() {
+        rejected("mygui.validation.placeholder_unknown", g -> first(g).text = "} {boguszz}");
+        accepted(g -> first(g).text = "} {online}");
+        rejected("mygui.validation.placeholder_row_outside", g -> first(g).text = "} {row.name}");
+    }
+
+    @Test
+    void aCallArgumentAfterAStrayClosingBraceIsChecked() {
+        rejected("mygui.validation.placeholder_row_outside", g -> {
+            Element button = new Element("b", ElementType.BUTTON, new Rect(0, 20, 10, 10));
+            button.action = new Action(ActionType.CALL, "demo:stop");
+            button.action.args = java.util.Map.of("a", "} {row.name}");
+            g.elements.add(button);
+        });
+    }
+
+    @Test
     void papiNeedsThePluginAndTheAllowlist() {
         GuiDefinition g = gui();
         first(g).text = "{papi:eco}";

@@ -179,6 +179,18 @@ class CommonTest {
     }
 
     @Test
+    void placeholdersAfterAStrayClosingBraceAreHandled() {
+        assertTrue(Placeholders.hasPlaceholders("} {online}"));
+        assertEquals(List.of("online", "row.name"), Placeholders.extract("} {online} {row.name}"));
+        assertEquals("} 5", Placeholders.replace("} {online}", key -> "online".equals(key) ? "5" : null));
+        assertEquals("} Alex", Placeholders.fillData("} {row.name}", key -> "row.name".equals(key) ? "Alex" : null));
+        assertEquals("} 12", Placeholders.preview("} {online}"));
+        assertFalse(Placeholders.hasPlaceholders("} {"));
+        assertFalse(Placeholders.hasPlaceholders("} no placeholder"));
+        assertEquals("} {", Placeholders.replace("} {", key -> "5"));
+    }
+
+    @Test
     void unresolvedPlaceholdersStayAsWrittenAndStatsAreChecked() {
         assertEquals("{foo} 5", Placeholders.replace("{foo} {online}", key -> "online".equals(key) ? "5" : null));
 

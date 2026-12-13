@@ -44,7 +44,9 @@ public final class Placeholders {
 
     /** True if the string contains at least one placeholder syntax {key}. */
     public static boolean hasPlaceholders(String text) {
-        return text != null && text.indexOf('{') >= 0 && text.indexOf('}') > text.indexOf('{');
+        if (text == null) return false;
+        int open = text.indexOf('{');
+        return open >= 0 && text.indexOf('}', open) >= 0;
     }
 
     /** Extracts all placeholder keys found in the given text, in order. */
