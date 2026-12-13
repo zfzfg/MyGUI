@@ -114,6 +114,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         fieldEditsUndoApart(ctx);
         invalidFieldEditLeavesNoUndoStep(ctx);
         edgeNudgeLeavesNoUndoStep(ctx);
+        stackDragAlongAxisLeavesNoUndoStep(ctx);
         invalidFieldEditSurvivesRebuild(ctx);
         paintedElementsLookTheSame(ctx);
         saveReleaseOpenClick(ctx);
@@ -1224,6 +1225,152 @@ public class MyGuiE2E implements FabricClientGameTest {
         });
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(5);
+    }
+
+    /**
+     * Dragging a stack member purely along the stack axis springs back on release and leaves no undo
+     * step of its own. Regression: mouseReleased dropped the drag-start checkpoint before revalidate
+     * ran StackLayout, so at drop-check time the dragged rect still differed from the checkpoint and
+     * the checkpoint was kept although the document was unchanged again after the snap-back: one undo
+     * visibly did nothing, and the redo branch saved at checkpoint time was already discarded. A
+     * diagonal drag keeps its perpendicular component and is exactly one undo step.
+     */
+    @SuppressWarnings("unchecked")
+    private void stackDragAlongAxisLeavesNoUndoStep(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> mc.gui.setScreen(new EditorScreen(GUI)));
+        ctx.waitFor(mc -> mc.gui.screen() instanceof EditorScreen && read(mc.gui.screen(), "doc") != null, 200);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            GuiDefinition g = new GuiDefinition();
+            g.id = "e2e_undo_stackdrag";
+            g.title = "Undo stack drag";
+            g.size = new GuiDefinition.Size(220, 150);
+            Element box = new Element("box", ElementType.PANEL, new Rect(10, 10, 120, 80));
+            box.stack = new Element.StackConfig();
+            Element first = new Element("first", ElementType.LABEL, new Rect(10, 10, 100, 12));
+            first.text = "A";
+            first.stackIn = "box";
+            Element second = new Element("second", ElementType.LABEL, new Rect(10, 22, 100, 12));
+            second.text = "B";
+            second.stackIn = "box";
+            g.elements.add(box);
+            g.elements.add(first);
+            g.elements.add(second);
+            doc.load(g);
+            doc.select("second", false);
+            try {
+                Field dirty = EditorScreen.class.getDeclaredField("inspectorDirty");
+                dirty.setAccessible(true);
+                dirty.setBoolean(mc.gui.screen(), true);
+                // Grid 1, so the drag offsets below reach the element unrounded.
+                Field grid = EditorScreen.class.getDeclaredField("gridIndex");
+                grid.setAccessible(true);
+                grid.setInt(mc.gui.screen(), 0);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        ctx.waitTicks(5);
+        // Two real edits: the text edit is the previous edit a dead drag must not push out of
+        // reach, and undoing the x edit opens the redo branch the dead drag must not discard.
+        // The x edit moves the member across the column axis, so the stack leaves it alone.
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.text");
+            if (box == null || !"B".equals(box.getValue()))
+                throw new AssertionError("no text field for the second element: " + (box == null ? null : box.getValue()));
+            mc.gui.screen().setFocused(box);
+            box.setFocused(true);
+            box.moveCursorToEnd(false);
+            box.insertText("1");
+        });
+        ctx.runOnClient(mc -> {
+            EditBox box = ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).get("el.x");
+            if (box == null || !"10".equals(box.getValue()))
+                throw new AssertionError("no x field with the starting value: " + (box == null ? null : box.getValue()));
+            mc.gui.screen().setFocused(box);
+            box.setFocused(true);
+            box.setValue("20");
+        });
+        undoEditor(ctx);
+        ctx.runOnClient(mc -> {
+            mc.gui.screen().setFocused(null);
+            for (EditBox box : ((Map<String, EditBox>) read(mc.gui.screen(), "fields")).values()) box.setFocused(false);
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("second").orElseThrow();
+            if (e.rect.x != 10 || e.rect.y != 22 || !"B1".equals(e.text) || !doc.canRedo())
+                throw new AssertionError("the undo did not open the expected redo branch: x=" + e.rect.x + ", y=" + e.rect.y + ", text=" + e.text + ", canRedo=" + doc.canRedo());
+        });
+        // Purely along the column axis: the member follows the drag, then springs back to y=22.
+        dragSecondMember(ctx, 0, 15);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("second").orElseThrow();
+            if (e.rect.y != 22 || e.rect.x != 10)
+                throw new AssertionError("the member did not spring back to its stack position: x=" + e.rect.x + ", y=" + e.rect.y);
+            if (!doc.canRedo()) throw new AssertionError("the dead drag discarded the redo branch");
+        });
+        undoEditor(ctx);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("second").orElseThrow();
+            if (e.rect.x != 10 || e.rect.y != 22 || !"B".equals(e.text))
+                throw new AssertionError("undo after a dead drag did not undo the previous edit: x=" + e.rect.x + ", y=" + e.rect.y + ", text=" + e.text);
+        });
+        redoEditor(ctx);
+        redoEditor(ctx);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("second").orElseThrow();
+            if (e.rect.x != 20 || e.rect.y != 22 || !"B1".equals(e.text))
+                throw new AssertionError("redo did not restore both edits after the dead drag: x=" + e.rect.x + ", y=" + e.rect.y + ", text=" + e.text);
+        });
+        // Diagonal: the y part springs back, the x part persists, and the drag is one undo step.
+        dragSecondMember(ctx, 13, 14);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("second").orElseThrow();
+            if (e.rect.y != 22 || e.rect.x <= 20)
+                throw new AssertionError("the diagonal drag did not keep its perpendicular part: x=" + e.rect.x + ", y=" + e.rect.y);
+        });
+        ctx.takeScreenshot("undo_stack_drag");
+        undoEditor(ctx);
+        ctx.runOnClient(mc -> {
+            EditorState doc = (EditorState) read(mc.gui.screen(), "doc");
+            Element e = doc.gui().find("second").orElseThrow();
+            if (e.rect.x != 20 || e.rect.y != 22 || !"B1".equals(e.text))
+                throw new AssertionError("one undo did not just take the diagonal drag back: x=" + e.rect.x + ", y=" + e.rect.y + ", text=" + e.text);
+        });
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(5);
+    }
+
+    /** Drags the selected stack member "second" by the given GUI-space offset, mouse down to up. */
+    private void dragSecondMember(ClientGameTestContext ctx, int dxGui, int dyGui) {
+        ctx.runOnClient(mc -> {
+            try {
+                EditorScreen screen = (EditorScreen) mc.gui.screen();
+                EditorState doc = (EditorState) read(screen, "doc");
+                Element member = doc.gui().find("second").orElseThrow();
+                Method toScreenX = EditorScreen.class.getDeclaredMethod("toScreenX", double.class);
+                Method toScreenY = EditorScreen.class.getDeclaredMethod("toScreenY", double.class);
+                toScreenX.setAccessible(true);
+                toScreenY.setAccessible(true);
+                int startX = (Integer) toScreenX.invoke(screen, (double) (member.rect.x + member.rect.w / 2));
+                int startY = (Integer) toScreenY.invoke(screen, (double) (member.rect.y + member.rect.h / 2));
+                int targetX = (Integer) toScreenX.invoke(screen, (double) (member.rect.x + member.rect.w / 2 + dxGui));
+                int targetY = (Integer) toScreenY.invoke(screen, (double) (member.rect.y + member.rect.h / 2 + dyGui));
+                Rect origin = new Rect(member.rect.x, member.rect.y, member.rect.w, member.rect.h);
+                screen.mouseClicked(new MouseButtonEvent(startX, startY, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), false);
+                screen.mouseDragged(new MouseButtonEvent(targetX, targetY, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), 0, 0);
+                // The drag must really have moved the member, or the release checks prove nothing.
+                Rect dragged = member.rect;
+                if (dragged.x == origin.x && dragged.y == origin.y)
+                    throw new AssertionError("the drag did not move the member: x=" + dragged.x + ", y=" + dragged.y);
+                screen.mouseReleased(new MouseButtonEvent(targetX, targetY, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)));
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
     }
 
     /**

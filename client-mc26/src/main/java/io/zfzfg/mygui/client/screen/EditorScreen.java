@@ -3095,8 +3095,12 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         if (doc != null) {
             switch (drag) {
                 case MOVE, RESIZE -> {
-                    doc.dropCheckpointIfUnchanged();
+                    // Revalidate first: a stack member dragged along the stack axis only
+                    // differs from the checkpoint until StackLayout snaps it back, so
+                    // dropping the checkpoint beforehand would keep a dead undo step
+                    // and lose the redo branch saved at drag start.
                     doc.revalidate();
+                    doc.dropCheckpointIfUnchanged();
                     syncFields();
                 }
                 case LAYER -> {
