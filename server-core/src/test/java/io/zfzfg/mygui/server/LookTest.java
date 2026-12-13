@@ -452,7 +452,7 @@ class LookTest {
     }
 
     @Test
-    void wrongTypedSkinScopeAliasAndColourAreRefusedAndNullStillClears() throws Exception {
+    void wrongTypedSkinScopeGuiGroupAliasAndColourAreRefusedAndNullStillClears() throws Exception {
         TestServer t = ready();
         GuiDefinition gui = shop("nether");
         gui.elements.getFirst().playerEditable.add("style.color");
@@ -483,6 +483,65 @@ class LookTest {
         t.receive(Protocol.LOOK_ALIAS, alias);
         assertEquals(Protocol.LOOK_LIST_RESULT, t.last().type());
         assertNull(t.server.resolveGuiId("store"));
+        JsonObject numericGui = skin("shop", "oak", "self");
+        numericGui.addProperty("gui", 123);
+        t.receive(Protocol.LOOK_SET, numericGui);
+        assertEquals("mygui.look.usage", t.last().str("key"));
+        assertEquals(0, t.last().arr("args").size());
+        assertNull(t.server.playerData().skin(TestServer.PLAYER, "shop"));
+        numericGui.add("gui", JsonNull.INSTANCE);
+        t.receive(Protocol.LOOK_SET, numericGui);
+        assertEquals("mygui.look.usage", t.last().str("key"));
+        assertEquals(0, t.last().arr("args").size());
+        assertNull(t.server.playerData().skin(TestServer.PLAYER, "shop"));
+        set(t, "shop", "stone", "self");
+        assertEquals("stone", t.server.playerData().skin(TestServer.PLAYER, "shop"));
+        JsonObject numericGroup = skin("ignored", "oak", "all");
+        numericGroup.remove("gui");
+        numericGroup.addProperty("group", 123);
+        t.receive(Protocol.LOOK_SET, numericGroup);
+        assertEquals("mygui.look.usage", t.last().str("key"));
+        assertEquals(0, t.last().arr("args").size());
+        assertNull(skinOf(t, "shop"));
+        numericGroup.add("group", JsonNull.INSTANCE);
+        t.receive(Protocol.LOOK_SET, numericGroup);
+        assertEquals("mygui.look.usage", t.last().str("key"));
+        assertEquals(0, t.last().arr("args").size());
+        assertNull(skinOf(t, "shop"));
+        JsonObject numericAliasGui = new JsonObject();
+        numericAliasGui.addProperty("gui", 123);
+        numericAliasGui.addProperty("alias", "store");
+        t.receive(Protocol.LOOK_ALIAS, numericAliasGui);
+        assertEquals("mygui.look.usage", t.last().str("key"));
+        assertEquals(0, t.last().arr("args").size());
+        assertNull(t.server.resolveGuiId("store"));
+        numericAliasGui.add("gui", JsonNull.INSTANCE);
+        t.receive(Protocol.LOOK_ALIAS, numericAliasGui);
+        assertEquals("mygui.look.usage", t.last().str("key"));
+        assertEquals(0, t.last().arr("args").size());
+        assertNull(t.server.resolveGuiId("store"));
+        t.receive(Protocol.LOOK_GROUP, op("create", "economy", null, "Shop"));
+        assertEquals(Protocol.LOOK_LIST_RESULT, t.last().type());
+        JsonObject numericAddGui = op("add", "economy", null, null);
+        numericAddGui.addProperty("gui", 123);
+        t.receive(Protocol.LOOK_GROUP, numericAddGui);
+        assertEquals("mygui.look.usage", t.last().str("key"));
+        assertEquals(0, t.last().arr("args").size());
+        assertFalse(Files.exists(t.dir.resolve("look").resolve("shop.json"))
+                && Files.readString(t.dir.resolve("look").resolve("shop.json")).contains("economy"));
+        add(t, "economy", "shop");
+        assertTrue(Files.readString(t.dir.resolve("look").resolve("shop.json")).contains("economy"));
+        JsonObject numericRemoveGui = op("remove", null, null, null);
+        numericRemoveGui.addProperty("gui", 123);
+        t.receive(Protocol.LOOK_GROUP, numericRemoveGui);
+        assertEquals("mygui.look.usage", t.last().str("key"));
+        assertEquals(0, t.last().arr("args").size());
+        assertTrue(Files.readString(t.dir.resolve("look").resolve("shop.json")).contains("economy"));
+        numericRemoveGui.add("gui", JsonNull.INSTANCE);
+        t.receive(Protocol.LOOK_GROUP, numericRemoveGui);
+        assertEquals("mygui.look.usage", t.last().str("key"));
+        assertEquals(0, t.last().arr("args").size());
+        assertTrue(Files.readString(t.dir.resolve("look").resolve("shop.json")).contains("economy"));
         t.server.openGui(TestServer.PLAYER, "shop", true);
         JsonObject custom = new JsonObject();
         custom.addProperty("gui", "shop");

@@ -145,6 +145,10 @@ final class LookRequests {
     /** Null means the caller already answered with an error. */
     private List<String> lookTargets(Session session, Envelope env, String scope, boolean hasGui, boolean hasGroup, boolean hasPack) {
         if (hasGui) {
+            if (presentButNotString(env.body(), "gui")) {
+                server.error(session.player, env, "mygui.look.usage");
+                return null;
+            }
             String id = env.str("gui");
             if (!Ids.isValid(id) || !server.exists(id)) {
                 server.error(session.player, env, "mygui.error.gui_not_found", id);
@@ -168,6 +172,10 @@ final class LookRequests {
             return null;
         }
         if (hasGroup) {
+            if (presentButNotString(env.body(), "group")) {
+                server.error(session.player, env, "mygui.look.usage");
+                return null;
+            }
             String group = env.str("group");
             if (!Ids.isValid(group) || (!groups.known(group) && looks.members(group).isEmpty())) {
                 server.error(session.player, env, "mygui.look.group_missing", group);
@@ -254,6 +262,10 @@ final class LookRequests {
                     server.error(session.player, env, "mygui.look.group_missing", id);
                     return;
                 }
+                if (presentButNotString(env.body(), "gui")) {
+                    server.error(session.player, env, "mygui.look.usage");
+                    return;
+                }
                 if (!Ids.isValid(gui) || !server.exists(gui)) {
                     server.error(session.player, env, "mygui.error.gui_not_found", gui);
                     return;
@@ -265,6 +277,10 @@ final class LookRequests {
                 looks.save(gui, looks.get(gui).withGroup(id));
             }
             case "remove" -> {
+                if (presentButNotString(env.body(), "gui")) {
+                    server.error(session.player, env, "mygui.look.usage");
+                    return;
+                }
                 String gui = env.str("gui");
                 if (!Ids.isValid(gui) || !server.exists(gui)) {
                     server.error(session.player, env, "mygui.error.gui_not_found", gui);
@@ -292,8 +308,19 @@ final class LookRequests {
                 && !(value.isJsonPrimitive() && value.getAsJsonPrimitive().isString());
     }
 
+    /** Present but not a string, an explicit null included: a gui or group target has no null clear. */
+    private static boolean presentButNotString(JsonObject body, String key) {
+        JsonElement value = body.get(key);
+        return value != null
+                && !(value.isJsonPrimitive() && value.getAsJsonPrimitive().isString());
+    }
+
     private void editAlias(Session session, Envelope env) throws IOException {
         if (!env.body().has("gui") || !env.body().has("alias")) {
+            server.error(session.player, env, "mygui.look.usage");
+            return;
+        }
+        if (presentButNotString(env.body(), "gui")) {
             server.error(session.player, env, "mygui.look.usage");
             return;
         }
