@@ -182,6 +182,15 @@ class EdgeCaseTest {
         for (String bad : new String[]{null, "", "file:///c:/x", "javascript:alert(1)", "ftp://a.b", "https://", "//example.com", "https://exa mple.com",
                 "https://a.b/\n", "https://a.b/" + "x".repeat(Limits.MAX_URL_LENGTH)})
             assertFalse(CommandText.isWebUrl(bad), String.valueOf(bad));
+        // Non-decimal and shorthand numeric IP forms of 127.0.0.1 stay out; canonical dotted decimal stays allowed.
+        for (String bad : new String[]{"http://2130706433/", "http://0x7f000001/", "http://0X7F000001/", "http://0177.0.0.1/",
+                "http://017700000001/", "http://127.0.0.01/", "http://0x7f.0.0.1/", "http://0x7f.1/", "http://0177.1/",
+                "http://127.1/", "http://127.0.1/", "http://0x7f000001./", "http://0x/", "http://0X/", "http://0x./",
+                "http://0X./", "http://0x.0.0.1/"})
+            assertFalse(CommandText.isWebUrl(bad), bad);
+        assertTrue(CommandText.isWebUrl("https://example.com/"));
+        assertTrue(CommandText.isWebUrl("http://127.0.0.1/"));
+        assertTrue(CommandText.isWebUrl("http://123.example.com/"));
     }
 
     @Test

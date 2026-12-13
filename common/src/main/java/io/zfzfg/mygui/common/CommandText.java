@@ -49,7 +49,10 @@ public final class CommandText {
      * Only http and https with a host, so a button can't start another program through a custom scheme.
      * User info is rejected: {@code https://trusted.example@evil.example} is a real https URL whose host is the part after {@code @}.
      * An {@code @} in the path or query is the page's own text and stays allowed.
-     * A host of only digits is an old decimal IP ({@code http://2130706433/} is 127.0.0.1) and is rejected too.
+     * A numeric IP host is rejected unless it is canonical dotted decimal: {@code http://2130706433/},
+     * {@code http://0x7f000001/} and {@code http://0177.0.0.1/} all name 127.0.0.1 in old
+     * {@code inet_aton} forms (single number, hex, or leading-zero octal), so those forms stay out
+     * while {@code http://127.0.0.1/} and ordinary names stay allowed.
      */
     public static boolean isWebUrl(String url) {
         if (url == null || url.isBlank() || url.length() > Limits.MAX_URL_LENGTH || hasControl(url)) return false;
@@ -61,11 +64,37 @@ public final class CommandText {
             String host = uri.getHost();
             if (host == null || host.isBlank()) return false;
             if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) return false;
-            for (int i = 0; i < host.length(); i++) if (host.charAt(i) < '0' || host.charAt(i) > '9') return true;
-            return false;
+            return !isNonCanonicalNumericHost(host);
         } catch (URISyntaxException e) {
             return false;
         }
+    }
+
+    /** True when every label is a decimal or {@code 0x} hex number but the host is not dotted decimal. */
+    private static boolean isNonCanonicalNumericHost(String host) {
+        String h = host.length() > 1 && host.endsWith(".") ? host.substring(0, host.length() - 1) : host;
+        String[] parts = h.split("\\.", -1);
+        for (String part : parts) if (!isIpNumber(part)) return false;
+        if (parts.length != 4) return true;
+        for (String part : parts) {
+            if (part.length() > 1 && part.charAt(0) == '0') return true;
+            for (int i = 0; i < part.length(); i++) if (part.charAt(i) < '0' || part.charAt(i) > '9') return true;
+        }
+        return false;
+    }
+
+    private static boolean isIpNumber(String part) {
+        if (part.isEmpty()) return false;
+        if (part.length() >= 2 && part.charAt(0) == '0' && (part.charAt(1) == 'x' || part.charAt(1) == 'X')) {
+            for (int i = 2; i < part.length(); i++) {
+                char c = part.charAt(i);
+                boolean hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                if (!hex) return false;
+            }
+            return true;
+        }
+        for (int i = 0; i < part.length(); i++) if (part.charAt(i) < '0' || part.charAt(i) > '9') return false;
+        return true;
     }
 
     /** Lowercase node, no wildcards. Callers lowercase before storing. */
