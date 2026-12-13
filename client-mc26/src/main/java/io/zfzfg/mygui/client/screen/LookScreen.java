@@ -6,6 +6,7 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.client.core.BottomBarLayout;
 import io.zfzfg.mygui.client.core.GuiSkinChoice;
+import io.zfzfg.mygui.client.core.LookHeadingLayout;
 import io.zfzfg.mygui.client.core.Skin;
 import io.zfzfg.mygui.client.core.Theme;
 import io.zfzfg.mygui.client.net.ClientSession;
@@ -171,18 +172,20 @@ public final class LookScreen extends Screen implements ClientSession.Listener, 
 
     /** Scrolled-off controls are not drawn: the scissor hides them, but a click would still land. */
     private int heading(int y, String group, int top, int limit) {
-        if (y >= top && y + HEAD <= limit) {
+        boolean buttons = creator && !group.isEmpty();
+        var layout = LookHeadingLayout.heading(width, buttons);
+        if (y >= top && y + layout.height() <= limit) {
             String title = group.isEmpty() ? Tr.s("mygui.look.group.none") : groupTitles.getOrDefault(group, group);
-            ui.text(ui.clip(title, creator && !group.isEmpty() ? width - 340 : width - 16), 8, y + 3, Theme.TEXT_MUTED);
-            if (creator && !group.isEmpty()) {
-                int x = width - 330;
-                ui.button(x, y, 86, 14, Tr.c("mygui.look.for_me"), Ui.Kind.NORMAL, true, null, () -> chooseSkin("group", group, "self", null));
-                ui.button(x + 90, y, 86, 14, Tr.c("mygui.look.for_all"), Ui.Kind.PRIMARY, true, null, () -> chooseSkin("group", group, "all", null));
-                ui.button(x + 180, y, 62, 14, Tr.c("mygui.look.group.rename"), Ui.Kind.GHOST, true, null, () -> startBar("rename", group, title));
-                ui.button(x + 246, y, 76, 14, Tr.c("mygui.look.group.delete"), Ui.Kind.DANGER, true, null, () -> confirmDelete(group, title));
+            ui.text(ui.clip(title, layout.titleW()), 8, y + LookHeadingLayout.TITLE_Y, Theme.TEXT_MUTED);
+            if (buttons) {
+                var placed = layout.buttons();
+                ui.button(placed[0].x(), y + placed[0].y(), placed[0].w(), 14, Tr.c("mygui.look.for_me"), Ui.Kind.NORMAL, true, null, () -> chooseSkin("group", group, "self", null));
+                ui.button(placed[1].x(), y + placed[1].y(), placed[1].w(), 14, Tr.c("mygui.look.for_all"), Ui.Kind.PRIMARY, true, null, () -> chooseSkin("group", group, "all", null));
+                ui.button(placed[2].x(), y + placed[2].y(), placed[2].w(), 14, Tr.c("mygui.look.group.rename"), Ui.Kind.GHOST, true, null, () -> startBar("rename", group, title));
+                ui.button(placed[3].x(), y + placed[3].y(), placed[3].w(), 14, Tr.c("mygui.look.group.delete"), Ui.Kind.DANGER, true, null, () -> confirmDelete(group, title));
             }
         }
-        return y + HEAD + 2;
+        return y + layout.height() + 2;
     }
 
     private void drawRow(JsonObject row, int y, boolean active) {
