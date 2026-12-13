@@ -173,12 +173,12 @@ class MenuKeyServerTest {
         activate(t, MenuKey.GUI, "shop");
         assertEquals("shop", t.last().obj("gui").get("id").getAsString());
         activate(t, MenuKey.GUI, "secret");
-        assertEquals("mygui.error.no_permission", t.last().str("key"));
+        assertEquals("mygui.key.not_published", t.last().str("key"), "a bound GUI this player may not open answers like an unbound one");
         assertEquals(opens + 1, count(t, Protocol.GUI_OPEN));
         activate(t, MenuKey.GUI, "draft");
         assertEquals("mygui.key.not_published", t.last().str("key"));
         activate(t, MenuKey.BUILTIN, MenuKey.EDITOR);
-        assertEquals("mygui.error.no_permission", t.last().str("key"));
+        assertEquals("mygui.key.not_published", t.last().str("key"), "a bound editor key this player may not use answers like an unbound one");
         assertEquals(0, count(t, Protocol.EDITOR_OPEN));
 
         t.platform.perms.add(Permissions.CREATOR);
@@ -198,7 +198,7 @@ class MenuKeyServerTest {
         t.hello();
         t.platform.perms.add(Permissions.VERSIONS);
         activate(t, MenuKey.GUI, "draft");
-        assertEquals("mygui.error.gui_not_released", t.last().str("key"));
+        assertEquals("mygui.key.not_published", t.last().str("key"), "a bound draft answers like an unbound one, also to the versions right");
 
         t.platform.perms.remove(Permissions.MANAGE);
         JsonObject set = new JsonObject();
@@ -244,7 +244,7 @@ class MenuKeyServerTest {
         t.server.reload(java.util.Map.of());
         t.hello();
         activate(t, MenuKey.GUI, "missing");
-        assertEquals("mygui.error.gui_not_found", t.last().str("key"));
+        assertEquals("mygui.key.not_published", t.last().str("key"), "a bound GUI without a file answers like an unbound one");
 
         Files.writeString(temp.resolve("server.json"), "{\"schema\":2,\"id\":\"6f1c0e3a-7b14-4d2a-9c31-0a6e5d8b4f20\"}");
         t.server.reload(java.util.Map.of());
@@ -254,6 +254,51 @@ class MenuKeyServerTest {
         activate(t, MenuKey.GUI, "shop");
         assertEquals("mygui.key.not_published", t.last().str("key"));
         assertFalse(t.server.openMenuKeys(TestServer.PLAYER));
+    }
+
+    @Test
+    void activateHidesAServerKeyOnAGuiThisPlayerMayNotOpen() throws Exception {
+        TestServer t = new TestServer(temp);
+        save(t, "shop", "Shop");
+        save(t, "secret", "Secret");
+        save(t, "hidden", "Hidden");
+        save(t, "vault", "Vault");
+        t.server.meta().save("secret", GuiAccess.ADMIN);
+        t.server.meta().save("hidden", GuiAccess.ADMIN);
+        t.server.meta().save("vault", GuiAccess.parse("permission", "vault.open"));
+        assertEquals(VersionStore.Status.SAVED, t.server.versions().save(gui("draft", "Draft"), "draft", null, "test", false, null, g -> {}).status());
+        assertNull(t.server.setMenuKey(null, true, MenuKey.GUI, "shop", "r"));
+        assertNull(t.server.setMenuKey(null, true, MenuKey.GUI, "secret", "t"));
+        assertNull(t.server.setMenuKey(null, true, MenuKey.GUI, "vault", "u"));
+        Path keys = temp.resolve("keys/gui");
+        Files.writeString(keys.resolve("draft.json"), "{\"schema\":1,\"key\":\"key.keyboard.y\",\"modifiers\":[]}");
+        Files.writeString(keys.resolve("missing.json"), "{\"schema\":1,\"key\":\"key.keyboard.j\",\"modifiers\":[]}");
+        t.server.reload(java.util.Map.of());
+        t.platform.perms.add(Permissions.USE_ALL);
+        t.platform.perms.add(Permissions.VERSIONS);
+        t.hello();
+
+        t.receive(Protocol.KEYS_LIST, new JsonObject());
+        assertFalse(t.last().body().has("playerBinds"), "player binds stay off");
+        assertEquals(Set.of("shop"), ids(t.last().arr("binds")), "the sync never lists a bound GUI this player may not open");
+
+        int opens = count(t, Protocol.GUI_OPEN);
+        activate(t, MenuKey.GUI, "shop");
+        assertEquals("shop", t.last().obj("gui").get("id").getAsString());
+        assertEquals(opens + 1, count(t, Protocol.GUI_OPEN));
+
+        activate(t, MenuKey.GUI, "secret");
+        String boundAnswer = t.last().str("key");
+        assertEquals("mygui.key.not_published", boundAnswer);
+        activate(t, MenuKey.GUI, "hidden");
+        assertEquals(boundAnswer, t.last().str("key"), "an unbound GUI this player may not open answers the same");
+        activate(t, MenuKey.GUI, "vault");
+        assertEquals(boundAnswer, t.last().str("key"), "a missing permission answers the same");
+        activate(t, MenuKey.GUI, "draft");
+        assertEquals(boundAnswer, t.last().str("key"), "a bound draft answers the same");
+        activate(t, MenuKey.GUI, "missing");
+        assertEquals(boundAnswer, t.last().str("key"), "a bound GUI without a file answers the same");
+        assertEquals(opens + 1, count(t, Protocol.GUI_OPEN));
     }
 
     @Test

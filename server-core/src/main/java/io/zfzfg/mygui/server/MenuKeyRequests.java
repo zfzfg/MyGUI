@@ -151,7 +151,9 @@ final class MenuKeyRequests {
         String id = env.str("id");
         // A player's own key only ever names a GUI, and openGui checks the access rule like /mygui open
         boolean own = server.playerBinds() && MenuKey.GUI.equals(kind) && MenuKey.ref(kind, id) != null;
-        if (server.menuKeys().get(kind, id) == null && !own) {
+        KeyBindingStore.Binding binding = server.menuKeys().get(kind, id);
+        // A server key this player would not get in keys.sync answers like no key at all, so probing cannot tell a bound menu from an unbound one
+        if (!own && (binding == null || !visible(session.player, binding))) {
             server.error(session.player, env, "mygui.key.not_published");
             return;
         }
