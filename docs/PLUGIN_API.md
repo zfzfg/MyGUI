@@ -342,6 +342,8 @@ When your plugin is gone, the locks end: admins can delete the GUI, and the serv
 | `anim` `preset`, `duration` and `delay` | `preset` is required and must be one of `fade`, `slide_up`, `slide_down`, `slide_left`, `slide_right`, `scale`; a null or unknown preset is rejected at install and by `GuiCheck` (`mygui.validation.anim`). `duration` and `delay` 0 to 2000 ms. |
 | `style.scale` | 1 or 2 |
 | `style.fit` | `stretch`, `contain` or `cover` only; an omitted value counts as `stretch`. Any other value is rejected at install and named by `GuiCheck` (`mygui.validation.fit`). |
+| `background.skin` | One of `vanilla`, `deepslate`, `stone`, `oak`, `parchment`, `nether`, `end`, `prismarine`, `blossom`, `dusk`, `lantern`, `honey`, `overgrown`, `tide`, `frost`, `ink`, `royal` only; omitted or null is the plain look. `flat` is element-only (`style.skin`) and is never valid here. Any other value is rejected at install and named by `GuiCheck` (`mygui.validation.skin`). |
+| `style.skin` | One of the 17 `background.skin` ids above, plus `flat` for the plain look on this element only; omitted or null follows the GUI design. `flat` is never valid for `background.skin`. Any other value is rejected at install and named by `GuiCheck` (`mygui.validation.skin`). |
 | Button `cooldown` | 0 to 3600 seconds |
 | Button `permission` | Trimmed and lowercased first, then `[a-z0-9._-]{1,128}` with no wildcards; blank counts as none. Others are rejected at install (`mygui.validation.permission`) and named by `GuiCheck`. |
 | GUI `refresh` | 0 or omitted is off, else 1 to 3600 seconds |
