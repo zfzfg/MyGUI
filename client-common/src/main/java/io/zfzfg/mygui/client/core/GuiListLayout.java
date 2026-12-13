@@ -18,6 +18,17 @@ package io.zfzfg.mygui.client.core;
  * row text columns (title/id, commands/access, status/by/provider) share the row
  * width in equal segments, each clipped with an ellipsis by the caller. Nothing is
  * dropped, and every placement at width 480 and above stays as it was.
+ *
+ * <p>The row buttons are separate again: beside the row texts they only fit once
+ * they start after x=516 and end {@link #BUTTONS_RIGHT_INSET} before the right
+ * edge, so below that threshold they drop below the texts. On that line at scaled
+ * width 320 and 341 the widest German labels (design, released fields, duplicate,
+ * reset, access, versions: about 375px with padding and gaps) still ended past
+ * the right edge, so a stacked row whose buttons do not fit on one line wraps
+ * them at the right margin and grows by a button line; the caller reserves that
+ * height for every row, so scrolling still covers the last row. A stacked row
+ * that fits on one line, and every beside row, keeps its classic right-aligned
+ * spot.
  */
 public final class GuiListLayout {
     /** Margin kept to the right edge. */
@@ -47,6 +58,25 @@ public final class GuiListLayout {
     public static final int WARN_FROM_RIGHT = 18;
     /** Gap the status text keeps to the warning mark when the row has warnings. */
     public static final int WARN_GAP = 4;
+    /** Space between two row buttons. */
+    public static final int BUTTON_GAP = 4;
+    public static final int BUTTON_H = 14;
+    /** Classic row height with the buttons beside the row texts. */
+    public static final int BESIDE_ROW_H = 34;
+    /** Classic row height with the buttons on one line below the row texts. */
+    public static final int STACKED_ROW_H = 50;
+    /** Button top beside the row texts, on the second text line. */
+    public static final int BESIDE_BUTTON_Y = 16;
+    /** Button top below the two row text lines. */
+    public static final int STACKED_BUTTON_Y = 32;
+    /** Distance of two stacked button lines: button height plus a 4px gap. */
+    public static final int BUTTON_LINE_STEP = BUTTON_H + BUTTON_GAP;
+    /** The buttons beside the row texts never start left of the classic x=516. */
+    public static final int BESIDE_MIN_X = 516;
+    /** Classic inset the last button keeps to the right edge on one button line. */
+    public static final int BUTTONS_RIGHT_INSET = 10;
+    /** Gap below one row, as before: the row step is the row height plus this. */
+    public static final int ROW_GAP = 2;
 
     /** Placement of the two header checkboxes. */
     public record Header(int firstX, int firstW, int secondX, int secondW) {}
@@ -65,6 +95,20 @@ public final class GuiListLayout {
      * line, so the mark cannot reach it and it only keeps the right margin.
      */
     public record Third(int x, int statusW, int subW, int warnX) {}
+
+    /** Top-left corner and size of one row button, relative to the row top. */
+    public record Rect(int x, int y, int w, int h) {
+        public int right() { return x + w; }
+        public int bottom() { return y + h; }
+    }
+
+    /**
+     * Placement of one row's buttons. {@code rects} are in display order, {@code lines}
+     * counts the button lines below the texts (0 without buttons, 1 beside the texts),
+     * and {@code rowHeight}/{@code rowStep} reserve every line, so no button is drawn
+     * past the row and scrolling still covers the last row.
+     */
+    public record Buttons(boolean stacked, int lines, int rowHeight, int rowStep, Rect[] rects) {}
 
     private GuiListLayout() {}
 
@@ -123,5 +167,90 @@ public final class GuiListLayout {
         int statusW = Math.min(STATUS_W, Math.max(1, statusLimit - THIRD_X));
         int subW = Math.min(SUB_W, Math.max(1, width - MARGIN - THIRD_X));
         return new Third(THIRD_X, statusW, subW, warnX);
+    }
+
+    /** Total width of {@code widths} with {@link #BUTTON_GAP} between neighbours. */
+    public static int totalWidth(int[] widths) {
+        int total = 0;
+        for (int w : widths) total += w;
+        return widths.length > 1 ? total + BUTTON_GAP * (widths.length - 1) : total;
+    }
+
+    /**
+     * Whether the buttons of the widest row drop below the row texts on a screen of
+     * {@code width}: beside the texts they only fit once they start at {@link #BESIDE_MIN_X}
+     * and end {@link #BUTTONS_RIGHT_INSET} before the right edge. This is the classic
+     * threshold of the GUI list, unchanged.
+     */
+    public static boolean stacked(int width, int[] widestWidths) {
+        return widestWidths.length > 0
+                && BESIDE_MIN_X + totalWidth(widestWidths) > width - BUTTONS_RIGHT_INSET;
+    }
+
+    /**
+     * Placements for the widest row's buttons on a screen of {@code width}; the stacked
+     * decision comes from {@link #stacked(int, int[])}. The caller reserves the returned
+     * row height for every row, so all rows keep one height.
+     */
+    public static Buttons rowButtons(int width, int[] widestWidths) {
+        return rowButtons(width, widestWidths, stacked(width, widestWidths));
+    }
+
+    /**
+     * Placements of one row's buttons, in display order, relative to the row top.
+     * Beside the texts and on a stacked line that fits, the buttons keep their classic
+     * right-aligned spot ending {@link #BUTTONS_RIGHT_INSET} before the right edge.
+     * A stacked row that does not fit on one line wraps left-aligned at {@link #MARGIN}
+     * and ends at most that margin before the right edge instead;
+     * the row grows by {@link #BUTTON_LINE_STEP} per extra line. A single button wider
+     * than the row still starts at the margin, so its label is never clipped.
+     */
+    public static Buttons rowButtons(int width, int[] widths, boolean stacked) {
+        Rect[] rects = new Rect[widths.length];
+        if (!stacked) {
+            int x = Math.max(BESIDE_MIN_X, width - totalWidth(widths) - BUTTONS_RIGHT_INSET);
+            for (int i = 0; i < widths.length; i++) {
+                rects[i] = new Rect(x, BESIDE_BUTTON_Y, widths[i], BUTTON_H);
+                x += widths[i] + BUTTON_GAP;
+            }
+            int lines = widths.length == 0 ? 0 : 1;
+            return new Buttons(false, lines, BESIDE_ROW_H, BESIDE_ROW_H + ROW_GAP, rects);
+        }
+        if (widths.length == 0) {
+            return new Buttons(true, 0, STACKED_ROW_H, STACKED_ROW_H + ROW_GAP, rects);
+        }
+        int total = totalWidth(widths);
+        if (total <= width - 2 * MARGIN) {
+            int x = width - total - BUTTONS_RIGHT_INSET;
+            for (int i = 0; i < widths.length; i++) {
+                rects[i] = new Rect(x, STACKED_BUTTON_Y, widths[i], BUTTON_H);
+                x += widths[i] + BUTTON_GAP;
+            }
+            return new Buttons(true, 1, STACKED_ROW_H, STACKED_ROW_H + ROW_GAP, rects);
+        }
+        int x = MARGIN;
+        int y = STACKED_BUTTON_Y;
+        int lines = 1;
+        for (int i = 0; i < widths.length; i++) {
+            int w = widths[i];
+            if (x > MARGIN && x + w > width - MARGIN) {
+                x = MARGIN;
+                y += BUTTON_LINE_STEP;
+                lines++;
+            }
+            rects[i] = new Rect(x, y, w, BUTTON_H);
+            x += w + BUTTON_GAP;
+        }
+        int height = rects[rects.length - 1].bottom() + BUTTON_GAP;
+        return new Buttons(true, lines, height, height + ROW_GAP, rects);
+    }
+
+    /**
+     * Scrollable content height of {@code rows} rows with this button placement, without
+     * group headings. The last row's bottom stays inside it: every row reserves its
+     * height plus {@link #ROW_GAP}, including the last one.
+     */
+    public static int contentHeight(int rows, Buttons buttons) {
+        return rows <= 0 ? 0 : rows * buttons.rowStep();
     }
 }

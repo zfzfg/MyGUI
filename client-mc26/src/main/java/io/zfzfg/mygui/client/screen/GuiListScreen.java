@@ -48,7 +48,7 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
     private boolean warningsOnly;
     private int scroll;
     private int contentHeight;
-    private boolean stackedButtons;
+    private GuiListLayout.Buttons buttonLayout;
     private Popup popup;
 
     /** A field or a popup is using the keyboard. A menu key waits. */
@@ -105,13 +105,14 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         if (shown.isEmpty()) ui.text(Tr.c("mygui.list.empty"), 8, y, Theme.TEXT_DISABLED);
         int view = height - y - (accessGui != null ? BottomBarLayout.accessReserve(width)
                 : duplicateFrom != null ? BottomBarLayout.duplicateReserve() : 8);
-        stackedButtons = buttonsStacked();
-        int rowStep = stackedButtons ? 52 : 36;
-        int rowHeight = stackedButtons ? 50 : 34;
+        buttonLayout = GuiListLayout.rowButtons(width, widestButtonWidths());
+        int rowStep = buttonLayout.rowStep();
+        int rowHeight = buttonLayout.rowHeight();
         Map<String, List<JsonObject>> byGroup = grouped(shown);
         boolean headings = byGroup.size() > 1 || (!byGroup.isEmpty() && !byGroup.containsKey(""));
         contentHeight = 0;
-        for (var entry : byGroup.entrySet()) contentHeight += (headings ? 14 : 0) + entry.getValue().size() * rowStep;
+        for (var entry : byGroup.entrySet())
+            contentHeight += (headings ? 14 : 0) + GuiListLayout.contentHeight(entry.getValue().size(), buttonLayout);
         scroll = Math.max(0, Math.min(scroll, Math.max(0, contentHeight - Math.max(0, view))));
         g.enableScissor(0, y, width, y + Math.max(0, view));
         int rowY = y - scroll;
@@ -158,7 +159,7 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         int console = row.has("consoleCount") ? row.get("consoleCount").getAsInt() : 0;
         int commands = row.has("commandCount") ? row.get("commandCount").getAsInt() : 0;
         boolean warn = row.has("warnings") && row.getAsJsonArray("warnings").size() > 0;
-        int rowHeight = stackedButtons ? 50 : 34;
+        int rowHeight = buttonLayout.rowHeight();
         ui.g.fill(6, y, width - 6, y + rowHeight, Theme.SURFACE);
         ui.g.outline(6, y, width - 12, rowHeight, Theme.LINE);
         var columns = GuiListLayout.columns(width);
@@ -199,55 +200,46 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
         int removeW = ClientSession.isCreator() || ClientSession.canManage() ? buttonWidth(remove) : 0;
         int accessW = ClientSession.canManage() ? buttonWidth(access) : 0;
         int versionsW = ClientSession.canVersions() ? buttonWidth(versions) : 0;
-        int count = 0;
-        int total = 0;
+        List<Integer> actualWidths = new ArrayList<>();
         if (ClientSession.isCreator()) {
-            total += designW + duplicateW;
-            count += 2;
-            if (editorOpen) {
-                total += openW;
-                count++;
-            }
+            actualWidths.add(designW);
+            if (editorOpen) actualWidths.add(openW);
+            actualWidths.add(duplicateW);
         }
-        if (removeW > 0) {
-            total += removeW;
-            count++;
-        }
-        if (accessW > 0) {
-            total += accessW;
-            count++;
-        }
-        if (versionsW > 0) {
-            total += versionsW;
-            count++;
-        }
-        if (count > 1) total += 4 * (count - 1);
-        int buttonY = y + (stackedButtons ? 32 : 16);
-        int cursor = stackedButtons ? Math.max(6, width - total - 10) : Math.max(516, width - total - 10);
+        if (removeW > 0) actualWidths.add(removeW);
+        if (accessW > 0) actualWidths.add(accessW);
+        if (versionsW > 0) actualWidths.add(versionsW);
+        // One placement per button in display order; a stacked row that does not fit
+        // on one line wraps here instead of running past the right edge at 320/341.
+        var placed = GuiListLayout.rowButtons(width,
+                actualWidths.stream().mapToInt(Integer::intValue).toArray(), buttonLayout.stacked()).rects();
+        int b = 0;
         if (ClientSession.isCreator()) {
-            ui.button(cursor, buttonY, designW, 14, design, Ui.Kind.NORMAL, true, Tr.c("mygui.look.design.tip.creator"),
+            var at = placed[b++];
+            ui.button(at.x(), y + at.y(), at.w(), at.h(), design, Ui.Kind.NORMAL, true, Tr.c("mygui.look.design.tip.creator"),
                     () -> minecraft.gui.setScreen(new LookScreen(this, id)));
-            cursor += designW + 4;
             if (editorOpen) {
-                ui.button(cursor, buttonY, openW, 14, openLabel, Ui.Kind.NORMAL, true, null, () -> open(id));
-                cursor += openW + 4;
+                at = placed[b++];
+                ui.button(at.x(), y + at.y(), at.w(), at.h(), openLabel, Ui.Kind.NORMAL, true, null, () -> open(id));
             }
-            ui.button(cursor, buttonY, duplicateW, 14, duplicate, Ui.Kind.GHOST, true, null, () -> startDuplicate(id));
-            cursor += duplicateW + 4;
+            at = placed[b++];
+            ui.button(at.x(), y + at.y(), at.w(), at.h(), duplicate, Ui.Kind.GHOST, true, null, () -> startDuplicate(id));
         }
         if (ClientSession.isCreator() || ClientSession.canManage()) {
             // An active plugin would only bring its GUI back, so it can be reset instead
-            if (reset) ui.button(cursor, buttonY, removeW, 14, remove, Ui.Kind.DANGER, true, Tr.c("mygui.list.reset.tip"), () -> confirmReset(id));
-            else ui.button(cursor, buttonY, removeW, 14, remove, Ui.Kind.DANGER, true, null, () -> confirmDelete(row));
-            cursor += removeW + 4;
+            var at = placed[b++];
+            if (reset) ui.button(at.x(), y + at.y(), at.w(), at.h(), remove, Ui.Kind.DANGER, true, Tr.c("mygui.list.reset.tip"), () -> confirmReset(id));
+            else ui.button(at.x(), y + at.y(), at.w(), at.h(), remove, Ui.Kind.DANGER, true, null, () -> confirmDelete(row));
         }
         if (ClientSession.canManage()) {
-            ui.button(cursor, buttonY, accessW, 14, access, Ui.Kind.NORMAL, true, null, () -> startAccess(row));
-            cursor += accessW + 4;
+            var at = placed[b++];
+            ui.button(at.x(), y + at.y(), at.w(), at.h(), access, Ui.Kind.NORMAL, true, null, () -> startAccess(row));
         }
-        if (ClientSession.canVersions())
-            ui.button(cursor, buttonY, versionsW, 14, versions, Ui.Kind.GHOST, true, null,
+        if (ClientSession.canVersions()) {
+            var at = placed[b++];
+            ui.button(at.x(), y + at.y(), at.w(), at.h(), versions, Ui.Kind.GHOST, true, null,
                     () -> minecraft.gui.setScreen(new VersionsScreen(editor, id)));
+        }
     }
 
     /** Label width plus padding, like the editor toolbar, so DE and EN texts are never clipped. */
@@ -256,34 +248,26 @@ public final class GuiListScreen extends Screen implements ClientSession.Listene
     }
 
     /**
-     * Buttons sit beside the row info only when they fit after x=516. The widest row for the
-     * current rights decides, so all rows keep one height. Otherwise they get their own line
-     * and stay on screen at narrow widths such as 640 or 683.
+     * Button widths of the widest row for the current rights, in display order. They
+     * decide stacked or beside and reserve one height for all rows (see GuiListLayout).
      */
-    private boolean buttonsStacked() {
-        int count = 0;
-        int total = 0;
+    private int[] widestButtonWidths() {
+        List<Integer> widths = new ArrayList<>();
         if (ClientSession.isCreator()) {
-            total += buttonWidth(Tr.c("mygui.list.design"))
-                    + Math.max(buttonWidth(Tr.c("mygui.list.open")), buttonWidth(Tr.c("mygui.list.released_fields")))
-                    + buttonWidth(Tr.c("mygui.list.duplicate"));
-            count += 3;
+            widths.add(buttonWidth(Tr.c("mygui.list.design")));
+            widths.add(Math.max(buttonWidth(Tr.c("mygui.list.open")), buttonWidth(Tr.c("mygui.list.released_fields"))));
+            widths.add(buttonWidth(Tr.c("mygui.list.duplicate")));
         }
         if (ClientSession.isCreator() || ClientSession.canManage()) {
-            total += Math.max(buttonWidth(Tr.c("mygui.list.delete")), buttonWidth(Tr.c("mygui.list.reset")));
-            count++;
+            widths.add(Math.max(buttonWidth(Tr.c("mygui.list.delete")), buttonWidth(Tr.c("mygui.list.reset"))));
         }
         if (ClientSession.canManage()) {
-            total += buttonWidth(Tr.c("mygui.list.access"));
-            count++;
+            widths.add(buttonWidth(Tr.c("mygui.list.access")));
         }
         if (ClientSession.canVersions()) {
-            total += buttonWidth(Tr.c("mygui.editor.versions"));
-            count++;
+            widths.add(buttonWidth(Tr.c("mygui.editor.versions")));
         }
-        if (count == 0) return false;
-        total += 4 * (count - 1);
-        return 516 + total > width - 10;
+        return widths.stream().mapToInt(Integer::intValue).toArray();
     }
 
     private void drawAccess() {
