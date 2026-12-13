@@ -109,6 +109,7 @@ public final class EditorState {
         gui.elements = draft.elements;
         sanitize(gui);
         selection.clear();
+        dropMarksOfMissingElements();
         revalidate();
     }
 
@@ -167,6 +168,7 @@ public final class EditorState {
     private void restore(String json) {
         gui = GuiCodec.GSON.fromJson(json, GuiDefinition.class);
         selection.removeIf(id -> gui.find(id).isEmpty());
+        dropMarksOfMissingElements();
         revalidate();
     }
 
@@ -299,6 +301,18 @@ public final class EditorState {
         }
     }
 
+    /**
+     * Locked and hidden are keyed by element id, and a freed id is reused for the next element
+     * of that type. Marks for elements that no longer exist must go, or the new element would
+     * start out locked or hidden.
+     */
+    private void dropMarksOfMissingElements() {
+        Set<String> ids = new HashSet<>();
+        for (Element e : gui.elements) if (e != null && e.id != null) ids.add(e.id);
+        locked.retainAll(ids);
+        hidden.retainAll(ids);
+    }
+
     /** Oberstes Element unter dem Punkt (GUI-Koordinaten). */
     public Element elementAt(double x, double y) {
         for (int i = gui.elements.size() - 1; i >= 0; i--) {
@@ -405,6 +419,7 @@ public final class EditorState {
             if (e.stackIn != null && gone.contains(e.stackIn)) e.stackIn = null;
         }
         selection.removeAll(gone);
+        dropMarksOfMissingElements();
         revalidate();
     }
 

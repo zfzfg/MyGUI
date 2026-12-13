@@ -307,6 +307,31 @@ class EditorStateModelTest {
         assertEquals(Limits.MAX_ELEMENTS, doc.gui().elements.size());
     }
 
+    @Test
+    void aReaddedElementDoesNotInheritLockOrHideFromItsDeletedPredecessor() {
+        EditorState doc = new EditorState(start());
+        Element button = doc.add(ElementType.BUTTON, 50, 50, "Buy");
+        assertEquals("button_1", button.id);
+        doc.toggleLocked(button.id);
+        doc.toggleHidden(button.id);
+        assertTrue(doc.isLocked("button_1"));
+        assertTrue(doc.isHidden("button_1"));
+        assertFalse(doc.isPickable("button_1"));
+
+        // The layer list selects a locked, hidden element by id on a double-click
+        doc.select("button_1", false);
+        doc.checkpoint();
+        doc.deleteSelected();
+        assertTrue(doc.gui().elements.isEmpty());
+
+        // The lowest free number is reused, but the lock and hide marks must not come with it
+        Element fresh = doc.add(ElementType.BUTTON, 50, 50, "Buy again");
+        assertEquals("button_1", fresh.id);
+        assertFalse(doc.isLocked(fresh.id), "the new button must not start out locked");
+        assertFalse(doc.isHidden(fresh.id), "the new button must not start out hidden");
+        assertTrue(doc.isPickable(fresh.id), "the new button must be pickable at once");
+    }
+
     /** A file edited by hand opens in the editor with its problems marked. It must not take the screen down. */
     @Test
     void aDamagedGuiCanBeOpenedAndWorkedOn() {
