@@ -4,7 +4,6 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
@@ -15,6 +14,8 @@ import java.nio.file.Path;
 public final class ImageConverter {
     /** Sehr große Bilder werden beim Laden auf diese Kantenlänge verkleinert (wie im Original). */
     public static final int MAX_SOURCE = 4096;
+    /** Refuse images with more pixels than a MAX_SOURCE square before decoding them. */
+    public static final long MAX_SOURCE_PIXELS = (long) MAX_SOURCE * MAX_SOURCE;
     public static final int ALPHA_THRESHOLD = 100;
     public static final int[] SIZES = {16, 32, 64, 128, 256};
     public static final int[] COLOR_LEVELS = {0, 8, 6, 4, 3};
@@ -59,12 +60,29 @@ public final class ImageConverter {
     // ── Laden und Speichern ─────────────────────────────────────────────────────
 
     public static Pixels load(Path file) throws IOException {
-        BufferedImage img;
-        try (var in = Files.newInputStream(file)) {
-            img = ImageIO.read(in);
+        // Read the size from the header first: a small compressed file can declare
+        // huge dimensions, and decoding it would run out of memory before scaling.
+        try (var stream = ImageIO.createImageInputStream(file.toFile())) {
+            if (stream == null) throw new IOException("unsupported format");
+            var readers = ImageIO.getImageReaders(stream);
+            if (!readers.hasNext()) throw new IOException("unsupported format");
+            var reader = readers.next();
+            try {
+                reader.setInput(stream);
+                int w = reader.getWidth(0), h = reader.getHeight(0);
+                // BMP can report a negative height for top-down images.
+                long pixelsW = Math.abs((long) w), pixelsH = Math.abs((long) h);
+                if (pixelsW < 1 || pixelsH < 1) throw new IOException("unsupported format");
+                if (pixelsW * pixelsH > MAX_SOURCE_PIXELS)
+                    throw new IOException("image too large: " + w + "x" + h);
+                BufferedImage img = reader.read(0);
+                if (img == null || img.getWidth() < 1 || img.getHeight() < 1)
+                    throw new IOException("unsupported format");
+                return fromImage(img);
+            } finally {
+                reader.dispose();
+            }
         }
-        if (img == null || img.getWidth() < 1 || img.getHeight() < 1) throw new IOException("unsupported format");
-        return fromImage(img);
     }
 
     public static Pixels fromImage(BufferedImage img) {

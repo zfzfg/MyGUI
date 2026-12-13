@@ -13,6 +13,10 @@ import io.zfzfg.mygui.common.validation.GuiValidator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.zip.CRC32;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -289,6 +294,70 @@ class ClientCoreTest {
         assertFalse(cache.write("0".repeat(64), png)); // falscher Hash
         assertTrue(cache.write(hash, png));
         assertArrayEquals(png, cache.read(hash).orElseThrow());
+    }
+
+    /** A PNG signature and IHDR only: enough for a reader to report its size, too short to decode. */
+    private static Path pngHeader(Path dir, String name, int w, int h) throws IOException {
+        byte[] type = "IHDR".getBytes(StandardCharsets.US_ASCII);
+        byte[] data = new byte[13];
+        data[0] = (byte) (w >>> 24); data[1] = (byte) (w >>> 16); data[2] = (byte) (w >>> 8); data[3] = (byte) w;
+        data[4] = (byte) (h >>> 24); data[5] = (byte) (h >>> 16); data[6] = (byte) (h >>> 8); data[7] = (byte) h;
+        data[8] = 8; // bit depth
+        data[9] = 6; // RGBA; compression, filter and interlace stay 0
+        CRC32 crc = new CRC32();
+        crc.update(type);
+        crc.update(data);
+        long value = crc.getValue();
+        var out = new ByteArrayOutputStream();
+        out.write(new byte[]{(byte) 137, 80, 78, 71, 13, 10, 26, 10});
+        out.write(new byte[]{0, 0, 0, 13});
+        out.write(type);
+        out.write(data);
+        out.write((int) (value >>> 24));
+        out.write((int) (value >>> 16));
+        out.write((int) (value >>> 8));
+        out.write((int) value);
+        Path file = dir.resolve(name);
+        Files.write(file, out.toByteArray());
+        return file;
+    }
+
+    @Test
+    void loadRefusesOversizedPngFromItsHeader(@TempDir Path dir) throws Exception {
+        // The 20000x20000 case from the bug report, plus one row over the cap.
+        for (int[] size : List.of(new int[]{20000, 20000},
+                new int[]{ImageConverter.MAX_SOURCE, ImageConverter.MAX_SOURCE + 1})) {
+            Path big = pngHeader(dir, "big-" + size[0] + "x" + size[1] + ".png", size[0], size[1]);
+            IOException e = assertThrows(IOException.class, () -> ImageConverter.load(big));
+            assertTrue(e.getMessage().contains("too large"), e.getMessage());
+            assertTrue(e.getMessage().contains(size[0] + "x" + size[1]), e.getMessage());
+        }
+    }
+
+    @Test
+    void loadPassesHeaderCheckAtThePixelCap(@TempDir Path dir) throws Exception {
+        // Exactly at the cap is not refused for size; decoding then fails only because this
+        // header-only file has no pixel data.
+        Path atCap = pngHeader(dir, "at-cap.png", ImageConverter.MAX_SOURCE, ImageConverter.MAX_SOURCE);
+        IOException e = assertThrows(IOException.class, () -> ImageConverter.load(atCap));
+        assertFalse(e.getMessage().contains("too large"), e.getMessage());
+    }
+
+    @Test
+    void loadStillReadsNormalPngJpgGifAndBmp(@TempDir Path dir) throws Exception {
+        for (String format : List.of("png", "jpg", "gif", "bmp")) {
+            int type = format.equals("jpg") || format.equals("bmp")
+                    ? BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB;
+            BufferedImage img = new BufferedImage(5, 3, type);
+            for (int y = 0; y < img.getHeight(); y++)
+                for (int x = 0; x < img.getWidth(); x++) img.setRGB(x, y, 0xFF336699);
+            Path file = dir.resolve("small." + format);
+            assertTrue(ImageIO.write(img, format, file.toFile()), format);
+            Pixels p = ImageConverter.load(file);
+            assertEquals(5, p.w(), format);
+            assertEquals(3, p.h(), format);
+            if (!format.equals("jpg")) assertEquals(0xFF336699, p.argb()[0], format);
+        }
     }
 
     @Test
