@@ -135,9 +135,11 @@ tasks.register('checkLang') {
         // plus its own "global" rewrite, EditorScreen builds mygui.source.<source>
         // from the names BuiltinDataSources registers, and ColorPopup builds
         // mygui.prop.<suffix> from the settings.<suffix> path EditorSettingsScreen
-        // passes it (settings.canvasColor gives mygui.prop.canvasColor). Derive the
-        // values from those sites, so a new row, origin, source or settings colour
-        // path without texts fails here instead of showing raw keys in-game.
+        // passes it (settings.canvasColor gives mygui.prop.canvasColor).
+        // EditorScreen also builds mygui.placeholder.<key> from ValueCatalog.BUILT_IN
+        // with ':' replaced by '.'. Derive the values from those sites, so a new row,
+        // origin, source, settings colour path or built-in placeholder without texts
+        // fails here instead of showing raw keys in-game.
         def builtKeys = []
         def helpFile = sources.find { it.name == 'HelpPopup.java' }
         if (helpFile == null) {
@@ -211,6 +213,29 @@ tasks.register('checkLang') {
                 problems << 'code: EditorSettingsScreen no longer passes a settings.<suffix> path to ColorPopup; its mygui.prop.canvasColor key cannot be checked'
             }
             canvasPaths.each { suffix -> builtKeys << 'mygui.prop.' + suffix }
+        }
+        def valueCatalogFile = sources.find { it.name == 'ValueCatalog.java' }
+        if (valueCatalogFile == null) {
+            problems << 'code: ValueCatalog.java not found; its mygui.placeholder.* keys cannot be checked'
+        } else {
+            def catalogText = valueCatalogFile.getText('UTF-8')
+            def builtInDecl = catalogText =~ /(?s)List<String>\s+BUILT_IN\s*=\s*List\.of\((.*?)\)\s*;/
+            if (!builtInDecl.find()) {
+                problems << 'code: ValueCatalog.BUILT_IN not found; its mygui.placeholder.* keys cannot be checked'
+            } else {
+                def builtIns = (builtInDecl.group(1) =~ /"([^"]+)"/).collect { it[1] }
+                if (builtIns.isEmpty()) problems << 'code: ValueCatalog.BUILT_IN is empty; its mygui.placeholder.* keys cannot be checked'
+                builtIns.each { key -> builtKeys << 'mygui.placeholder.' + key.replace(':', '.') }
+            }
+        }
+        def placeholderEditorFile = sources.find { it.name == 'EditorScreen.java' }
+        if (placeholderEditorFile == null) {
+            problems << 'code: EditorScreen.java not found; its mygui.placeholder.* keys cannot be checked'
+        } else {
+            def placeholderEditorText = placeholderEditorFile.getText('UTF-8')
+            if (!placeholderEditorText.contains('"mygui.placeholder."') || !placeholderEditorText.contains("replace(':', '.')")) {
+                problems << 'code: EditorScreen no longer builds mygui.placeholder.<key> with : replaced by .; checkLang cannot derive its keys'
+            }
         }
         builtKeys.each { key ->
             if (!enLang.containsKey(key)) problems << "code: $key is not in en_us.json"
