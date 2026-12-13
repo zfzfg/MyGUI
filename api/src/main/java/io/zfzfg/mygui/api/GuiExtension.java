@@ -8,7 +8,7 @@ public interface GuiExtension extends AutoCloseable {
      * Makes a function available to {@code call} buttons.
      *
      * @param id {@code [a-z0-9_]{1,32}}
-     * @throws IllegalArgumentException when the id is malformed or already registered here
+     * @throws IllegalArgumentException when the id is malformed or already registered here, or when {@code info} or {@code handler} is null
      */
     void action(String id, ActionInfo info, ActionHandler handler);
 
@@ -16,7 +16,7 @@ public interface GuiExtension extends AutoCloseable {
      * Like {@link #action}, for work that takes longer than a tick.
      *
      * @param id {@code [a-z0-9_]{1,32}}
-     * @throws IllegalArgumentException when the id is malformed or already registered here
+     * @throws IllegalArgumentException when the id is malformed or already registered here, or when {@code info} or {@code handler} is null
      */
     void asyncAction(String id, ActionInfo info, AsyncActionHandler handler);
 
@@ -31,7 +31,7 @@ public interface GuiExtension extends AutoCloseable {
      * Makes a list available to scroll elements. Registering the same name again
      * replaces the previous {@link DataSource} instead of throwing.
      *
-     * @throws IllegalArgumentException when {@link DataSource#name()} does not start with {@code <namespace>-}
+     * @throws IllegalArgumentException when {@code source} or {@link DataSource#name()} is null, or the name does not start with {@code <namespace>-}
      */
     void list(DataSource source);
 
