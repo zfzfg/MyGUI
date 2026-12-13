@@ -71,7 +71,7 @@ final class LookRequests {
     private JsonObject lookRow(UUID player, String id, boolean creator) {
         JsonObject row = new JsonObject();
         row.addProperty("id", id);
-        GuiDefinition stored = server.guis().get(id).orElse(server.versions().latest(id).orElse(null));
+        GuiDefinition stored = server.guis().get(id).orElseGet(() -> server.versions().latest(id).orElse(null));
         row.addProperty("title", stored == null || stored.title == null ? "" : server.shownTitle(player, id, stored.title));
         LookStore.Look look = looks.get(id);
         if (look.group() != null) row.addProperty("group", look.group());

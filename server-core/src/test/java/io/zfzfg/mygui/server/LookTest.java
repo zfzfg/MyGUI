@@ -667,6 +667,52 @@ class LookTest {
         assertEquals("mygui.error.gui_not_found", t.last().str("key"));
     }
 
+    @Test
+    void lookListReadsTheLatestVersionOnlyWithoutAReleasedGui() throws Exception {
+        TestServer t = ready();
+        // Released GUI in memory: the row comes from it, so a broken latest version file stays unread.
+        save(t, shop("nether"));
+        GuiDefinition draft = named("shop");
+        draft.title = "draft-title";
+        draft.background.skin = "oak";
+        VersionStore.Outcome saved = t.server.versions().save(draft, "draft", null, "test", false, null, g -> {});
+        assertEquals(VersionStore.Status.SAVED, saved.status());
+        Path latestFile = t.dir.resolve("versions").resolve("shop").resolve(saved.version() + ".json");
+        assertTrue(Files.isRegularFile(latestFile));
+        Files.writeString(latestFile, "{ broken");
+        t.platform.warnings.clear();
+        t.platform.warnings().clear();
+
+        t.receive(Protocol.LOOK_LIST, new JsonObject());
+        assertEquals(Protocol.LOOK_LIST_RESULT, t.last().type());
+        JsonObject released = row(t.last(), "shop");
+        assertEquals("shop", released.get("title").getAsString());
+        assertEquals("nether", released.get("fileSkin").getAsString());
+        assertTrue(t.platform.warnings().stream().noneMatch(warning -> warning.contains("unreadable")),
+                "a released GUI must not re-read its latest version file: " + t.platform.warnings());
+
+        // Draft only: no released GUI, so the row takes title and file skin from the latest version.
+        GuiDefinition draftOnly = named("draftonly");
+        draftOnly.title = "draft-only-title";
+        draftOnly.background.skin = "oak";
+        assertEquals(VersionStore.Status.SAVED,
+                t.server.versions().save(draftOnly, "draft", null, "test", false, null, g -> {}).status());
+
+        t.receive(Protocol.LOOK_LIST, new JsonObject());
+        JsonObject row = row(t.last(), "draftonly");
+        assertEquals("draft-only-title", row.get("title").getAsString());
+        assertEquals("oak", row.get("fileSkin").getAsString());
+    }
+
+    private static JsonObject row(Envelope list, String id) {
+        for (com.google.gson.JsonElement element : list.arr("guis")) {
+            JsonObject candidate = element.getAsJsonObject();
+            if (id.equals(candidate.get("id").getAsString())) return candidate;
+        }
+        fail("no look row for " + id);
+        return null;
+    }
+
     private static void refused(TestServer t, JsonObject body, String key) throws Exception {
         t.receive(Protocol.LOOK_GROUP, body);
         assertEquals(key, t.last().str("key"));
