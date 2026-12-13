@@ -56,6 +56,7 @@ public final class CommandText {
      * {@code inet_aton} forms (single number, hex, or leading-zero octal), so those forms stay out
      * while {@code http://127.0.0.1/} and ordinary names stay allowed.
      * A bracketed IP literal such as {@code http://[::1]/} or {@code http://[::ffff:127.0.0.1]/} stays out too.
+     * A port, when present, must be in 1..65535; port 0 and ports above 65535 name no reachable service.
      */
     public static boolean isWebUrl(String url) {
         if (url == null || url.isBlank() || url.length() > Limits.MAX_URL_LENGTH || hasControl(url)) return false;
@@ -69,6 +70,8 @@ public final class CommandText {
             // A bracketed IP literal ("[::1]") is neither a DNS name nor dotted decimal. URI keeps the brackets.
             if (host.startsWith("[") || host.indexOf(':') >= 0) return false;
             if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) return false;
+            int port = uri.getPort();
+            if (port != -1 && (port < 1 || port > 65535)) return false;
             return !isNonCanonicalNumericHost(host);
         } catch (URISyntaxException e) {
             return false;

@@ -257,6 +257,12 @@ class EdgeCaseTest {
         for (String bad : new String[]{"http://[::1]/", "http://[::ffff:127.0.0.1]/", "https://[2001:db8::1]/",
                 "http://[::1]:8080/"})
             assertFalse(CommandText.isWebUrl(bad), bad);
+        // Ports must be in 1..65535: 0 and anything above the maximum stay out, absent and boundary ports stay allowed.
+        for (String bad : new String[]{"https://example.com:0/", "https://example.com:65536/", "https://example.com:99999/",
+                "http://127.0.0.1:70000/", "https://example.com:0/a:b"})
+            assertFalse(CommandText.isWebUrl(bad), bad);
+        assertTrue(CommandText.isWebUrl("https://example.com:1/"));
+        assertTrue(CommandText.isWebUrl("https://example.com:65535/"));
         assertTrue(CommandText.isWebUrl("https://example.com:8080/a:b"), "a port and a colon in the path stay allowed");
         assertTrue(CommandText.isWebUrl("https://example.com/"));
         assertTrue(CommandText.isWebUrl("http://127.0.0.1/"));

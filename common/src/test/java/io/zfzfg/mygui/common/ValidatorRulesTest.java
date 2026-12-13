@@ -877,6 +877,9 @@ class ValidatorRulesTest {
     void linkAndOpenGuiTargets() {
         accepted(action(ActionType.OPEN_URL, a -> a.url = "https://example.com"));
         rejected("mygui.validation.url", action(ActionType.OPEN_URL, a -> a.url = "file:///x"));
+        for (String bad : new String[]{"https://example.com:0/", "https://example.com:65536/", "https://example.com:99999/"})
+            rejected("mygui.validation.url", action(ActionType.OPEN_URL, a -> a.url = bad));
+        accepted(action(ActionType.OPEN_URL, a -> a.url = "https://example.com:65535/"));
         accepted(action(ActionType.OPEN_URL, a -> {
             a.url = "https://example.com";
             a.permission = "shop.vip";
