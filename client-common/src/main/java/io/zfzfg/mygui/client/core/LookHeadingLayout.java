@@ -9,8 +9,12 @@ package io.zfzfg.mygui.client.core;
  * screen. Below {@link #WIDE_MIN} the buttons drop below the title instead and
  * wrap at the right margin, so the title keeps the full row width; the heading
  * grows by the button lines and the caller reserves that height, so scrolling
- * still covers the last row. At width {@link #WIDE_MIN} and above every classic
- * spot stays, so the heading looks as it always did.
+ * still covers the last row. At width {@link #WIDE_MIN} and above the heading
+ * stays inline, with the buttons ending at the right margin as before.
+ *
+ * <p>Each button is at least its widest German or English label plus 12px of
+ * padding, as measured with the vanilla font: the classic widths ellipsised
+ * "Set for everyone" (89px), "Umbenennen" (60px) and "Gruppe löschen" (79px).
  */
 public final class LookHeadingLayout {
     /** Margin kept to the screen edges. */
@@ -27,22 +31,27 @@ public final class LookHeadingLayout {
     /** Distance of two button lines: button height plus a 4px gap. */
     public static final int LINE_STEP = BUTTON_H + GAP;
     /**
-     * Width from which the classic inline heading is kept. At 558 the buttons
-     * start at width-330=228, leaving the title the same 220px the row buttons
-     * below it are clamped to; one pixel narrower the title would be squeezed
-     * beside them.
+     * Width from which the inline heading is kept. At 598 the buttons start
+     * at width-370=228, leaving the title the same 220px the row buttons below
+     * it are clamped to (a 218px clip plus the 2px gap before the buttons);
+     * one pixel narrower the title would be squeezed beside them.
      */
-    public static final int WIDE_MIN = 558;
-    /** Classic button widths in order: for me, for all, rename, delete. */
+    public static final int WIDE_MIN = 598;
+    /**
+     * Button widths in order: for me, for all, rename, delete. Each is at
+     * least its widest German or English label plus 12px: for me keeps the
+     * classic 86px, for all fits "Set for everyone" (89px + 12), rename fits
+     * "Umbenennen" (60px + 12) and delete fits "Gruppe löschen" (79px + 12).
+     */
     public static final int FOR_ME_W = 86;
-    public static final int FOR_ALL_W = 86;
-    public static final int RENAME_W = 62;
-    public static final int DELETE_W = 76;
+    public static final int FOR_ALL_W = 101;
+    public static final int RENAME_W = 72;
+    public static final int DELETE_W = 91;
     private static final int[] BUTTON_WIDTHS = {FOR_ME_W, FOR_ALL_W, RENAME_W, DELETE_W};
-    /** Classic left edge of the first button: width-330, the four buttons then end at width-8. */
-    private static final int BUTTONS_FROM_RIGHT = 330;
-    /** Classic title clip: from x=8 to two pixels before the first button. */
-    private static final int TITLE_FROM_RIGHT = 340;
+    /** Left edge of the first button: width-370, the four buttons (362px including gaps) then end at width-8. */
+    private static final int BUTTONS_FROM_RIGHT = 370;
+    /** Title clip: from x=8 to two pixels before the first button. */
+    private static final int TITLE_FROM_RIGHT = 380;
 
     /** Top-left corner and size of one heading button, relative to the heading top. */
     public record Rect(int x, int y, int w, int h) {
@@ -68,9 +77,9 @@ public final class LookHeadingLayout {
     /**
      * Heading for a screen of {@code width}. Without creator buttons the title
      * keeps the full width at every size. With them, width {@link #WIDE_MIN} and
-     * above keeps the classic inline spots exactly; below it the buttons drop
-     * below the title, left-aligned, and wrap to a new line when they would
-     * leave the right margin (at 320 the delete button wraps).
+     * above keeps the buttons inline ending at the right margin; below it the
+     * buttons drop below the title, left-aligned, and wrap to a new line when
+     * they would leave the right margin (at 320 and 341 delete wraps).
      */
     public static Heading heading(int width, boolean creatorButtons) {
         if (!creatorButtons) {

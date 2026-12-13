@@ -11,8 +11,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * rename and delete). The classic spots clipped the title to width-340 and started
  * the buttons at width-330: at scaled width 341 (1366x768 at GUI scale 4) the title
  * kept 1px and showed only an ellipsis, and at width 320 the first button sat at
- * x=-10. Below 558 the buttons drop below the title and wrap at the right margin;
- * at 558 and above the heading stays exactly as it was.
+ * x=-10. The classic button widths (86/86/62/76px) also ellipsised the widest
+ * labels: English "Set for everyone" is 89px, German "Umbenennen" 60px and
+ * "Gruppe löschen" 79px, so each button is now at least its widest DE/EN label
+ * plus 12px. Below 598 the buttons drop below the title and wrap at the right
+ * margin; at 598 and above the heading stays inline with a 218px title.
  */
 class LookHeadingLayoutTest {
 
@@ -42,25 +45,51 @@ class LookHeadingLayoutTest {
     }
 
     @Test
+    void headingButtonsFitTheirWidestLabels() {
+        // Vanilla font widths of the widest DE/EN label per button, plus 12px
+        // padding: "Set for everyone" 89px, "Umbenennen" 60px, "Gruppe löschen"
+        // 79px. For me keeps the classic 86px, which covers both its labels.
+        int[] widths = LookHeadingLayout.buttonWidths();
+        assertEquals(4, widths.length, "four heading buttons");
+        assertEquals(LookHeadingLayout.FOR_ME_W, widths[0], "for me width");
+        assertEquals(LookHeadingLayout.FOR_ALL_W, widths[1], "for all width");
+        assertEquals(LookHeadingLayout.RENAME_W, widths[2], "rename width");
+        assertEquals(LookHeadingLayout.DELETE_W, widths[3], "delete width");
+        assertTrue(widths[1] >= 89 + 12,
+                "for all fits English 'Set for everyone' (89px) plus 12px: " + widths[1]);
+        assertTrue(widths[2] >= 60 + 12,
+                "rename fits German 'Umbenennen' (60px) plus 12px: " + widths[2]);
+        assertTrue(widths[3] >= 79 + 12,
+                "delete fits German 'Gruppe löschen' (79px) plus 12px: " + widths[3]);
+        assertEquals(101, widths[1], "for all is the measured 89px plus 12px");
+        assertEquals(72, widths[2], "rename is the measured 60px plus 12px");
+        assertEquals(91, widths[3], "delete is the measured 79px plus 12px");
+    }
+
+    @Test
     void narrowWidths320And341KeepTitleReadableAndButtonsOnScreen() {
         // 341: the title kept 1px before (width-340), the buttons filled the row edge
-        // to edge. Now the title keeps the full width and the buttons share one line
-        // below it, ending 11px before the edge.
+        // to edge. Now the title keeps the full width below it; the widened buttons
+        // span 362px with gaps, so the first three share one line below the title
+        // (ending at x=275) and delete wraps to a second line within the margin.
         LookHeadingLayout.Heading at341 = LookHeadingLayout.heading(341, true);
         assertTrue(at341.stacked(), "buttons drop below the title at 341");
         assertEquals(325, at341.titleW(),
                 "title at 341 keeps the full width instead of a bare ellipsis (was 1px)");
-        assertEquals(28, at341.height(), "one button line below the title at 341");
+        assertEquals(46, at341.height(), "two button lines below the title at 341");
         assertEquals(14, at341.buttons()[0].y(), "buttons sit below the title text at 341");
         assertButtonsOnScreen(at341, 341);
-        for (LookHeadingLayout.Rect button : at341.buttons()) {
-            assertEquals(14, button.y(), "all four buttons share one line at 341");
-        }
-        assertEquals(330, at341.buttons()[3].right(), "last button ends before the margin at 341");
+        assertEquals(14, at341.buttons()[0].y(), "for me on the first line at 341");
+        assertEquals(14, at341.buttons()[1].y(), "for all on the first line at 341");
+        assertEquals(14, at341.buttons()[2].y(), "rename on the first line at 341");
+        assertEquals(275, at341.buttons()[2].right(), "first button line ends at 341");
+        assertEquals(32, at341.buttons()[3].y(), "delete wraps to the second line at 341");
+        assertEquals(8, at341.buttons()[3].x(), "wrapped delete starts at the left margin at 341");
+        assertEquals(99, at341.buttons()[3].right(), "wrapped delete stays within the margin at 341");
 
         // 320: the first button sat at x=-10 (width-330) and the title clip was
         // negative. Now the title keeps the full width and the delete button wraps
-        // to a second line because four buttons (322px) do not fit beside it.
+        // to a second line because four buttons (362px with gaps) do not fit beside it.
         LookHeadingLayout.Heading at320 = LookHeadingLayout.heading(320, true);
         assertTrue(at320.stacked(), "buttons drop below the title at 320");
         assertEquals(304, at320.titleW(),
@@ -82,34 +111,37 @@ class LookHeadingLayoutTest {
     }
 
     @Test
-    void wideWidthsKeepTheClassicInlineHeading() {
-        for (int width : new int[] {558, 640, 855, 1280}) {
+    void wideWidthsKeepTheInlineHeading() {
+        for (int width : new int[] {598, 640, 855, 1280}) {
             LookHeadingLayout.Heading heading = LookHeadingLayout.heading(width, true);
             assertFalse(heading.stacked(), "heading stays inline at width " + width);
             assertEquals(LookHeadingLayout.HEAD_H, heading.height(), "classic height at width " + width);
-            assertEquals(width - 340, heading.titleW(), "classic title clip at width " + width);
-            int x = width - 330;
-            int[] offsets = {0, 90, 180, 246};
+            assertEquals(width - 380, heading.titleW(), "title clip at width " + width);
+            int x = width - 370;
+            int[] offsets = {0, 90, 195, 271};
             for (int i = 0; i < offsets.length; i++) {
                 assertEquals(x + offsets[i], heading.buttons()[i].x(),
-                        "button " + i + " classic spot at width " + width);
+                        "button " + i + " inline spot at width " + width);
                 assertEquals(0, heading.buttons()[i].y(), "button " + i + " on the title line at width " + width);
             }
             assertButtonsOnScreen(heading, width);
             assertEquals(width - 8, heading.buttons()[3].right(),
-                    "last button ends at the classic margin at width " + width);
+                    "last button ends at the right margin at width " + width);
         }
     }
 
     @Test
-    void theSwitchHappensExactlyAt558() {
-        assertTrue(LookHeadingLayout.heading(557, true).stacked(),
-                "one pixel below 558 the title would lose its 220px beside the buttons");
-        assertFalse(LookHeadingLayout.heading(558, true).stacked(),
-                "at 558 the buttons start at 228 and the classic heading fits");
-        assertEquals(218, LookHeadingLayout.heading(558, true).titleW());
-        assertEquals(541, LookHeadingLayout.heading(557, true).titleW(),
-                "at 557 the stacked title gains the full width instead of the squeezed clip");
+    void theSwitchHappensExactlyAt598() {
+        assertTrue(LookHeadingLayout.heading(597, true).stacked(),
+                "one pixel below 598 the title would lose its 220px beside the buttons");
+        assertFalse(LookHeadingLayout.heading(598, true).stacked(),
+                "at 598 the buttons start at 228 and the inline heading fits");
+        assertEquals(228, LookHeadingLayout.heading(598, true).buttons()[0].x(),
+                "at 598 the first button keeps the classic start at x=228");
+        assertEquals(218, LookHeadingLayout.heading(598, true).titleW(),
+                "at 598 the inline heading keeps its 218px title");
+        assertEquals(581, LookHeadingLayout.heading(597, true).titleW(),
+                "at 597 the stacked title gains the full width instead of the squeezed clip");
     }
 
     @Test
