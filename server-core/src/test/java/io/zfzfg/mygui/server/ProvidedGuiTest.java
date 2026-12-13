@@ -298,6 +298,34 @@ class ProvidedGuiTest {
     }
 
     @Test
+    void nonStringAccessIsRejected() {
+        JsonObject raw = GuiCodec.toTree(bundle());
+        JsonObject access = new JsonObject();
+        access.addProperty("mode", "permission");
+        access.addProperty("permission", 123);
+        raw.add("access", access);
+        assertEquals(Status.REJECTED, ext.installGui(raw.toString(), "1").status(), "a numeric permission is not a string");
+
+        access.addProperty("permission", true);
+        assertEquals(Status.REJECTED, ext.installGui(raw.toString(), "1").status(), "a boolean permission is not a string");
+
+        access.addProperty("permission", 4.2);
+        assertEquals(Status.REJECTED, ext.installGui(raw.toString(), "1").status(), "a fractional permission is not a string");
+
+        JsonObject numericMode = new JsonObject();
+        numericMode.addProperty("mode", 123);
+        raw.add("access", numericMode);
+        assertEquals(Status.REJECTED, ext.installGui(raw.toString(), "1").status(), "a numeric mode is not a string");
+
+        JsonObject booleanMode = new JsonObject();
+        booleanMode.addProperty("mode", true);
+        raw.add("access", booleanMode);
+        assertEquals(Status.REJECTED, ext.installGui(raw.toString(), "1").status(), "a boolean mode is not a string");
+
+        assertFalse(t.server.guiIds().contains(ID), "nothing was installed");
+    }
+
+    @Test
     void linksInsideTheNamespaceMayPointAhead() {
         GuiDefinition gui = bundle();
         gui.find("go").get().action = new Action(ActionType.OPEN_GUI, "demo-later");

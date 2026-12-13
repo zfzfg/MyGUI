@@ -863,7 +863,7 @@ public final class MyGuiServer {
 
     private static String textOf(JsonObject object, String key) {
         JsonElement value = object.get(key);
-        return value != null && value.isJsonPrimitive() ? value.getAsString() : null;
+        return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() ? value.getAsString() : null;
     }
 
     private boolean ownerActive(String owner) {
