@@ -671,6 +671,42 @@ class VersionStoreTest {
         assertFalse(versions.deleteGui("../x"));
     }
 
+    /**
+     * The index is written before the version file goes, so a file that cannot be deleted is
+     * only unused disk space: the delete still succeeds and the number stays taken.
+     */
+    @Test
+    void undeletableDroppedVersionFileDoesNotFailDeleteOne() throws Exception {
+        draft("one");
+        release("two");
+        Path dropped = folder().resolve("1.json");
+        Files.delete(dropped);
+        Path blocked = Files.createDirectory(dropped);
+        Files.writeString(blocked.resolve("child"), "x");
+
+        assertEquals(VersionStore.Status.SAVED, versions.deleteOne("shop", 1).status());
+        assertEquals(List.of(2), versions.history("shop").stream().map(m -> m.v).toList(), "the index no longer names the dropped version");
+        assertTrue(versions.get("shop", 1).isEmpty());
+        assertNull(versions.meta("shop", 1));
+        assertTrue(Files.isDirectory(blocked), "the undeletable directory stays behind");
+        assertEquals("x", Files.readString(blocked.resolve("child")));
+        assertEquals(Integer.valueOf(2), versions.releasedNumber("shop"));
+        assertEquals("two", versions.released("shop").orElseThrow().title);
+
+        assertEquals(3, versions.save(gui("three"), null, "u", "n", false, null, guis::save).version(), "the dropped number is never reused");
+
+        assertTrue(restart().isEmpty());
+        assertEquals(List.of(3, 2), versions.history("shop").stream().map(m -> m.v).toList());
+        assertTrue(versions.get("shop", 1).isEmpty());
+        assertNull(versions.meta("shop", 1));
+        assertTrue(Files.isDirectory(blocked), "a restart leaves the directory behind too");
+        assertEquals("x", Files.readString(blocked.resolve("child")));
+        assertEquals(Integer.valueOf(2), versions.releasedNumber("shop"));
+        assertEquals("two", versions.released("shop").orElseThrow().title);
+        assertEquals("three", versions.get("shop", 3).orElseThrow().title);
+        assertEquals(4, versions.save(gui("four"), null, "u", "n", false, null, guis::save).version(), "a restart still does not reuse the dropped number");
+    }
+
     /** A folder that cannot be emptied must not lose its in-memory history either. */
     @Test
     void failedDeleteGuiKeepsVersionHistoryInMemory() throws Exception {
