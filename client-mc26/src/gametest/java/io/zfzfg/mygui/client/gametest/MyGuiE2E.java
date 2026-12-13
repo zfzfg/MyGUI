@@ -13,6 +13,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 import io.zfzfg.mygui.client.core.Theme;
@@ -108,6 +109,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         actions(ctx);
         inputReachesTheCommand(ctx);
         toggleRevertsWhenItsClickDoesNotGoOut(ctx);
+        focusedTextFieldTakesLiveValues(ctx);
         fadingImage(ctx);
         brokenTexture(ctx);
         lookSurvivesPreview(ctx);
@@ -300,6 +302,66 @@ public class MyGuiE2E implements FabricClientGameTest {
 
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(10);
+    }
+
+    /**
+     * A focused text field that the player only clicked into takes a live value instead of freezing with
+     * phantom unsaved input. Regression: {@code applyValues} advanced the known server value through
+     * {@code FieldEdits.incoming} but then blocked the put because the field was focused, so the shown
+     * text stayed stale and differed from the known value. Once the player types, the field holds
+     * unsaved input and keeps its text through further updates.
+     */
+    private void focusedTextFieldTakesLiveValues(ClientGameTestContext ctx) {
+        GuiDefinition g = new GuiDefinition();
+        g.id = "e2e_focus_input";
+        g.size = new GuiDefinition.Size(200, 80);
+        Element name = new Element("name", ElementType.TEXT_INPUT, new Rect(4, 4, 100, 16));
+        name.text = "old";
+        g.elements.add(name);
+        ctx.runOnClient(mc -> mc.gui.setScreen(new PlayerGuiScreen(g, new JsonObject(), false, new TitleScreen())));
+        ctx.waitTicks(10);
+        assertInput(ctx, "name", "old", false);
+
+        // Click into the field without typing, then a live update arrives.
+        mouseClick(ctx, g, 54, 12);
+        ctx.waitTicks(3);
+        String focused = ctx.computeOnClient(mc -> {
+            io.zfzfg.mygui.client.render.GuiPainter.State state =
+                    (io.zfzfg.mygui.client.render.GuiPainter.State) readPlayerField(mc.gui.screen(), "state");
+            return state.focusedInput;
+        });
+        if (!"name".equals(focused)) throw new AssertionError("the click did not focus the text field: " + focused);
+        applyLiveInput(ctx, "new");
+        assertInput(ctx, "name", "new", false);
+
+        // Typing makes the field unsaved; the next live update must not throw the typed text away.
+        ctx.runOnClient(mc -> mc.gui.screen().charTyped(new CharacterEvent('!')));
+        ctx.waitTicks(3);
+        assertInput(ctx, "name", "new!", true);
+        applyLiveInput(ctx, "later");
+        assertInput(ctx, "name", "new!", true);
+
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(10);
+    }
+
+    /** One live bound-field value, in the shape the server sends it with a gui.update. */
+    private void applyLiveInput(ClientGameTestContext ctx, String value) {
+        ctx.runOnClient(mc -> {
+            JsonObject obj = new JsonObject();
+            obj.addProperty("input", value);
+            JsonObject values = new JsonObject();
+            values.add("name", obj);
+            ((PlayerGuiScreen) mc.gui.screen()).applyUpdate("e2e_focus_input", null, values, null);
+        });
+        ctx.waitTicks(3);
+    }
+
+    private void assertInput(ClientGameTestContext ctx, String id, String value, boolean unsaved) {
+        String actual = fieldValue(ctx, id);
+        if (!value.equals(actual)) throw new AssertionError("field " + id + " shows " + actual + ", expected " + value);
+        boolean unsavedActual = fieldUnsaved(ctx, id);
+        if (unsavedActual != unsaved) throw new AssertionError("field " + id + " unsaved=" + unsavedActual + ", expected " + unsaved + " at value " + actual);
     }
 
     /**
@@ -1097,11 +1159,11 @@ public class MyGuiE2E implements FabricClientGameTest {
     private void assertToggle(ClientGameTestContext ctx, String value, boolean unsaved) {
         String actual = fieldValue(ctx, "switch");
         if (!value.equals(actual)) throw new AssertionError("toggle shows " + actual + ", expected " + value);
-        boolean unsavedActual = toggleUnsaved(ctx, "switch");
+        boolean unsavedActual = fieldUnsaved(ctx, "switch");
         if (unsavedActual != unsaved) throw new AssertionError("toggle unsaved=" + unsavedActual + ", expected " + unsaved + " at value " + actual);
     }
 
-    private boolean toggleUnsaved(ClientGameTestContext ctx, String id) {
+    private boolean fieldUnsaved(ClientGameTestContext ctx, String id) {
         return ctx.computeOnClient(mc -> {
             try {
                 io.zfzfg.mygui.client.core.FieldEdits edits =

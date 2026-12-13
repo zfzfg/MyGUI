@@ -551,7 +551,11 @@ public final class PlayerGuiScreen extends Screen {
         globalSkin = GuiSkinChoice.applyGlobal(skinFrom, EditorLook.settings().guiSkin) ? EditorLook.settings().guiSkin : null;
     }
 
-    /** Bound fields follow the server, except while the player is using one or holds unsaved input in it. */
+    /**
+     * Bound fields follow the server, except while a slider is dragged or a field holds unsaved
+     * input in it. Focusing a text field alone holds nothing back: untouched it takes the new
+     * value, typed in it counts as unsaved and keeps its text.
+     */
     private void applyValues(Element e, JsonObject obj) {
         // Before anything changes: a field the player never touched reports its authored value
         String local = InputRules.isInput(e) ? state.value(e) : null;
@@ -591,7 +595,7 @@ public final class PlayerGuiScreen extends Screen {
         }
         if (obj.has("input")) {
             String input = obj.get("input").getAsString();
-            if (edits.incoming(e.id, input, local) && !e.id.equals(state.focusedInput)) state.inputs.put(e.id, input);
+            if (edits.incoming(e.id, input, local)) state.inputs.put(e.id, input);
         }
     }
 
