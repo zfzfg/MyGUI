@@ -1035,6 +1035,17 @@ class VersionStoreTest {
         assertEquals(VersionStore.Status.NOT_FOUND, versions.save(null, null, "u", "n", false, null, guis::save).status());
     }
 
+    /** A null id must not throw here either: TreeMap.get(null) would, unlike the null-guarded siblings. */
+    @Test
+    void deletingWithANullIdDeletesNothing() throws Exception {
+        release("one");
+        assertEquals(VersionStore.Status.NOT_FOUND, versions.release(null, 1, guis::save).status());
+        assertEquals(VersionStore.Status.NOT_FOUND, versions.deleteOne(null, 1).status());
+        assertEquals(0, versions.deleteOld(null));
+        assertEquals(1, versions.versionCount("shop"), "the stored version stays untouched");
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+    }
+
     @Test
     void aReleaseAfterRestartPublishesTheChosenVersion() throws Exception {
         release("one");

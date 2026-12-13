@@ -410,7 +410,7 @@ public final class VersionStore {
 
     /** Refuses the released version. Does not reuse its number. */
     public synchronized Outcome deleteOne(String id, int version) throws IOException {
-        Index index = indexes.get(id);
+        Index index = index(id);
         if (!Ids.isValid(id) || index == null || meta(index, version) == null) return new Outcome(Status.NOT_FOUND, version, false);
         if (index.released != null && index.released == version) return new Outcome(Status.PROTECTED, version, false);
         return keepingIndexOnFailure(id, () -> {
@@ -423,7 +423,7 @@ public final class VersionStore {
 
     /** Drops every version except the released one and the newest. */
     public synchronized int deleteOld(String id) throws IOException {
-        Index index = indexes.get(id);
+        Index index = index(id);
         if (index == null) return 0;
         int latest = highest(index);
         int released = index.released == null ? -1 : index.released;
