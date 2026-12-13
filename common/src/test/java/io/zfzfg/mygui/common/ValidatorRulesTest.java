@@ -246,6 +246,13 @@ class ValidatorRulesTest {
     }
 
     @Test
+    void flatIsNotAGuiBackgroundSkin() {
+        rejected("mygui.validation.skin", g -> g.background.skin = Skins.FLAT);
+        for (String id : Skins.IDS) accepted(g -> g.background.skin = id);
+        accepted(g -> first(g).style.skin = Skins.FLAT);
+    }
+
+    @Test
     void elementCountLimit() {
         accepted(g -> {
             for (int i = 1; i < Limits.MAX_ELEMENTS; i++) g.elements.add(new Element("e" + i, ElementType.PANEL, new Rect(0, 0, 1, 1)));

@@ -59,7 +59,8 @@ public final class GuiValidator {
             color(out, null, gui.background.border);
             color(out, null, gui.background.color2);
             texture(out, null, gui.background.texture);
-            if (gui.background.skin != null && !Skins.isValid(gui.background.skin)) out.add(new ValidationIssue(null, "mygui.validation.skin"));
+            // "flat" opts one element out of the GUI design; the GUI itself uses null for the plain look
+            if (gui.background.skin != null && !Skins.IDS.contains(gui.background.skin)) out.add(new ValidationIssue(null, "mygui.validation.skin"));
         }
         if (gui.elements == null) return out;
         if (gui.elements.size() > Limits.MAX_ELEMENTS)
