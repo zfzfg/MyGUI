@@ -63,8 +63,10 @@ public final class GuiValidator {
             if (gui.background.skin != null && !Skins.IDS.contains(gui.background.skin)) out.add(new ValidationIssue(null, "mygui.validation.skin"));
         }
         if (gui.elements == null) return out;
-        if (gui.elements.size() > Limits.MAX_ELEMENTS)
+        if (gui.elements.size() > Limits.MAX_ELEMENTS) {
             out.add(new ValidationIssue(null, "mygui.validation.too_many_elements", Limits.MAX_ELEMENTS));
+            return out;
+        }
 
         Set<String> ids = new HashSet<>();
         for (Element e : gui.elements) {

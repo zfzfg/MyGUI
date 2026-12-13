@@ -263,6 +263,24 @@ class ValidatorRulesTest {
     }
 
     @Test
+    void oversizedGuiStopsAfterTooManyElements() {
+        GuiDefinition g = gui();
+        // Top-level findings collected before the cap are kept; per-element ones are not.
+        g.title = null;
+        first(g).rect = null;
+        for (int i = 1; i <= Limits.MAX_ELEMENTS; i++)
+            g.elements.add(new Element("e" + i, ElementType.PANEL, null));
+        assertEquals(List.of("mygui.validation.title_length", "mygui.validation.too_many_elements"),
+                GuiValidator.validate(g, null, null).stream().map(ValidationIssue::key).toList());
+        // A normal-sized GUI still reports every element problem.
+        GuiDefinition normal = gui();
+        first(normal).rect = null;
+        normal.elements.add(new Element("e2", ElementType.PANEL, null));
+        assertEquals(List.of("mygui.validation.outside", "mygui.validation.outside"),
+                GuiValidator.validate(normal, null, null).stream().map(ValidationIssue::key).toList());
+    }
+
+    @Test
     void elementIdsAndTypes() {
         rejected("mygui.validation.element_id", g -> first(g).id = "Bad Id");
         rejected("mygui.validation.element_id_duplicate", g -> g.elements.add(new Element("e", ElementType.PANEL, new Rect(0, 0, 1, 1))));
