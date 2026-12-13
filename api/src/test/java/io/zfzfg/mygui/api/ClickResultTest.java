@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** {@link ClickResult.Open} copies its params at construction, so a later change to the caller's map cannot change what opens. */
+/** {@link ClickResult.Open} copies its params at construction, so a later change to the caller's map cannot change what opens, and rejects a null or blank {@code guiId} at construction. */
 class ClickResultTest {
 
     @Test
@@ -31,6 +31,24 @@ class ClickResultTest {
         assertEquals(Map.of(), open.params());
         assertEquals(Map.of(), new ClickResult.Open("demo-panel", null).params());
         assertThrows(UnsupportedOperationException.class, () -> open.params().put("x", "y"));
+    }
+
+    @Test
+    void openRejectsNullGuiId() {
+        assertThrows(NullPointerException.class, () -> ClickResult.open(null, null));
+        assertThrows(NullPointerException.class, () -> ClickResult.open(null, Map.of("crate", "alpha")));
+        assertThrows(NullPointerException.class, () -> new ClickResult.Open(null, null));
+        assertThrows(NullPointerException.class, () -> new ClickResult.Open(null, Map.of("crate", "alpha")));
+    }
+
+    @Test
+    void openRejectsBlankGuiId() {
+        assertThrows(IllegalArgumentException.class, () -> ClickResult.open("", null));
+        assertThrows(IllegalArgumentException.class, () -> ClickResult.open("   ", null));
+        assertThrows(IllegalArgumentException.class, () -> ClickResult.open("\t", Map.of("crate", "alpha")));
+        assertThrows(IllegalArgumentException.class, () -> new ClickResult.Open("", null));
+        assertThrows(IllegalArgumentException.class, () -> new ClickResult.Open("   ", null));
+        assertThrows(IllegalArgumentException.class, () -> new ClickResult.Open("\t", Map.of("crate", "alpha")));
     }
 
     @Test
