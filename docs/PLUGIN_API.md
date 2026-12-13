@@ -58,7 +58,7 @@ extension.list(new Items());
 InstallResult result = extension.installGui(json, plugin.getPluginMeta().getVersion());
 ```
 
-`extension.texture(png)` stores an image, returns its hash for `style.icon` or `bind.icon`, and throws `IllegalArgumentException` for a rejected PNG.
+`extension.texture(png)` stores an image and returns its hash for `style.icon`, `background.texture` or `bind.icon`. Store the texture before `installGui` when `style.icon` or `background.texture` uses its hash: `installGui` rejects the file with `texture_missing` while the hash is not stored yet. A `bind.icon` hash resolves only when a player opens the GUI, so that texture only needs to be stored before then. `texture` throws `IllegalArgumentException` for a rejected PNG and `UncheckedIOException` when storing fails.
 
 `installGui` validates the file against what is registered at that moment. A GUI that uses `demo:bump` or `{ext:demo.clicks}` is rejected if the action or values aren't registered yet. Only links to other GUIs in your namespace may point at pages you install afterwards.
 

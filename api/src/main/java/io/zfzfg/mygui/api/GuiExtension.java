@@ -26,10 +26,14 @@ public interface GuiExtension extends AutoCloseable {
     void list(DataSource source);
 
     /**
-     * Stores a picture and returns its hash for {@code style.icon} or {@code bind.icon}. Same picture, same hash.
+     * Stores a picture and returns its hash for {@code style.icon}, {@code background.texture} or {@code bind.icon}. Same picture, same hash.
      * The PNG is decoded and re-encoded, so it passes the same checks as an upload.
+     * Store the picture before {@link #installGui(String, String)} when {@code style.icon} or {@code background.texture} uses its hash:
+     * installGui rejects a file whose hash is not stored yet ({@code texture_missing}). A {@code bind.icon} hash resolves only when a
+     * player opens the GUI, so that texture only needs to be stored before then.
      *
      * @throws IllegalArgumentException when the PNG is rejected
+     * @throws java.io.UncheckedIOException when storing the picture fails
      */
     String texture(byte[] png);
 
