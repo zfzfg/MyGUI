@@ -235,7 +235,7 @@ A label wraps by itself, and its rectangle's height decides how many lines fit. 
 
 ### Progress bars
 
-`{ "type": "progress", "min": 0, "max": 20, "bind": { "value": "ext:demo.health" } }`. A value outside the range is drawn empty or full. The bar's colour comes from `style.barColor`, then the variant, then the design's accent. `text` is shown on top.
+`{ "type": "progress", "min": 0, "max": 20, "bind": { "value": "ext:demo.health" } }`. A value outside the range is drawn empty or full. The authored `"value"` in the file (for example `"value": 15` with `"min": 0, "max": 20`) is the bar's initial fill: a valid `bind.value` answer overrides it, and with no answer or an invalid number the authored value stands. Unlike `selected` and `count`, whose file values are stripped and never shown, an authored progress value stays in the stored GUI, is checked against `min` and `max` on save, and is what the bar draws until `bind.value` answers. The bar's colour comes from `style.barColor`, then the variant, then the design's accent. `text` is shown on top.
 
 ### Stacks
 
