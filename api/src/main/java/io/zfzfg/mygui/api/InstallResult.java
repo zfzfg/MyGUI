@@ -30,7 +30,11 @@ public record InstallResult(Status status, int version, List<String> problems) {
          * The too-many-versions case instead returns the currently released version (0 if none).
          */
         REJECTED,
-        /** {@code providers.skip-install} names this plugin. */
+        /**
+         * {@code providers.skip-install} names this plugin. Returned without checking the file
+         * at all while the plugin is listed there, so even a null, invalid or access-broken
+         * file returns SKIPPED silently.
+         */
         SKIPPED
     }
 }
