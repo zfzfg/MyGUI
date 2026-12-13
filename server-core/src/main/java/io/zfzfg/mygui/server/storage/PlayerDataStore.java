@@ -10,6 +10,7 @@ import io.zfzfg.mygui.common.Skins;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -109,13 +110,16 @@ public final class PlayerDataStore {
     private JsonObject load(UUID player) {
         return cache.computeIfAbsent(player, p -> {
             Path f = dir.resolve(p + ".json");
-            // Only a genuinely missing file is empty; anything present that is not a readable file is broken below.
-            if (Files.notExists(f)) return new JsonObject();
             try {
                 var tree = JsonParser.parseString(Files.readString(f, StandardCharsets.UTF_8));
                 // Copy here so a deeply nested file is broken at load, not on the first read or write that copies it.
                 if (tree.isJsonObject()) return tree.getAsJsonObject().deepCopy();
                 logger.warning("Player file " + f + " is no JSON object. It stays as it is and is not used.");
+            } catch (NoSuchFileException e) {
+                // Only a genuinely missing file is empty. Files.notExists also reports a path under a
+                // regular file as missing, so the read itself decides: a missing file or parent lands
+                // here, while a parent that is a file fails as a broken file below.
+                return new JsonObject();
             } catch (IOException | RuntimeException | StackOverflowError e) {
                 logger.warning("Player file " + f + " is broken and stays as it is: " + e.getMessage());
             }
@@ -127,8 +131,8 @@ public final class PlayerDataStore {
     private void write(UUID player, JsonObject all) throws IOException {
         Path f = dir.resolve(player + ".json");
         try {
-            Files.createDirectories(dir);
             if (broken.contains(player)) throw new IOException("Not overwriting the broken file " + f);
+            Files.createDirectories(dir);
             if (all.isEmpty()) Files.deleteIfExists(f);
             else AtomicFiles.write(f, GuiCodec.GSON.toJson(all));
         } catch (IOException e) {

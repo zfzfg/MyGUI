@@ -352,6 +352,63 @@ class SmallStoresTest {
     }
 
     @Test
+    void aRegularFileAsPlayersParentIsBrokenAndStaysInPlace() throws Exception {
+        UUID player = UUID.randomUUID();
+        Path players = dir.resolve("players");
+        Path file = players.resolve(player + ".json");
+        Logger log = Logger.getLogger("test-player-data-parent-file");
+        List<String> warnings = new ArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                warnings.add(record.getMessage());
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        log.addHandler(handler);
+        log.setUseParentHandlers(false);
+        try {
+            PlayerDataStore missing = new PlayerDataStore(players, log);
+            assertTrue(missing.forGui(player, "shop").isEmpty(), "a missing players directory loads empty");
+            assertTrue(warnings.isEmpty(), "a missing players directory is not reported: " + warnings);
+
+            Files.writeString(players, "not a directory");
+            PlayerDataStore store = new PlayerDataStore(players, log);
+            assertTrue(store.forGui(player, "shop").isEmpty());
+            assertNull(store.skin(player, "shop"));
+            assertTrue(warnings.stream().anyMatch(message -> message.contains(file.toString()) && message.contains("broken")),
+                    warnings.toString());
+            IOException writeFailure = assertThrows(IOException.class,
+                    () -> store.set(player, "shop", "buy", "style.color", "#FF000000"));
+            assertTrue(writeFailure.getMessage().contains("Not overwriting the broken file"),
+                    writeFailure.getMessage());
+            IOException resetFailure = assertThrows(IOException.class, () -> store.reset(player, null));
+            assertTrue(resetFailure.getMessage().contains("Not overwriting the broken file"),
+                    resetFailure.getMessage());
+            assertTrue(Files.isRegularFile(players), "the regular file stays in place for the admin");
+            assertEquals("not a directory", Files.readString(players), "the regular file stays byte-identical");
+            assertTrue(store.forGui(player, "shop").isEmpty());
+
+            // Repaired while the player is away
+            store.unload(player);
+            Files.delete(players);
+            Files.createDirectories(players);
+            Files.writeString(file, "{}");
+            store.set(player, "shop", "buy", "style.color", "#FF000000");
+            assertFalse(store.forGui(player, "shop").isEmpty());
+        } finally {
+            log.removeHandler(handler);
+        }
+    }
+
+    @Test
     void aWrongShapeInsideAReadableFileIsReplaced() throws Exception {
         UUID player = UUID.randomUUID();
         Files.writeString(dir.resolve(player + ".json"), "{\"shop\":5}");
