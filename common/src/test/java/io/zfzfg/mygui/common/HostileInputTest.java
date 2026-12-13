@@ -2,7 +2,11 @@ package io.zfzfg.mygui.common;
 
 import io.zfzfg.mygui.common.validation.ValidationContext;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.protocol.Envelope;
@@ -12,10 +16,12 @@ import io.zfzfg.mygui.common.validation.GuiValidator;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.function.Function;
 import java.util.zip.GZIPOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -148,6 +154,91 @@ class HostileInputTest {
     @Test
     void theRichSampleIsValid() throws Exception {
         assertEquals(List.of(), GuiValidator.validate(GuiCodec.fromJson(FuzzGui.RICH), null, null));
+    }
+
+    // Gson reads "10" as 10, 1.9 as 1, a too-large number wrapped and any other string as false.
+    // A present integer or boolean field in a hand-edited or plugin file must be broken instead.
+    @Test
+    void wrongTypedIntegerAndBooleanGuiFieldsAreRejected() {
+        Function<JsonObject, JsonObject> root = gui -> gui;
+        Function<JsonObject, JsonObject> size = gui -> gui.getAsJsonObject("size");
+        Function<JsonObject, JsonObject> panel = gui -> richElement(gui, "panel");
+        Function<JsonObject, JsonObject> rect = gui -> panel.apply(gui).getAsJsonObject("rect");
+        Function<JsonObject, JsonObject> style = gui -> panel.apply(gui).getAsJsonObject("style");
+        Function<JsonObject, JsonObject> anim = gui -> panel.apply(gui).getAsJsonObject("anim");
+        Function<JsonObject, JsonObject> slider = gui -> richElement(gui, "slider");
+        Function<JsonObject, JsonObject> action = gui -> richElement(gui, "run").getAsJsonObject("action");
+        Function<JsonObject, JsonObject> list = gui -> richElement(gui, "list").getAsJsonObject("list");
+        Function<JsonObject, JsonObject> stack = gui -> {
+            JsonObject p = panel.apply(gui);
+            if (!p.has("stack") || p.get("stack").isJsonNull()) p.add("stack", new JsonObject());
+            return p.getAsJsonObject("stack");
+        };
+        wrongIntRejected("refresh", root, "refresh");
+        wrongIntRejected("size", size, "w");
+        wrongIntRejected("size", size, "h");
+        for (String field : List.of("x", "y", "w", "h")) wrongIntRejected("rect", rect, field);
+        for (String field : List.of("step", "maxLength", "rowIndex")) wrongIntRejected("element", slider, field);
+        wrongIntRejected("style", style, "scale");
+        wrongIntRejected("action", action, "cooldown");
+        for (String field : List.of("limit", "rowHeight", "columns", "columnWidth", "slots")) wrongIntRejected("list", list, field);
+        for (String field : List.of("gap", "padding")) wrongIntRejected("stack", stack, field);
+        for (String field : List.of("duration", "delay")) wrongIntRejected("anim", anim, field);
+
+        for (String field : List.of("checked", "persist", "disabled", "selected", "hidden")) wrongBooleanRejected("element", slider, field);
+        for (String field : List.of("shadow", "highlightDirty")) wrongBooleanRejected("style", style, field);
+        for (String field : List.of("closeAfter", "confirmDanger")) wrongBooleanRejected("action", action, field);
+    }
+
+    private static JsonObject richTree() {
+        return JsonParser.parseString(FuzzGui.RICH).getAsJsonObject();
+    }
+
+    private static JsonObject richElement(JsonObject gui, String id) {
+        for (JsonElement element : gui.getAsJsonArray("elements"))
+            if (element instanceof JsonObject e && id.equals(e.get("id") != null && e.get("id").isJsonPrimitive() ? e.get("id").getAsString() : null)) return e;
+        throw new AssertionError("no element " + id);
+    }
+
+    private static void wrongIntRejected(String label, Function<JsonObject, JsonObject> at, String field) {
+        for (JsonElement bad : List.of(new JsonPrimitive("10"), new JsonPrimitive(1.9), new JsonPrimitive(9_999_999_999L),
+                new JsonPrimitive(true), new JsonObject(), new JsonArray())) {
+            JsonObject gui = richTree();
+            at.apply(gui).add(field, bad.deepCopy());
+            var error = assertThrows(GuiCodec.CodecException.class, () -> GuiCodec.fromJson(gui.toString()), label + "." + field + " = " + bad);
+            assertEquals("mygui.error.json_invalid", error.key, label + "." + field + " = " + bad);
+        }
+        // An integral number with a zero fraction, null and a missing field load as before.
+        JsonObject integral = richTree();
+        at.apply(integral).add(field, new JsonPrimitive(new BigDecimal("10.0")));
+        assertDoesNotThrow(() -> GuiCodec.fromJson(integral.toString()), label + "." + field + " = 10.0");
+        JsonObject nullValue = richTree();
+        at.apply(nullValue).add(field, JsonNull.INSTANCE);
+        assertDoesNotThrow(() -> GuiCodec.fromJson(nullValue.toString()), label + "." + field + " = null");
+        JsonObject missing = richTree();
+        at.apply(missing).remove(field);
+        assertDoesNotThrow(() -> GuiCodec.fromJson(missing.toString()), label + "." + field + " missing");
+    }
+
+    private static void wrongBooleanRejected(String label, Function<JsonObject, JsonObject> at, String field) {
+        for (JsonElement bad : List.of(new JsonPrimitive("true"), new JsonPrimitive("junk"), new JsonPrimitive(1),
+                new JsonPrimitive(0), new JsonObject(), new JsonArray())) {
+            JsonObject gui = richTree();
+            at.apply(gui).add(field, bad.deepCopy());
+            var error = assertThrows(GuiCodec.CodecException.class, () -> GuiCodec.fromJson(gui.toString()), label + "." + field + " = " + bad);
+            assertEquals("mygui.error.json_invalid", error.key, label + "." + field + " = " + bad);
+        }
+        for (boolean valid : new boolean[]{true, false}) {
+            JsonObject gui = richTree();
+            at.apply(gui).addProperty(field, valid);
+            assertDoesNotThrow(() -> GuiCodec.fromJson(gui.toString()), label + "." + field + " = " + valid);
+        }
+        JsonObject nullValue = richTree();
+        at.apply(nullValue).add(field, JsonNull.INSTANCE);
+        assertDoesNotThrow(() -> GuiCodec.fromJson(nullValue.toString()), label + "." + field + " = null");
+        JsonObject missing = richTree();
+        at.apply(missing).remove(field);
+        assertDoesNotThrow(() -> GuiCodec.fromJson(missing.toString()), label + "." + field + " missing");
     }
 
     @Test

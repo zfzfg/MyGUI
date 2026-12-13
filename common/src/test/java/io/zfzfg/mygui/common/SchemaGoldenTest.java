@@ -6,6 +6,10 @@ import io.zfzfg.mygui.common.model.EditPolicy;
 import io.zfzfg.mygui.common.model.Element;
 import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.model.Style;
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import io.zfzfg.mygui.common.validation.GuiValidator;
 import org.junit.jupiter.api.Test;
 
@@ -13,6 +17,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -126,6 +131,38 @@ class SchemaGoldenTest {
             String explicit = draft.replaceFirst("\\{", "{ \"schema\": " + bogus + ",");
             GuiCodec.CodecException error = assertThrows(GuiCodec.CodecException.class, () -> GuiCodec.fromJson(explicit), "schema " + bogus);
             assertEquals("mygui.error.json_invalid", error.key, "schema " + bogus);
+        }
+    }
+
+    // Like the schema field above: Gson would parse, truncate or wrap these, so they are broken files.
+    // The exhaustive sweep over every integer and boolean field is in HostileInputTest.
+    @Test
+    void wrongTypedIntegerAndBooleanFieldsAreRejectedButIntegralNumbersLoad() throws Exception {
+        String source = resource("v" + GuiDefinition.SCHEMA + ".json");
+        String expected = GuiCodec.toJson(GuiCodec.fromJson(source));
+
+        JsonObject integral = JsonParser.parseString(source).getAsJsonObject();
+        integral.add("refresh", new JsonPrimitive(new BigDecimal("5.0")));
+        assertEquals(expected, GuiCodec.toJson(GuiCodec.fromJson(integral.toString())));
+        JsonObject missing = JsonParser.parseString(source).getAsJsonObject();
+        missing.remove("refresh");
+        assertDoesNotThrow(() -> GuiCodec.fromJson(missing.toString()));
+        JsonObject nullValue = JsonParser.parseString(source).getAsJsonObject();
+        nullValue.add("refresh", JsonNull.INSTANCE);
+        assertDoesNotThrow(() -> GuiCodec.fromJson(nullValue.toString()));
+
+        for (String bad : new String[]{"\"5\"", "5.5", "9999999999", "true"}) {
+            JsonObject broken = JsonParser.parseString(source).getAsJsonObject();
+            broken.add("refresh", JsonParser.parseString(bad));
+            GuiCodec.CodecException error = assertThrows(GuiCodec.CodecException.class, () -> GuiCodec.fromJson(broken.toString()), "refresh " + bad);
+            assertEquals("mygui.error.json_invalid", error.key, "refresh " + bad);
+        }
+        // A boolean written as text must not quietly become true or, for any other text, false.
+        for (String bad : new String[]{"\"true\"", "\"junk\"", "1"}) {
+            JsonObject broken = JsonParser.parseString(source).getAsJsonObject();
+            broken.getAsJsonArray("elements").get(1).getAsJsonObject().add("hidden", JsonParser.parseString(bad));
+            GuiCodec.CodecException error = assertThrows(GuiCodec.CodecException.class, () -> GuiCodec.fromJson(broken.toString()), "hidden " + bad);
+            assertEquals("mygui.error.json_invalid", error.key, "hidden " + bad);
         }
     }
 

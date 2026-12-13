@@ -2,6 +2,7 @@ package io.zfzfg.mygui.common;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
@@ -67,6 +68,7 @@ public final class GuiCodec {
             if (hasSchema && schema < 1) throw new CodecException("mygui.error.json_invalid", "schema");
             if (schema > GuiDefinition.SCHEMA) throw new CodecException("mygui.error.schema_newer", String.valueOf(schema));
             obj = SchemaMigrator.migrate(obj, schema);
+            checkFieldTypes(obj);
             try {
                 GuiDefinition gui = GSON.fromJson(obj, GuiDefinition.class);
                 if (gui == null) throw new CodecException("mygui.error.json_invalid", "empty");
@@ -77,6 +79,60 @@ public final class GuiCodec {
         } catch (StackOverflowError e) {
             // Direct callers hand us trees the parser never saw. Deep-copying or reading one must not leak past the declared exception.
             throw new CodecException("mygui.error.json_invalid", "too deep");
+        }
+    }
+
+    // Gson adapters parse "10" as 10, truncate 1.9 to 1, wrap overflowing numbers and read any other
+    // string as false, so a hand-edited or plugin file would load silently reinterpreted instead of
+    // being reported broken, unlike the schema field above. A present non-null integer or boolean
+    // field therefore has to already be one in the JSON tree; missing and null keep loading as before.
+    private static void checkFieldTypes(JsonObject obj) throws CodecException {
+        requireInts(obj, "refresh");
+        if (obj.get("size") instanceof JsonObject size) requireInts(size, "w", "h");
+        if (obj.get("elements") instanceof JsonArray elements) {
+            for (JsonElement element : elements) {
+                if (!(element instanceof JsonObject e)) continue;
+                requireInts(e, "step", "maxLength", "rowIndex");
+                requireBooleans(e, "checked", "persist", "disabled", "selected", "hidden");
+                if (e.get("rect") instanceof JsonObject rect) requireInts(rect, "x", "y", "w", "h");
+                if (e.get("style") instanceof JsonObject style) {
+                    requireInts(style, "scale");
+                    requireBooleans(style, "shadow", "highlightDirty");
+                }
+                if (e.get("action") instanceof JsonObject action) {
+                    requireInts(action, "cooldown");
+                    requireBooleans(action, "closeAfter", "confirmDanger");
+                }
+                if (e.get("list") instanceof JsonObject list)
+                    requireInts(list, "limit", "rowHeight", "columns", "columnWidth", "slots");
+                if (e.get("stack") instanceof JsonObject stack) requireInts(stack, "gap", "padding");
+                if (e.get("anim") instanceof JsonObject anim) requireInts(anim, "duration", "delay");
+            }
+        }
+    }
+
+    private static void requireInts(JsonObject obj, String... fields) throws CodecException {
+        for (String field : fields) {
+            JsonElement value = obj.get(field);
+            if (value == null || value.isJsonNull()) continue;
+            if (!(value instanceof JsonPrimitive p) || !p.isNumber())
+                throw new CodecException("mygui.error.json_invalid", field);
+            try {
+                var number = new BigDecimal(p.getAsNumber().toString());
+                if (number.stripTrailingZeros().scale() > 0) throw new CodecException("mygui.error.json_invalid", field);
+                number.intValueExact();
+            } catch (NumberFormatException | ArithmeticException ex) {
+                throw new CodecException("mygui.error.json_invalid", field);
+            }
+        }
+    }
+
+    private static void requireBooleans(JsonObject obj, String... fields) throws CodecException {
+        for (String field : fields) {
+            JsonElement value = obj.get(field);
+            if (value == null || value.isJsonNull()) continue;
+            if (!(value instanceof JsonPrimitive p) || !p.isBoolean())
+                throw new CodecException("mygui.error.json_invalid", field);
         }
     }
 
