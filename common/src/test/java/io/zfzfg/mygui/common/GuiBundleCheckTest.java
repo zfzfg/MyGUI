@@ -220,6 +220,27 @@ class GuiBundleCheckTest {
     }
 
     @Test
+    void aStackWithoutAnIdIsReportedInsteadOfCrashingTheValidator() {
+        Element panel = stack(null, null, null);
+        panel.id = null;
+        Element button = new Element("b", ElementType.BUTTON, new Rect(15, 30, 10, 10));
+        assertTrue(stackIssues(panel, button).contains("mygui.validation.element_id"));
+    }
+
+    @Test
+    void extentToleratesNulls() {
+        Element panel = stack(null, 2, 3);
+        Element noId = stack(null, 2, 3);
+        noId.id = null;
+        Element noStack = new Element("plain", ElementType.PANEL, new Rect(0, 0, 10, 10));
+        assertEquals(0, StackLayout.extent(null, List.of(member("a", 10, 10))));
+        assertEquals(0, StackLayout.extent(panel, null));
+        assertEquals(0, StackLayout.extent(noStack, List.of(member("a", 10, 10))));
+        assertEquals(0, StackLayout.extent(noId, List.of(member("a", 10, 10))));
+        assertEquals(0, StackLayout.extent(null, null));
+    }
+
+    @Test
     void aScrollOnlyRunsOutOfWidth() {
         Element scroll = new Element("box", ElementType.SCROLL, new Rect(0, 0, 40, 10));
         scroll.stack = new Element.StackConfig();

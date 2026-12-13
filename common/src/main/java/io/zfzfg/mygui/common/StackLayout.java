@@ -35,6 +35,8 @@ public final class StackLayout {
 
     /** Length along the stack's direction with every member shown, the most it can ever need. Long, because member sizes can overflow int. */
     public static long extent(Element container, List<Element> elements) {
+        // Hand-edited files reach the validator with nulls here; an unusable stack needs no space, the id problem is reported on its own
+        if (container == null || container.stack == null || container.id == null || elements == null) return 0;
         boolean row = ROW.equals(container.stack.dir);
         long gap = spacing(container.stack.gap), total = 2L * spacing(container.stack.padding);
         int count = 0;
@@ -48,7 +50,7 @@ public final class StackLayout {
 
     /** No stacks inside stacks: a moved container would have to take its members along. */
     private static boolean isMember(Element member, Element container) {
-        return member != null && member.rect != null && member.stack == null && container.id.equals(member.stackIn);
+        return container != null && container.id != null && member != null && member.rect != null && member.stack == null && container.id.equals(member.stackIn);
     }
 
     private static int spacing(Integer value) {
