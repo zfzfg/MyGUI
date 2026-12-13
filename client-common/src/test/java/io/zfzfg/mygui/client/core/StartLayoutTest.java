@@ -12,6 +12,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * position is exactly the classic one: top floored at 20, cards 62px below
  * the top and 70px high, heading 14px below the cards, button 12px below
  * the heading.
+ *
+ * <p>At scaled widths 320 and 341 (1366x768 at GUI scale 4 and smaller) the
+ * DE/EN subtitle and id hint texts overflowed the right side unclipped. Their
+ * clip widths now end {@link StartLayout#RIGHT_MARGIN} before that edge, so
+ * {@code Ui.clip} ends them with an ellipsis there; at width 480 and above
+ * both clip widths exceed every DE/EN wording of those texts, so they stay
+ * exactly as they were.
  */
 class StartLayoutTest {
     private static int buttonBottom(StartLayout.Layout layout) {
@@ -66,6 +73,49 @@ class StartLayoutTest {
         StartLayout.Layout at280 = StartLayout.layout(280);
         assertEquals(20, at280.topY(), "the classic floor at 280 is still 20");
         assertEquals(178, at280.listY());
+    }
+
+    @Test
+    void narrowWidths320And341ClipSubtitleAndIdHintBeforeTheRightMargin() {
+        // Block: 420px wide where it fits, 20px of margins in total below that.
+        assertEquals(300, StartLayout.blockWidth(320));
+        assertEquals(10, StartLayout.blockX(320));
+        assertEquals(321, StartLayout.blockWidth(341));
+        assertEquals(10, StartLayout.blockX(341));
+        // Subtitle clip: block left edge to 8px before the right edge.
+        assertEquals(302, StartLayout.subtitleWidth(320));
+        assertEquals(323, StartLayout.subtitleWidth(341));
+        // Id field and hint: left edge 70px left of centre, same right margin.
+        assertEquals(90, StartLayout.idFieldX(320));
+        assertEquals(222, StartLayout.idHintWidth(320));
+        assertEquals(100, StartLayout.idFieldX(341));
+        assertEquals(233, StartLayout.idHintWidth(341));
+    }
+
+    @Test
+    void width480KeepsSubtitleAndIdHintUnclipped() {
+        // Measured in the game font, the longest DE/EN subtitle is about 325px
+        // and the longest id hint (DE "already exists") about 278px, so at 480
+        // Ui.clip returns both texts unchanged.
+        assertEquals(420, StartLayout.blockWidth(480));
+        assertEquals(30, StartLayout.blockX(480));
+        assertEquals(442, StartLayout.subtitleWidth(480));
+        assertEquals(170, StartLayout.idFieldX(480));
+        assertEquals(302, StartLayout.idHintWidth(480));
+    }
+
+    @Test
+    void subtitleAndIdHintEndBeforeTheRightMarginAtEveryWidthFrom320Up() {
+        for (int width = 320; width <= 1280; width++) {
+            assertEquals(width - StartLayout.RIGHT_MARGIN,
+                    StartLayout.blockX(width) + StartLayout.subtitleWidth(width),
+                    "subtitle end at width " + width);
+            assertEquals(width - StartLayout.RIGHT_MARGIN,
+                    StartLayout.idFieldX(width) + StartLayout.idHintWidth(width),
+                    "id hint end at width " + width);
+            assertTrue(StartLayout.subtitleWidth(width) >= 1, "subtitle stays usable at width " + width);
+            assertTrue(StartLayout.idHintWidth(width) >= 1, "id hint stays usable at width " + width);
+        }
     }
 
     @Test

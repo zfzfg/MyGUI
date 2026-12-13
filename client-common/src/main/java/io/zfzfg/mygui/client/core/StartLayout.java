@@ -10,12 +10,25 @@ package io.zfzfg.mygui.client.core;
  * the cards start closer under the id field, are a little shorter, and sit
  * closer to the heading. A screen where the classic button fits with the
  * bottom margin keeps every classic position exactly.
+ *
+ * <p>The subtitle and the id hint below the field were drawn unclipped: at
+ * scaled widths 320 and 341 their DE/EN texts overflowed the right side,
+ * partly past the edge itself. They now clip at {@link #RIGHT_MARGIN} before that edge; at width 480 and above
+ * the clip widths exceed every DE/EN wording, so both texts stay unchanged.
  */
 public final class StartLayout {
     /** Height of the GUI-list button below the heading. */
     public static final int BUTTON_H = 16;
     /** Margin kept below the GUI-list button. */
     public static final int BOTTOM_MARGIN = 4;
+    /** Margin kept to the right screen edge by the clipped start texts. */
+    public static final int RIGHT_MARGIN = 8;
+    /** Width of the centred start block: title, subtitle and template cards. */
+    public static final int BLOCK_MAX_W = 420;
+    /** Horizontal margin the block keeps on both sides where it is narrower than {@link #BLOCK_MAX_W}. */
+    public static final int BLOCK_MARGIN = 20;
+    /** Distance from the screen centre to the left edge of the new-id field and its texts. */
+    public static final int ID_FIELD_CENTER_OFFSET = 70;
 
     private static final int CLASSIC_TOP_MIN = 20;
     private static final int CLASSIC_CARDS_OFFSET = 62;
@@ -36,6 +49,31 @@ public final class StartLayout {
     public record Layout(int topY, int cardsY, int cardH, int headingY, int listY) {}
 
     private StartLayout() {}
+
+    /** Width of the centred start block at a scaled screen width. */
+    public static int blockWidth(int screenW) {
+        return Math.max(1, Math.min(BLOCK_MAX_W, screenW - BLOCK_MARGIN));
+    }
+
+    /** Left edge of the centred start block at a scaled screen width. */
+    public static int blockX(int screenW) {
+        return (screenW - blockWidth(screenW)) / 2;
+    }
+
+    /** Left edge of the new-id field, its label and its hint at a scaled screen width. */
+    public static int idFieldX(int screenW) {
+        return screenW / 2 - ID_FIELD_CENTER_OFFSET;
+    }
+
+    /** Clip width of the subtitle: from the block's left edge to {@link #RIGHT_MARGIN} before the right edge. */
+    public static int subtitleWidth(int screenW) {
+        return Math.max(1, screenW - RIGHT_MARGIN - blockX(screenW));
+    }
+
+    /** Clip width of the id hint: from the field's left edge to {@link #RIGHT_MARGIN} before the right edge. */
+    public static int idHintWidth(int screenW) {
+        return Math.max(1, screenW - RIGHT_MARGIN - idFieldX(screenW));
+    }
 
     /** Layout for a scaled screen height; the classic layout wherever its button fits. */
     public static Layout layout(int screenH) {

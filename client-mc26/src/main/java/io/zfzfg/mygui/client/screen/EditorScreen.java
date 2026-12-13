@@ -667,7 +667,7 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         inspectorDirty = false;
         if (doc == null) {
             if (!ClientSession.isCreator()) return;
-            newIdField = new EditBox(font, width / 2 - 70, startCardY() + 30, 140, 16, Tr.c("mygui.start.id"));
+            newIdField = new EditBox(font, StartLayout.idFieldX(width), startCardY() + 30, 140, 16, Tr.c("mygui.start.id"));
             newIdField.setMaxLength(32);
             newIdField.setValue(newIdText != null ? newIdText : suggestNewId());
             newIdField.setHint(Tr.c("mygui.start.id.hint"));
@@ -713,16 +713,17 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
             return;
         }
         StartLayout.Layout layout = StartLayout.layout(height);
-        int w = Math.min(420, width - 20), x = (width - w) / 2, y = layout.topY();
+        int w = StartLayout.blockWidth(width), x = StartLayout.blockX(width), y = layout.topY();
+        int idX = StartLayout.idFieldX(width);
         ui.text(Tr.c("mygui.start.title"), x, y, Theme.TEXT);
-        ui.text(Tr.c("mygui.start.subtitle"), x, y + 11, Theme.TEXT_MUTED);
-        ui.text(Tr.c("mygui.start.id"), width / 2 - 70, y + 21, Theme.TEXT_MUTED);
+        ui.text(ui.clip(Tr.s("mygui.start.subtitle"), StartLayout.subtitleWidth(width)), x, y + 11, Theme.TEXT_MUTED);
+        ui.text(Tr.c("mygui.start.id"), idX, y + 21, Theme.TEXT_MUTED);
         String id = newIdField == null ? "" : newIdField.getValue();
         boolean validId = Ids.isValid(id);
         boolean exists = serverGuis.containsKey(id);
         if (newIdField != null) newIdField.setTextColor(validId ? 0xFFE0E0E0 : Theme.ERROR);
         Component idHint = !validId ? Tr.c("mygui.start.id.invalid") : exists ? Tr.c("mygui.start.id.exists") : null;
-        if (idHint != null) ui.text(idHint, width / 2 - 70, y + 49, !validId ? Theme.ERROR : Theme.WARNING);
+        if (idHint != null) ui.text(ui.clip(idHint.getString(), StartLayout.idHintWidth(width)), idX, y + 49, !validId ? Theme.ERROR : Theme.WARNING);
 
         int cardsY = layout.cardsY(), cw = (w - 3 * 6) / 4, ch = layout.cardH();
         for (int i = 0; i < Templates.IDS.size(); i++) {
