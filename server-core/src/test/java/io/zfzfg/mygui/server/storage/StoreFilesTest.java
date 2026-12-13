@@ -11,9 +11,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Logger;
 
@@ -46,10 +44,15 @@ class StoreFilesTest {
         List<String> problems = store.loadAll();
 
         assertTrue(store.has("good"));
-        for (String bad : List.of("garbage.json", "array.json", "mismatch.json", "newer.json", "binary.json"))
-            assertTrue(problems.contains(bad), bad + " in " + problems);
-        for (String check : List.of("anim.json", "hole.json", "editable.json"))
-            assertTrue(problems.contains("check: " + check), check + " in " + problems);
+        assertEquals(List.of(
+                "check: anim.json",
+                "array.json",
+                "binary.json",
+                "check: editable.json",
+                "garbage.json",
+                "check: hole.json",
+                "mismatch.json",
+                "newer.json"), problems);
         assertEquals("{ nope", Files.readString(dir.resolve("garbage.json")), "a broken file stays for the admin");
     }
 
@@ -68,8 +71,7 @@ class StoreFilesTest {
         List<String> problems = store.loadAll();
 
         assertEquals(List.of("good"), store.ids(), "only the good GUI loads");
-        assertEquals(3, problems.size(), problems.toString());
-        assertEquals(Set.of("UPPER.json", ".json", "dirgui.json"), new HashSet<>(problems));
+        assertEquals(List.of(".json", "UPPER.json", "dirgui.json"), problems);
         assertEquals(upper, Files.readString(dir.resolve("UPPER.json")), "a reported file stays for the admin");
         assertEquals(emptyId, Files.readString(dir.resolve(".json")), "a reported file stays for the admin");
         assertTrue(Files.isDirectory(dirGui), "a directory at a GUI path stays in place");
@@ -77,7 +79,7 @@ class StoreFilesTest {
 
         GuiStore fresh = new GuiStore(dir, Logger.getLogger("test"));
         List<String> again = fresh.loadAll();
-        assertEquals(new HashSet<>(problems), new HashSet<>(again), "a fresh load reports the same set");
+        assertEquals(problems, again, "a fresh load reports the same problems in the same order");
         assertEquals(List.of("good"), fresh.ids());
     }
 

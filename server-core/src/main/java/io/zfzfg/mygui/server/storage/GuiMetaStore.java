@@ -39,7 +39,7 @@ public final class GuiMetaStore {
         Files.createDirectories(dir);
         List<String> problems = new ArrayList<>();
         try (Stream<Path> stream = Files.list(dir)) {
-            List<Path> files = stream.filter(p -> p.getFileName().toString().endsWith(".meta.json")).toList();
+            List<Path> files = stream.filter(p -> p.getFileName().toString().endsWith(".meta.json")).sorted().toList();
             cache.clear();
             broken.clear();
             for (Path file : files) {

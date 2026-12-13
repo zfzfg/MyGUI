@@ -39,7 +39,7 @@ public final class GuiStore {
                 String name = p.getFileName().toString();
                 // <id>.meta.json is access, not a GUI. The old filter would report it as broken.
                 return name.endsWith(".json") && !name.endsWith(".meta.json");
-            }).toList();
+            }).sorted().toList();
             guis.clear();
             for (Path f : files) {
                 String name = f.getFileName().toString();

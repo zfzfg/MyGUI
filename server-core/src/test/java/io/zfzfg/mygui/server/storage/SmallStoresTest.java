@@ -44,7 +44,7 @@ class SmallStoresTest {
 
         List<String> problems = store.loadAll();
 
-        assertEquals(5, problems.size(), problems.toString());
+        assertEquals(List.of("BAD ID.meta.json", "array.meta.json", "bad.meta.json", "badmode.meta.json", "nomode.meta.json"), problems);
         for (String id : List.of("bad", "nomode", "badmode", "array")) assertEquals(GuiAccess.ADMIN, store.access(id), id);
         assertEquals("{ nope", Files.readString(dir.resolve("bad.meta.json")));
     }
@@ -68,7 +68,13 @@ class SmallStoresTest {
 
         List<String> problems = store.loadAll();
 
-        assertEquals(ids.size(), problems.size(), problems.toString());
+        assertEquals(List.of(
+                "modearrayall.meta.json",
+                "modearrayperm.meta.json",
+                "modebool.meta.json",
+                "modenull.meta.json",
+                "modenum.meta.json",
+                "modeobject.meta.json"), problems);
         for (String id : ids) {
             assertTrue(problems.contains(id + ".meta.json"), id + ": " + problems);
             assertTrue(store.isBroken(id), id);
@@ -98,8 +104,7 @@ class SmallStoresTest {
         GuiMetaStore store = new GuiMetaStore(dir, Logger.getAnonymousLogger());
 
         List<String> problems = store.loadAll();
-        assertEquals(2, problems.size(), problems.toString());
-        assertTrue(problems.containsAll(List.of("future.meta.json", "zero.meta.json")), problems.toString());
+        assertEquals(List.of("future.meta.json", "zero.meta.json"), problems);
         for (String id : List.of("future", "zero")) {
             assertTrue(store.isBroken(id), id);
             assertEquals(GuiAccess.ADMIN, store.access(id), id);
