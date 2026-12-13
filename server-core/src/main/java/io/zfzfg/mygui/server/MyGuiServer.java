@@ -1048,6 +1048,11 @@ public final class MyGuiServer {
         // The filled free text gets the same check as on save, because a hand-edited file loads despite
         // validator problems. A template button has no free text, and its command was checked when actions.yml loaded.
         if (action.type.isRun() && action.command != null && !action.command.isBlank()) {
+            if (action.commands().size() > Limits.MAX_CHAIN_COMMANDS) {
+                logClick(session, elementToRun, "command", action.command, "refused");
+                brokenButton(session, env, "mygui.validation.chain_length", String.valueOf(Limits.MAX_CHAIN_COMMANDS));
+                return;
+            }
             for (String next : action.commands()) {
                 String problem = CommandText.validate(CommandText.normalize(next));
                 if (problem != null) {

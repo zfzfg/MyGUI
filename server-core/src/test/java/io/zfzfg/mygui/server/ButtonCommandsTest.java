@@ -275,6 +275,56 @@ class ButtonCommandsTest {
     }
 
     @Test
+    void overlongChainFromHandEditedFileRunsNothingOnClick() throws Exception {
+        // Released files load despite validator problems, so the chain cap from the validator
+        // must hold again at click time: an over-long free-text chain runs none of its commands.
+        platform.commandAccess.put("say", CommandAccess.OK);
+        GuiDefinition gui = buttonGui("shop", "exact", chain(Limits.MAX_CHAIN_COMMANDS));
+        addButton(gui, "over", chain(Limits.MAX_CHAIN_COMMANDS + 1));
+        Action template = new Action(ActionType.RUN_PLAYER, "shop_buy");
+        template.more = new java.util.ArrayList<>(java.util.List.of("say ignored"));
+        addButton(gui, "tpl", template);
+        server.guis().save(gui);
+        open();
+
+        // Exactly at the cap the whole chain runs, as before.
+        click("shop", "exact");
+        assertEquals(chainCommands(Limits.MAX_CHAIN_COMMANDS), platform.console);
+
+        // One over the cap nothing runs, and a creator reads why the button is broken.
+        click("shop", "over");
+        assertEquals("mygui.validation.chain_length", last().str("key"));
+        assertEquals(String.valueOf(Limits.MAX_CHAIN_COMMANDS), last().arr("args").get(0).getAsString());
+        assertEquals(chainCommands(Limits.MAX_CHAIN_COMMANDS), platform.console);
+
+        // A template button has no free-text chain, so a hand-edited `more` changes nothing.
+        click("shop", "tpl");
+        assertEquals("eco take Tester 100", platform.console.get(platform.console.size() - 1));
+        assertEquals(Limits.MAX_CHAIN_COMMANDS + 1, platform.console.size());
+
+        // Someone who cannot fix the button only reads that it is broken, never which rule it breaks.
+        platform.perms.remove(Permissions.CREATOR);
+        clock.addAndGet(Limits.MIN_CLICK_GAP_MS);
+        click("shop", "over");
+        assertEquals("mygui.error.button_broken", last().str("key"));
+        assertEquals(Limits.MAX_CHAIN_COMMANDS + 1, platform.console.size());
+    }
+
+    private static Action chain(int total) {
+        Action action = command(ActionType.RUN_CONSOLE, "say c1", Permissions.PUBLIC);
+        java.util.List<String> more = new java.util.ArrayList<>();
+        for (int i = 2; i <= total; i++) more.add("say c" + i);
+        action.more = more;
+        return action;
+    }
+
+    private static java.util.List<String> chainCommands(int total) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (int i = 1; i <= total; i++) out.add("say c" + i);
+        return out;
+    }
+
+    @Test
     void templateModeBeatsTheButtonType() throws Exception {
         GuiDefinition gui = buttonGui("shop", "buy", new Action(ActionType.RUN_PLAYER, "shop_buy"));
         server.guis().save(gui);
