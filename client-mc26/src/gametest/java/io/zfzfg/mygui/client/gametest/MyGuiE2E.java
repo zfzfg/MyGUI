@@ -116,6 +116,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         playerDesignButtonFitsItsLabel(ctx);
         shortcuts(ctx);
         rightClickDoesNotPressUiButtons(ctx);
+        clickDoesNotFallThroughOpenPopup(ctx);
         lockedCheckboxShowsClippedLabel(ctx);
         listPopupStartsOnTheSelectedOption(ctx);
         listPopupShowsClippedLabelOnHover(ctx);
@@ -406,6 +407,35 @@ public class MyGuiE2E implements FabricClientGameTest {
             ui.begin(g, probeMx, probeMy);
             if (popup != null) popup.render(ui);
             tooltip = (Component) readField(ui, "tooltip");
+            ui.end();
+        }
+    }
+
+    /** Draws a button at 10,10 and optionally an overlay region beside it, for the popup fall-through check. */
+    private static final class PopupBlockProbeScreen extends Screen {
+        final Ui ui = new Ui();
+        final int[] underlying = {0};
+        final int[] popupPresses = {0};
+        boolean popupOpen;
+        boolean popupFullScreen;
+        boolean ghostOnly;
+
+        PopupBlockProbeScreen() {
+            super(Component.literal("E2E popup block"));
+        }
+
+        @Override
+        public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partial) {
+            ui.begin(g, mouseX, mouseY);
+            ui.region(10, 10, 100, 20, e -> underlying[0]++);
+            if (ghostOnly) {
+                // The palette-drag ghost: an overlay call that registers no hits.
+                ui.overlay();
+            } else if (popupOpen) {
+                ui.overlay();
+                if (popupFullScreen) ui.region(0, 0, 2000, 2000, e -> {});
+                else ui.region(120, 10, 100, 20, e -> popupPresses[0]++);
+            }
             ui.end();
         }
     }
@@ -1174,6 +1204,70 @@ public class MyGuiE2E implements FabricClientGameTest {
             ctx.runOnClient(mc -> mc.gui.setScreen(null));
             ctx.waitTicks(3);
         }
+    }
+
+    /**
+     * A click outside an open popup must not fall through to a button underneath: the screens
+     * close a non-modal popup when {@code Ui.click} returns false, and keep it when it returns
+     * true. Regression: Ui.click picked the top hit at the click point only, so a click on an
+     * underlying button (e.g. inspector Delete while a dropdown is open) fired that button and
+     * left the popup open. Clicks inside the popup, a full-screen modal region, no popup at
+     * all and the hitless palette-drag ghost overlay behave as before.
+     */
+    private void clickDoesNotFallThroughOpenPopup(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> mc.gui.setScreen(new PopupBlockProbeScreen()));
+        ctx.waitTicks(3);
+        // No popup: the underlying region fires as before.
+        ctx.runOnClient(mc -> {
+            PopupBlockProbeScreen probe = (PopupBlockProbeScreen) mc.gui.screen();
+            if (!probe.ui.click(new MouseButtonEvent(20, 15, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0))))
+                throw new AssertionError("Ui.click no longer accepts a click with no popup open");
+            if (probe.underlying[0] != 1)
+                throw new AssertionError("a click with no popup open did not run the region: " + probe.underlying[0]);
+        });
+        // Popup open beside the region: a click on the region is refused (the screen then
+        // closes the popup), a click inside the popup still runs the popup region.
+        ctx.runOnClient(mc -> ((PopupBlockProbeScreen) mc.gui.screen()).popupOpen = true);
+        ctx.waitTicks(3);
+        ctx.runOnClient(mc -> {
+            PopupBlockProbeScreen probe = (PopupBlockProbeScreen) mc.gui.screen();
+            if (probe.ui.click(new MouseButtonEvent(20, 15, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0))))
+                throw new AssertionError("Ui.click consumed a click on a button under an open popup");
+            if (probe.underlying[0] != 1)
+                throw new AssertionError("a click under an open popup fired the button underneath: " + probe.underlying[0]);
+            if (!probe.ui.click(new MouseButtonEvent(150, 15, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0))))
+                throw new AssertionError("Ui.click no longer accepts a click inside the popup");
+            if (probe.popupPresses[0] != 1 || probe.underlying[0] != 1)
+                throw new AssertionError("a click inside the popup did not run only the popup region: popup="
+                        + probe.popupPresses[0] + ", underlying=" + probe.underlying[0]);
+        });
+        // A full-screen overlay region (a modal dialog) consumes the click without firing underneath.
+        ctx.runOnClient(mc -> ((PopupBlockProbeScreen) mc.gui.screen()).popupFullScreen = true);
+        ctx.waitTicks(3);
+        ctx.runOnClient(mc -> {
+            PopupBlockProbeScreen probe = (PopupBlockProbeScreen) mc.gui.screen();
+            if (!probe.ui.click(new MouseButtonEvent(20, 15, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0))))
+                throw new AssertionError("Ui.click refused a click on a full-screen modal region");
+            if (probe.underlying[0] != 1)
+                throw new AssertionError("a click on a full-screen modal region fired the button underneath: " + probe.underlying[0]);
+        });
+        // The palette-drag ghost calls overlay() but registers no hits: clicks pass as before.
+        ctx.runOnClient(mc -> {
+            PopupBlockProbeScreen probe = (PopupBlockProbeScreen) mc.gui.screen();
+            probe.popupOpen = false;
+            probe.popupFullScreen = false;
+            probe.ghostOnly = true;
+        });
+        ctx.waitTicks(3);
+        ctx.runOnClient(mc -> {
+            PopupBlockProbeScreen probe = (PopupBlockProbeScreen) mc.gui.screen();
+            if (!probe.ui.click(new MouseButtonEvent(20, 15, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0))))
+                throw new AssertionError("Ui.click refused a click under the hitless ghost overlay");
+            if (probe.underlying[0] != 2)
+                throw new AssertionError("a click under the hitless ghost overlay did not run the region: " + probe.underlying[0]);
+        });
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(3);
     }
 
     /**

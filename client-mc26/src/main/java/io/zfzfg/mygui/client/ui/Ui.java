@@ -72,14 +72,21 @@ public final class Ui {
         // so it (and the middle button) must never run a button, least of all a destructive one.
         if (e.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
         int top = -1;
+        int highest = -1;
         Hit found = null;
         for (Hit h : hits) {
+            highest = Math.max(highest, h.layer);
             if (e.x() >= h.x && e.y() >= h.y && e.x() < h.x + h.w && e.y() < h.y + h.h && h.layer >= top) {
                 top = h.layer;
                 found = h;
             }
         }
-        if (found == null) return false;
+        // A popup registers hits in an overlay layer, but only over its own rect. A click on a
+        // button underneath and outside that rect must not fall through: return false so the
+        // screen closes the non-modal popup instead of also firing the button. Modal dialogs
+        // cover the whole screen, the palette-drag ghost registers no hits, and without a
+        // popup every hit sits in layer 0, so those clicks behave as before.
+        if (found == null || found.layer < highest) return false;
         found.action.accept(e);
         return true;
     }
