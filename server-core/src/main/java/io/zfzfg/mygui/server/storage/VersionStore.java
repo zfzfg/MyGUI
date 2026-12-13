@@ -15,6 +15,7 @@ import io.zfzfg.mygui.common.model.GuiDefinition;
 import io.zfzfg.mygui.common.protocol.Chunks;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
@@ -478,6 +479,10 @@ public final class VersionStore {
             List<Path> paths;
             try (Stream<Path> walk = Files.walk(folder)) {
                 paths = walk.sorted(Comparator.reverseOrder()).toList();
+            } catch (UncheckedIOException e) {
+                // Traversal failures come wrapped; callers expect only the declared IOException.
+                if (e.getCause() instanceof IOException io) throw io;
+                throw e;
             }
             // Version files go only after every other entry, and the index last before the folder.
             // Reverse path order alone deletes both before an entry that sorts after them, so a

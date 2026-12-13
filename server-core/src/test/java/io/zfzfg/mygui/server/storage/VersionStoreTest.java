@@ -1499,6 +1499,73 @@ class VersionStoreTest {
         assertFalse(versions.deleteGui("shop"), "a successful delete reports true only once");
     }
 
+    /**
+     * An unreadable subfolder fails the walk before anything is deleted. It must surface as the
+     * declared IOException, not UncheckedIOException, or MyGuiServer's cleanup stops there.
+     */
+    @Test
+    void failedDeleteGuiKeepsHistoryWhenNestedFolderIsUnreadable() throws Exception {
+        assertEquals(VersionStore.Status.SAVED, versions.save(gui("one"), "first message", "alice", "Alice", true, null, guis::save).status());
+        assertEquals(VersionStore.Status.SAVED, versions.save(gui("two"), "second message", "bob", "Bob", false, null, guis::save).status());
+        Path folder = folder();
+        String indexBefore = Files.readString(folder.resolve("index.json"));
+        Path blocked = Files.createDirectories(folder.resolve("locked"));
+        Files.writeString(blocked.resolve("child"), "x");
+        PosixFileAttributeView view = Files.getFileAttributeView(blocked, PosixFileAttributeView.class);
+        Assumptions.assumeTrue(view != null, "POSIX permissions are needed to make a folder unreadable");
+        Set<PosixFilePermission> writable = view.readAttributes().permissions();
+        Set<PosixFilePermission> unreadable = EnumSet.copyOf(writable);
+        unreadable.remove(PosixFilePermission.OWNER_READ);
+        unreadable.remove(PosixFilePermission.GROUP_READ);
+        unreadable.remove(PosixFilePermission.OTHERS_READ);
+        view.setPermissions(unreadable);
+        try {
+            // Root ignores the mode bits, so only keep the test where the folder really cannot be listed.
+            boolean isUnreadable;
+            try (var listing = Files.list(blocked)) {
+                listing.toList();
+                isUnreadable = false;
+            } catch (IOException e) {
+                isUnreadable = true;
+            }
+            Assumptions.assumeTrue(isUnreadable, "an unreadable folder does not block listing here");
+
+            assertThrows(IOException.class, () -> versions.deleteGui("shop"),
+                    "an unreadable subfolder must surface as IOException, not UncheckedIOException");
+            assertTrue(versions.has("shop"), "a failed delete must keep the history in memory, matching the files");
+            assertEquals(2, versions.latestNumber("shop"));
+            assertEquals(2, versions.versionCount("shop"));
+            assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+            assertEquals("first message", versions.meta("shop", 1).message);
+            assertEquals("Alice", versions.meta("shop", 1).byName);
+            assertEquals("second message", versions.meta("shop", 2).message);
+            assertEquals("Bob", versions.meta("shop", 2).byName);
+            assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+            assertEquals("two", versions.get("shop", 2).orElseThrow().title);
+            assertTrue(Files.exists(folder.resolve("1.json")), "nothing is deleted when the walk fails");
+            assertTrue(Files.exists(folder.resolve("2.json")), "nothing is deleted when the walk fails");
+            assertEquals("x", Files.readString(blocked.resolve("child")), "nothing is deleted when the walk fails");
+            assertEquals(indexBefore, Files.readString(folder.resolve("index.json")), "the index must survive a failed delete unchanged");
+
+            // A fresh store over the same folder (a restart) must see the same history, including messages.
+            restart();
+            assertTrue(versions.has("shop"));
+            assertEquals(2, versions.latestNumber("shop"));
+            assertEquals(2, versions.versionCount("shop"));
+            assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+            assertEquals("first message", versions.meta("shop", 1).message);
+            assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+            assertEquals("two", versions.get("shop", 2).orElseThrow().title);
+        } finally {
+            view.setPermissions(writable);
+        }
+
+        assertTrue(versions.deleteGui("shop"));
+        assertFalse(versions.has("shop"));
+        assertFalse(Files.exists(folder));
+        assertFalse(versions.deleteGui("shop"), "a successful delete reports true only once");
+    }
+
     /** A regular file where the versions folder should be must not survive deleteGui, or the next save fails forever. */
     @Test
     void deleteGuiRemovesARegularFileAtTheVersionsFolder() throws Exception {
