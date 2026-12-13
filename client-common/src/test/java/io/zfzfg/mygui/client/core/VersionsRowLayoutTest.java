@@ -14,12 +14,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * roughly 6px per character plus 12px padding like the other screens; {@code textsRight}
  * mirrors the right end of the changes text at x=240 with two-digit counts (about 150px
  * in DE, 145px in EN), which is past the released text.
+ *
+ * <p>The released/changes texts themselves at the very narrow widths 320 and 341
+ * (1366x768 at GUI scale 4): at x=240 the German changes text (about 150px) would end
+ * near x=380 and be cut by the screen edge, so {@link VersionsRowLayout#rightTextWidth}
+ * limits them to the right margin and the caller clips with an ellipsis; at 480 they
+ * fit in full and at 640 and above nothing changes.
  */
 class VersionsRowLayoutTest {
     private static final int[] DE = {54, 108, 66, 54};
     private static final int[] EN = {36, 54, 54, 48};
     private static final int DE_TEXTS_RIGHT = 390;
     private static final int EN_TEXTS_RIGHT = 385;
+    /** Widths of the changes and released texts at x=240, mirrored like the buttons above. */
+    private static final int DE_CHANGES_W = DE_TEXTS_RIGHT - VersionsRowLayout.TEXT_X;
+    private static final int EN_CHANGES_W = EN_TEXTS_RIGHT - VersionsRowLayout.TEXT_X;
+    private static final int DE_RELEASED_W = 11 * 6;
+    private static final int EN_RELEASED_W = 8 * 6;
 
     private static VersionsRowLayout.Layout layout(int[] widths, int textsRight, int screenW) {
         return VersionsRowLayout.layout(screenW, widths, textsRight);
@@ -106,6 +117,54 @@ class VersionsRowLayoutTest {
         assertEquals(36, VersionsRowLayout.contentHeight(1, layout(DE, DE_TEXTS_RIGHT, 1280)),
                 "one classic row keeps the old content height");
         assertEquals(0, VersionsRowLayout.contentHeight(0, layout(DE, DE_TEXTS_RIGHT, 480)));
+    }
+
+    @Test
+    void rightTextWidthEndsAtTheRightMargin() {
+        assertEquals(72, VersionsRowLayout.rightTextWidth(320));
+        assertEquals(93, VersionsRowLayout.rightTextWidth(341));
+        assertEquals(232, VersionsRowLayout.rightTextWidth(480));
+        assertEquals(392, VersionsRowLayout.rightTextWidth(640));
+        for (int screenW : new int[] {320, 341, 480, 640}) {
+            int limit = VersionsRowLayout.rightTextWidth(screenW);
+            assertEquals(screenW - VersionsRowLayout.RIGHT_MARGIN, VersionsRowLayout.TEXT_X + limit,
+                    "the limit ends at the right margin at " + screenW);
+            // The caller clips each text to the limit, so no drawn text ends past it.
+            for (int textW : new int[] {DE_CHANGES_W, EN_CHANGES_W, DE_RELEASED_W, EN_RELEASED_W}) {
+                int drawnEnd = VersionsRowLayout.TEXT_X + Math.min(textW, limit);
+                assertTrue(drawnEnd <= screenW - VersionsRowLayout.RIGHT_MARGIN,
+                        "a " + textW + "px text ends at " + drawnEnd + " at width " + screenW);
+            }
+        }
+    }
+
+    @Test
+    void rightTextsFitInFullAt480AndStayUnchangedAt640() {
+        for (int screenW : new int[] {480, 640}) {
+            int limit = VersionsRowLayout.rightTextWidth(screenW);
+            assertTrue(limit >= DE_CHANGES_W && limit >= EN_CHANGES_W,
+                    "the changes text fits unclipped at " + screenW);
+            assertTrue(limit >= DE_RELEASED_W && limit >= EN_RELEASED_W,
+                    "the released text fits unclipped at " + screenW);
+        }
+        // At 640 and above the clipped texts end exactly where they always did.
+        assertEquals(DE_TEXTS_RIGHT,
+                VersionsRowLayout.TEXT_X + Math.min(DE_CHANGES_W, VersionsRowLayout.rightTextWidth(640)));
+        assertEquals(EN_TEXTS_RIGHT,
+                VersionsRowLayout.TEXT_X + Math.min(EN_CHANGES_W, VersionsRowLayout.rightTextWidth(640)));
+    }
+
+    @Test
+    void buttonsStackAt320And341WhenTheTextsReachTheMargin() {
+        // The caller passes the unclipped text ends; the layout caps them at the right
+        // margin, where the clipped texts end, so even a view-only row stacks instead
+        // of covering the changes text beside it.
+        assertStacked(DE, DE_TEXTS_RIGHT, 320);
+        assertStacked(DE, DE_TEXTS_RIGHT, 341);
+        assertStacked(EN, EN_TEXTS_RIGHT, 320);
+        assertStacked(EN, EN_TEXTS_RIGHT, 341);
+        assertStacked(new int[] {54}, DE_TEXTS_RIGHT, 320);
+        assertStacked(new int[] {54}, DE_TEXTS_RIGHT, 341);
     }
 
     @Test

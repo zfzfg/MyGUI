@@ -95,9 +95,12 @@ public final class VersionsScreen extends Screen implements ClientSession.Listen
         ui.g.fill(6, y, width - 6, y + layout.rowHeight(), Theme.SURFACE);
         ui.g.outline(6, y, width - 12, layout.rowHeight(), live ? Theme.ACCENT : Theme.LINE);
         ui.text("v" + version + "  " + ui.clip(message, 220), 12, y + 4, Theme.TEXT);
-        if (live) ui.text(Tr.s("mygui.versions.released"), 240, y + 4, Theme.ACCENT);
+        // At scaled widths 320/341 the column at TEXT_X is narrower than the changes
+        // text; clipping ends it with an ellipsis at the right margin instead of the edge.
+        int rightTextW = VersionsRowLayout.rightTextWidth(width);
+        if (live) ui.text(ui.clip(Tr.s("mygui.versions.released"), rightTextW), VersionsRowLayout.TEXT_X, y + 4, Theme.ACCENT);
         ui.text(ui.clip(who + "  " + when, 220), 12, y + 16, Theme.TEXT_MUTED);
-        ui.text(Tr.c("mygui.versions.changes", changed, commands), 240, y + 16, Theme.TEXT_DISABLED);
+        ui.text(ui.clip(Tr.s("mygui.versions.changes", changed, commands), rightTextW), VersionsRowLayout.TEXT_X, y + 16, Theme.TEXT_DISABLED);
         // The scissor only hides a partial row; its buttons would still take clicks above the header or below the view.
         if (!active) return;
         boolean creator = ClientSession.isCreator();
@@ -147,16 +150,16 @@ public final class VersionsScreen extends Screen implements ClientSession.Listen
         return widths.stream().mapToInt(Integer::intValue).toArray();
     }
 
-    /** Right end of the texts on the button line, over all rows shown. */
+    /** Unclipped right end of the texts on the button line, over all rows shown; the layout caps it at the right margin. */
     private int textsRight() {
         int right = 12 + 220;
         for (JsonObject row : rows) {
             JsonObject changes = row.has("changes") && row.get("changes").isJsonObject() ? row.getAsJsonObject("changes") : new JsonObject();
             int changed = changes.has("changed") ? changes.get("changed").getAsInt() : 0;
             int commands = changes.has("commands") ? changes.get("commands").getAsInt() : 0;
-            right = Math.max(right, 240 + font.width(Tr.c("mygui.versions.changes", changed, commands)));
+            right = Math.max(right, VersionsRowLayout.TEXT_X + font.width(Tr.c("mygui.versions.changes", changed, commands)));
             if (row.has("released") && row.get("released").getAsBoolean())
-                right = Math.max(right, 240 + font.width(Tr.s("mygui.versions.released")));
+                right = Math.max(right, VersionsRowLayout.TEXT_X + font.width(Tr.s("mygui.versions.released")));
         }
         return right;
     }

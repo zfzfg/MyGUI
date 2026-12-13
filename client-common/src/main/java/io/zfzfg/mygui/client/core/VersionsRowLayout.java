@@ -7,6 +7,12 @@ package io.zfzfg.mygui.client.core;
  * would cover the changes text (and the fixed old widths clipped the 16 character
  * German restore label), so they drop below the text lines and the row grows; the
  * texts keep their places and scrolling still covers the last row.
+ *
+ * <p>The released/changes texts sit at {@link #TEXT_X}. At scaled width 341 the German
+ * changes text (about 150px) would end near x=390 and be cut by the screen edge, so the
+ * caller clips them to {@link #rightTextWidth(int)} and they end with an ellipsis at the
+ * right margin instead; at 480 they fit in full, and at 640 and above the limit is wider
+ * than the texts, so the rows look as they always did.
  */
 public final class VersionsRowLayout {
     /** Space between two buttons. */
@@ -22,6 +28,8 @@ public final class VersionsRowLayout {
     public static final int BESIDE_BUTTON_Y = 14;
     /** Button top below the two text lines. */
     public static final int STACKED_BUTTON_Y = 28;
+    /** Left edge of the released/changes column beside the message and author texts. */
+    public static final int TEXT_X = 240;
     static final int ROW_GAP = 2;
 
     /** Placement of one row: stacked below the texts or beside them. */
@@ -42,14 +50,26 @@ public final class VersionsRowLayout {
     }
 
     /**
+     * Clip width for the released/changes texts at {@link #TEXT_X} on a screen of
+     * {@code screenWidth}: from the column's left edge to {@link #RIGHT_MARGIN} before
+     * the right edge (72px at scaled width 320, 93px at 341). Wider than those texts at
+     * 480 and above, so clipping is a no-op there.
+     */
+    public static int rightTextWidth(int screenWidth) {
+        return Math.max(1, screenWidth - TEXT_X - RIGHT_MARGIN);
+    }
+
+    /**
      * Layout for a screen of {@code screenWidth}. {@code widestWidths} are the buttons of
      * the widest row the current rights can show, sized to their labels; {@code textsRight}
-     * is the right end of the texts on the button line. The buttons stack below the texts
-     * when they would start before those texts end.
+     * is the unclipped right end of the texts on the button line. The buttons stack below
+     * the texts when they would start before those texts end; the end is capped at the
+     * right margin, where the clipped released/changes texts actually end.
      */
     public static Layout layout(int screenWidth, int[] widestWidths, int textsRight) {
+        int textsEnd = Math.min(textsRight, screenWidth - RIGHT_MARGIN);
         boolean stacked = widestWidths.length > 0
-                && startX(screenWidth, totalWidth(widestWidths)) < textsRight + GAP;
+                && startX(screenWidth, totalWidth(widestWidths)) < textsEnd + GAP;
         int height = stacked ? STACKED_ROW_H : ROW_H;
         return new Layout(stacked, height, height + ROW_GAP, stacked ? STACKED_BUTTON_Y : BESIDE_BUTTON_Y);
     }
