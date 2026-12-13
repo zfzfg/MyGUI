@@ -1621,7 +1621,7 @@ public final class MyGuiServer {
             dataSources.get(name).ifPresent(source -> {
                 try {
                     source.columns().stream().filter(Placeholders::isValidSyntax).forEach(columns::add);
-                } catch (RuntimeException e) {
+                } catch (RuntimeException | LinkageError e) {
                     // A foreign source must not take the editor down
                     platform.logger().warning("Data source " + name + " failed to list its columns: " + e);
                 }

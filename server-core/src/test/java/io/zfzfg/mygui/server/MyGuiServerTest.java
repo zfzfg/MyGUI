@@ -533,6 +533,26 @@ class MyGuiServerTest {
         assertEquals(1, GuiCodec.fromTree(open.body().getAsJsonObject("gui")).elements.size());
     }
 
+    @Test
+    void linkageErrorFromColumnsShowsEmptyCatalogColumnsInsteadOfBreakingEditorList() throws Exception {
+        platform.perms.add(Permissions.CREATOR);
+        hello();
+        server.registerDataSource(new DataSource() {
+            @Override
+            public String name() { return "broken_columns"; }
+            @Override
+            public List<Map<String, String>> fetch(UUID player, int limit) { return List.of(); }
+            @Override
+            public List<String> columns() { throw new NoClassDefFoundError("missing dependency"); }
+        });
+        assertDoesNotThrow(() -> receive(Protocol.EDITOR_LIST, new JsonObject()));
+        Envelope reply = last();
+        assertEquals(Protocol.EDITOR_LIST_RESULT, reply.type());
+        JsonObject sources = reply.body().getAsJsonObject("catalog").getAsJsonObject("sources");
+        assertTrue(sources.has("broken_columns"));
+        assertEquals(0, sources.getAsJsonArray("broken_columns").size());
+    }
+
     static byte[] png(int w, int h) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB), "png", out);
