@@ -40,7 +40,7 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
     private Messages messages;
     private StatsCache statsCache;
     private List<String> allowedPapi = new ArrayList<>();
-    /** A {@code papi.allow} that is not a list denies everything; kept apart from the list because an empty list means "allow all". */
+    /** A malformed {@code papi.allow} denies everything; kept apart from the list because an empty list means "allow all". */
     private boolean papiDenyAll;
     private static final int PAPI_CACHE_LIMIT = 2000;
     private final Map<String, PapiCacheEntry> papiCache = new ConcurrentHashMap<>();
@@ -118,6 +118,8 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
      * Reads {@code papi.allow} from the raw value, not via {@code getStringList}: Bukkit reads a
      * scalar such as {@code allow: vault_eco_balance} as an empty list, which would silently mean
      * "allow all". A non-list value therefore denies every placeholder and warns, instead.
+     * The same applies to a non-empty list whose entries are all unusable (non-strings or blank):
+     * cleaning it would also leave the allow-all empty list. An empty list stays allow-all.
      */
     static PapiAllow parsePapiAllow(ConfigurationSection config, Logger logger) {
         Object raw = config.get("papi.allow");
@@ -126,9 +128,14 @@ public final class MyGuiPlugin extends JavaPlugin implements Listener {
             logger.warning("papi.allow in config.yml is not a list (found: " + raw + "); denying all PlaceholderAPI placeholders. Use a YAML list or remove the entry.");
             return new PapiAllow(List.of(), true);
         }
+        if (list.isEmpty()) return new PapiAllow(List.of(), false);
         List<String> cleaned = new ArrayList<>();
         for (Object entry : list) {
             if (entry instanceof String s && !s.isBlank()) cleaned.add(s.toLowerCase(Locale.ROOT).trim());
+        }
+        if (cleaned.isEmpty()) {
+            logger.warning("papi.allow in config.yml has no usable entry (found: " + list + "); denying all PlaceholderAPI placeholders. Use a YAML list of identifier strings or remove the entry.");
+            return new PapiAllow(List.of(), true);
         }
         return new PapiAllow(Collections.unmodifiableList(cleaned), false);
     }

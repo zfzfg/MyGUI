@@ -43,8 +43,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code /mygui open} for another player and {@code /mygui versions} must answer
  * {@code no_permission} before they look the GUI up, or the reply tells an
  * unauthorized sender which ids exist (drafts included). {@code /mygui view}
- * must not repeat the no-mod line the core already sent. A scalar {@code papi.allow}
- * must deny every placeholder instead of reading as the allow-all empty list.
+ * must not repeat the no-mod line the core already sent. A scalar {@code papi.allow},
+ * and a non-empty list with no usable entry, must deny every placeholder instead of
+ * reading as the allow-all empty list.
  */
 class MyGuiCommandTest {
     @TempDir
@@ -178,6 +179,42 @@ class MyGuiCommandTest {
         assertFalse(plugin.isPapiAllowed("other_placeholder"));
         assertEquals(List.of("vault_eco_balance", "player_ping"), plugin.allowedPapi());
         assertTrue(warnings.isEmpty(), warnings.toString());
+    }
+
+    @Test
+    void listPapiAllowWithoutUsableEntryDeniesAllAndWarns() throws Exception {
+        for (String yaml : List.of(
+                "papi:\n  allow: [123]\n",
+                "papi:\n  allow:\n    - ''\n",
+                "papi:\n  allow:\n    - '  '\n",
+                "papi:\n  allow: [123, '', true]\n")) {
+            List<String> warnings = new ArrayList<>();
+            MyGuiPlugin plugin = pluginWithPapi(yaml, warnings);
+
+            assertFalse(plugin.isPapiAllowed("vault_eco_balance"), yaml);
+            assertFalse(plugin.isPapiAllowed("player_ping"), yaml);
+            assertEquals(List.of(), plugin.allowedPapi(), yaml);
+            assertEquals(1, warnings.size(), yaml + warnings);
+            assertTrue(warnings.get(0).contains("papi.allow"), yaml + warnings);
+        }
+    }
+
+    @Test
+    void mixedListPapiAllowKeepsStringEntries() throws Exception {
+        List<String> warnings = new ArrayList<>();
+        MyGuiPlugin plugin = pluginWithPapi(
+                "papi:\n  allow:\n    - 123\n    - Vault_Eco_Balance\n    - ''\n    - player_ping\n", warnings);
+
+        assertTrue(plugin.isPapiAllowed("vault_eco_balance"));
+        assertTrue(plugin.isPapiAllowed("player_ping"));
+        assertFalse(plugin.isPapiAllowed("other_placeholder"));
+        assertEquals(List.of("vault_eco_balance", "player_ping"), plugin.allowedPapi());
+        assertTrue(warnings.isEmpty(), warnings.toString());
+
+        List<String> starWarnings = new ArrayList<>();
+        MyGuiPlugin starMixed = pluginWithPapi("papi:\n  allow: [123, '*']\n", starWarnings);
+        assertTrue(starMixed.isPapiAllowed("vault_eco_balance"), "a usable star entry keeps allowing all");
+        assertTrue(starWarnings.isEmpty(), starWarnings.toString());
     }
 
     @Test
