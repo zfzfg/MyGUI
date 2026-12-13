@@ -81,8 +81,19 @@ public final class EditorState {
         if (gui.size == null) gui.size = new GuiDefinition.Size(176, 120);
         if (gui.background == null) gui.background = GuiDefinition.Background.plain();
         gui.elements.removeIf(java.util.Objects::isNull);
+        Set<String> seenIds = new HashSet<>();
         for (Element e : gui.elements) {
-            if (e.id == null) e.id = uniqueId(gui, "element");
+            if (e.id == null) {
+                e.id = uniqueId(gui, "element");
+            } else if (seenIds.contains(e.id)) {
+                // Selection, primary() and find() are keyed by id, so a repeated id would
+                // make every later element unreachable. The first keeps its id, so
+                // parent and input references still resolve to it.
+                String base = e.id.isEmpty() ? "element" : e.id;
+                if (base.length() > 28) base = base.substring(0, 28);
+                e.id = uniqueId(gui, base);
+            }
+            seenIds.add(e.id);
             if (e.type == null) e.type = ElementType.BUTTON;
             if (e.rect == null) e.rect = new Rect();
             if (e.playerEditable == null) e.playerEditable = new ArrayList<>();

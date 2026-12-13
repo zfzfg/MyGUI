@@ -455,6 +455,56 @@ class EditorStateModelTest {
     }
 
     @Test
+    void duplicateIdsGetFreshIdsOnLoadAndEachElementIsSelectableAlone() {
+        GuiDefinition gui = new GuiDefinition();
+        gui.id = "dup";
+        gui.size = new GuiDefinition.Size(300, 200);
+        Element first = new Element("btn", ElementType.BUTTON, new Rect(0, 0, 80, 20));
+        first.text = "First";
+        Element second = new Element("btn", ElementType.BUTTON, new Rect(0, 30, 80, 20));
+        second.text = "Second";
+        Element third = new Element("btn", ElementType.BUTTON, new Rect(0, 60, 80, 20));
+        third.text = "Third";
+        Element existingSuffix = new Element("btn_1", ElementType.BUTTON, new Rect(0, 90, 80, 20));
+        existingSuffix.text = "Existing";
+        gui.elements.addAll(List.of(first, second, third, existingSuffix));
+
+        EditorState doc = new EditorState(gui);
+
+        assertEquals("btn", first.id, "the first element keeps its id, so references to it still resolve");
+        assertEquals("btn_2", second.id, "the fresh id must not steal btn_1 from the element that already has it");
+        assertEquals("btn_3", third.id);
+        assertEquals("btn_1", existingSuffix.id);
+        assertEquals(4, new HashSet<>(doc.gui().elements.stream().map(e -> e.id).toList()).size());
+
+        doc.select(second.id, false);
+        assertEquals(List.of(second), doc.selected());
+        assertSame(second, doc.primary());
+
+        doc.select(first.id, false);
+        assertEquals(List.of(first), doc.selected());
+        assertSame(first, doc.primary());
+
+        assertTrue(doc.rename(second, "btn_second"), "the second element can be renamed on its own");
+        assertEquals("btn", first.id);
+        assertEquals("btn_second", second.id);
+
+        // A restored draft goes through the same cleanup as a loaded GUI.
+        GuiDefinition draft = new GuiDefinition();
+        draft.id = "dup";
+        draft.size = new GuiDefinition.Size(300, 200);
+        Element draftFirst = new Element("btn", ElementType.BUTTON, new Rect(0, 0, 80, 20));
+        Element draftSecond = new Element("btn", ElementType.BUTTON, new Rect(0, 30, 80, 20));
+        draft.elements.addAll(List.of(draftFirst, draftSecond));
+        doc.restoreDraft(draft);
+        assertEquals("btn", draftFirst.id);
+        assertEquals("btn_1", draftSecond.id);
+        doc.select(draftSecond.id, false);
+        assertEquals(List.of(draftSecond), doc.selected());
+        assertSame(draftSecond, doc.primary());
+    }
+
+    @Test
     void renamingAFieldUpdatesEverythingThatReadsIt() {
         io.zfzfg.mygui.common.model.GuiDefinition g = new io.zfzfg.mygui.common.model.GuiDefinition();
         g.id = "g";
