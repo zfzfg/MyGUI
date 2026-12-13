@@ -4,8 +4,12 @@ import io.zfzfg.mygui.api.OpenResult;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Limits;
+import io.zfzfg.mygui.common.model.Action;
+import io.zfzfg.mygui.common.model.ActionType;
 import io.zfzfg.mygui.common.model.Element;
+import io.zfzfg.mygui.common.model.ElementType;
 import io.zfzfg.mygui.common.model.GuiDefinition;
+import io.zfzfg.mygui.common.model.Rect;
 import io.zfzfg.mygui.common.protocol.Envelope;
 import io.zfzfg.mygui.common.protocol.EnvelopeCodec;
 import io.zfzfg.mygui.common.protocol.Protocol;
@@ -64,6 +68,65 @@ class PayloadSafetyTest {
         t.platform.failRunnableCommands = false;
         t.receive(Protocol.EDITOR_LIST, new JsonObject());
         assertEquals(Protocol.EDITOR_LIST_RESULT, t.last().type());
+    }
+
+    @Test
+    void aFailingSendDuringEditorListIsSwallowedAndTheSessionKeepsWorking() throws Exception {
+        t.platform.failSendFor.add(TestServer.PLAYER);
+        assertDoesNotThrow(() -> t.receive(Protocol.EDITOR_LIST, new JsonObject()));
+        assertEquals(List.of(), t.platform.severe);
+        assertTrue(t.platform.warnings().stream().anyMatch(w -> w.contains("Failed to send")),
+                () -> t.platform.warnings().toString());
+
+        t.platform.failSendFor.clear();
+        assertDoesNotThrow(() -> t.receive(Protocol.EDITOR_LIST, new JsonObject()));
+        assertEquals(Protocol.EDITOR_LIST_RESULT, t.last().type());
+        assertEquals(List.of(), t.platform.severe);
+    }
+
+    @Test
+    void anOverflowingSendDuringEditorListIsSwallowedAndTheSessionKeepsWorking() throws Exception {
+        t.platform.overflowSendFor.add(TestServer.PLAYER);
+        assertDoesNotThrow(() -> t.receive(Protocol.EDITOR_LIST, new JsonObject()));
+        assertEquals(List.of(), t.platform.severe);
+
+        t.platform.overflowSendFor.clear();
+        assertDoesNotThrow(() -> t.receive(Protocol.EDITOR_LIST, new JsonObject()));
+        assertEquals(Protocol.EDITOR_LIST_RESULT, t.last().type());
+        assertEquals(List.of(), t.platform.severe);
+    }
+
+    @Test
+    void aFailingSendDuringGuiOpenIsSwallowedAndTheSessionKeepsWorking() throws Exception {
+        t.platform.perms.add(Permissions.USE_ALL);
+        GuiDefinition shop = new GuiDefinition();
+        shop.id = "shop";
+        shop.size = new GuiDefinition.Size(100, 100);
+        shop.elements.add(new Element("label", ElementType.LABEL, new Rect(0, 0, 10, 10)));
+        GuiDefinition menu = new GuiDefinition();
+        menu.id = "menu";
+        menu.size = new GuiDefinition.Size(100, 100);
+        Element go = new Element("go", ElementType.BUTTON, new Rect(0, 0, 10, 10));
+        go.action = new Action(ActionType.OPEN_GUI, "shop");
+        menu.elements.add(go);
+        t.server.guis().save(menu);
+        t.server.guis().save(shop);
+        assertEquals(OpenResult.OK, t.server.openGui(TestServer.PLAYER, "menu", false));
+
+        JsonObject click = new JsonObject();
+        click.addProperty("gui", "menu");
+        click.addProperty("element", "go");
+        t.platform.failSendFor.add(TestServer.PLAYER);
+        assertDoesNotThrow(() -> t.receive(Protocol.GUI_CLICK, click));
+        assertEquals(List.of(), t.platform.severe);
+
+        // The shop never arrived, so the session is still on the menu and the same click opens it once sends work again.
+        t.platform.failSendFor.clear();
+        assertDoesNotThrow(() -> t.receive(Protocol.GUI_CLICK, click));
+        assertEquals(Protocol.GUI_OPEN, t.last().type());
+        GuiDefinition seen = GuiCodec.fromTree(t.last().body().getAsJsonObject("gui"));
+        assertEquals("shop", seen.id);
+        assertEquals(List.of(), t.platform.severe);
     }
 
     @Test

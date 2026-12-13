@@ -2394,7 +2394,7 @@ public final class MyGuiServer {
             send(session.player, Envelope.of(Protocol.ERROR, errorBody));
             return false;
         }
-        platform.send(session.player, wire);
+        if (!trySend(session.player, wire, Protocol.GUI_OPEN)) return false;
         if (assign) {
             session.openGui = full.id;
             session.params = params;
@@ -2437,20 +2437,21 @@ public final class MyGuiServer {
             if (due) session.nextRefreshTime = currentNow + (session.refreshInterval * 1000L);
             // One broken GUI or data source must not stop the refresh for every other player
             try {
-                refreshSession(session);
+                if (!refreshSession(session))
+                    platform.logger().warning("Live refresh failed for " + session.openGui + ": could not send update");
             } catch (RuntimeException | StackOverflowError e) {
                 platform.logger().warning("Live refresh failed for " + session.openGui + ": " + e);
             }
         }
     }
 
-    /** Sends only what changed since the last packet: element texts, tooltips, disabled state, bound fields, title, or the element list. */
-    private void refreshSession(Session session) {
+    /** Sends only what changed since the last packet: element texts, tooltips, disabled state, bound fields, title, or the element list. False when the platform send failed and nothing was adopted. */
+    private boolean refreshSession(Session session) {
         GuiDefinition live = liveGui(session.openGui);
         // Access can be revoked and the file deleted by hand since the open. Like refreshOpen, close instead of refreshing a forbidden or dead screen.
         if (live == null || (!session.openedByServer && !mayOpen(session.player, session.openGui))) {
             closeGui(session.player);
-            return;
+            return true;
         }
 
         Map<String, List<Map<String, String>>> newListData = new HashMap<>();
@@ -2477,7 +2478,7 @@ public final class MyGuiServer {
 
         if (values.size() == 0 && !titleChanged && !structureChanged) {
             adoptRefreshedView(session, newView, title, bindDisabled, newListData);
-            return;
+            return true;
         }
         JsonObject body = new JsonObject();
         body.addProperty("gui", session.openGui);
@@ -2495,10 +2496,11 @@ public final class MyGuiServer {
             platform.logger().warning("GUI update for " + platform.name(session.player) + " (" + session.openGui
                     + ") is too large to send (" + e.getMessage() + "), closing");
             closeGui(session.player);
-            return;
+            return true;
         }
-        platform.send(session.player, wire);
+        if (!trySend(session.player, wire, Protocol.GUI_UPDATE)) return false;
         adoptRefreshedView(session, newView, title, bindDisabled, newListData);
+        return true;
     }
 
     private static void adoptRefreshedView(Session session, GuiDefinition newView, String title, Set<String> bindDisabled, Map<String, List<Map<String, String>>> newListData) {
@@ -2561,8 +2563,8 @@ public final class MyGuiServer {
                 GuiDefinition live = liveGui(guiId);
                 if (live == null || (!session.openedByServer && !mayOpen(session.player, guiId))) {
                     closeGui(session.player);
-                } else {
-                    sendOpen(session, live, true, session.openedByServer, false, 0, session.params);
+                } else if (!sendOpen(session, live, true, session.openedByServer, false, 0, session.params)) {
+                    platform.logger().warning("Refresh failed for " + guiId + " player " + session.player + ": could not send refreshed GUI");
                 }
             } catch (RuntimeException | StackOverflowError e) {
                 platform.logger().warning("Refresh failed for " + guiId + " player " + session.player + ": " + e);
@@ -2678,10 +2680,25 @@ public final class MyGuiServer {
     }
 
     void send(UUID player, Envelope env) {
+        byte[] wire;
         try {
-            platform.send(player, EnvelopeCodec.encode(env, Limits.MAX_INFLATED_BYTES, Limits.MAX_CLIENTBOUND_PACKET));
+            wire = EnvelopeCodec.encode(env, Limits.MAX_INFLATED_BYTES, Limits.MAX_CLIENTBOUND_PACKET);
         } catch (EnvelopeCodec.ProtocolException e) {
             platform.logger().warning("Dropped oversized packet for " + platform.name(player) + " (" + env.type() + "): " + e.getMessage());
+            return;
+        }
+        trySend(player, wire, env.type());
+    }
+
+    /** @return whether the platform took the packet. A failing send is logged here and never thrown to the caller. */
+    private boolean trySend(UUID player, byte[] wire, String type) {
+        try {
+            platform.send(player, wire);
+            return true;
+        } catch (RuntimeException | StackOverflowError e) {
+            // A failing platform send must not escape packet handling or stop the session: the next packet can still work.
+            platform.logger().warning("Failed to send " + type + " to " + player + ": " + e);
+            return false;
         }
     }
 
