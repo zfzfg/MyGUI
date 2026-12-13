@@ -54,6 +54,10 @@ public final class PlayerGuiScreen extends Screen {
     private boolean closedByServer;
     private Popup popup;
     private String draggingSlider;
+    /** Flip of the toggle whose click has not gone out yet: restored when that click is refused or its confirmation is cancelled. */
+    private String pendingToggleId;
+    private boolean pendingToggleBefore;
+    private boolean pendingToggleHadEntry;
     /** Editor preview: clicks are described, not sent. */
     private final Screen previewParent;
     /** Old server version: banner, and no clicks at all. */
@@ -322,7 +326,7 @@ public final class PlayerGuiScreen extends Screen {
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (popup != null) {
-            if (!ui.click(event)) popup = null;
+            if (!ui.click(event)) cancelPopup();
             return true;
         }
         double gx = (event.x() - ox) / scale, gy = (event.y() - oy) / scale;
@@ -344,8 +348,10 @@ public final class PlayerGuiScreen extends Screen {
                 updateSlider(e, gx);
             }
             case TOGGLE -> {
-                boolean on = state.toggles.containsKey(e.id) ? state.toggles.get(e.id) : Boolean.TRUE.equals(e.checked);
-                state.toggles.put(e.id, !on);
+                pendingToggleHadEntry = state.toggles.containsKey(e.id);
+                pendingToggleBefore = pendingToggleHadEntry ? Boolean.TRUE.equals(state.toggles.get(e.id)) : Boolean.TRUE.equals(e.checked);
+                pendingToggleId = e.id;
+                state.toggles.put(e.id, !pendingToggleBefore);
                 click(e);
             }
             default -> {
@@ -382,22 +388,57 @@ public final class PlayerGuiScreen extends Screen {
         if (versionPreview || Boolean.TRUE.equals(e.disabled)) return;
         if (e.clickSound != null) Sounds.play(e.clickSound);
         else if (e.action != null) minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
-        if (e.action == null || !inputsValid(e)) return;
+        if (e.action == null) {
+            // A toggle without an action only changes the value other buttons read.
+            forgetPendingToggle();
+            return;
+        }
+        if (!inputsValid(e)) {
+            revertPendingToggle();
+            return;
+        }
         if (previewParent != null) {
             String detail = e.action.url != null ? e.action.url : e.action.command != null ? String.join(" ; ", e.action.commands()) : (e.action.ref == null ? "" : e.action.ref);
             String typeName = e.action.type == null ? "close" : e.action.type.name().toLowerCase(java.util.Locale.ROOT);
             Toasts.info(Tr.c("mygui.preview.action", Tr.c("mygui.action." + typeName), detail));
+            forgetPendingToggle();
             return;
         }
         if (e.action.confirm != null && !e.action.confirm.isBlank()) {
             String yesText = e.action.confirmYes != null && !e.action.confirmYes.isBlank() ? e.action.confirmYes : e.text;
             Component yes = yesText == null || yesText.isBlank() ? Tr.c("mygui.action.confirm.title") : Component.literal(GuiPainter.resolveInputs(gui, state, yesText));
             Component no = e.action.confirmNo == null || e.action.confirmNo.isBlank() ? Tr.c("mygui.action.confirm.no") : Component.literal(GuiPainter.resolveInputs(gui, state, e.action.confirmNo));
+            // The dialog shows the flipped value, so cancelling must flip back; confirming clears the popup itself and sends.
             popup = new ConfirmDialog(Tr.c("mygui.action.confirm.title"), Component.literal(GuiPainter.resolveInputs(gui, state, e.action.confirm)), yes,
-                    no, Boolean.TRUE.equals(e.action.confirmDanger), () -> sendClick(e), () -> popup = null);
+                    no, Boolean.TRUE.equals(e.action.confirmDanger), () -> {
+                        popup = null;
+                        sendClick(e);
+                    }, this::cancelPopup, false);
             return;
         }
         sendClick(e);
+    }
+
+    /** The flip stands: no action to send, only described in the preview, or already on its way to the server. */
+    private void forgetPendingToggle() {
+        pendingToggleId = null;
+    }
+
+    /**
+     * The click did not go out, so the flip is undone. The toggle shows its old value again and counts as
+     * unchanged, so the next server update reaches it instead of being kept out as unsaved input.
+     */
+    private void revertPendingToggle() {
+        if (pendingToggleId == null) return;
+        if (pendingToggleHadEntry) state.toggles.put(pendingToggleId, pendingToggleBefore);
+        else state.toggles.remove(pendingToggleId);
+        pendingToggleId = null;
+    }
+
+    /** A popup dismissed without confirming: a toggle waiting on its confirmation flips back. */
+    private void cancelPopup() {
+        popup = null;
+        revertPendingToggle();
     }
 
     /** Saves a round trip and points at the field. The server checks again, this is only help. */
@@ -418,6 +459,8 @@ public final class PlayerGuiScreen extends Screen {
     }
 
     private void sendClick(Element e) {
+        // The flip is on its way now: a later refusal restores the sent value, not the pre-click one.
+        if (e.id.equals(pendingToggleId)) pendingToggleId = null;
         JsonObject b = new JsonObject();
         b.addProperty("gui", gui.id);
         b.addProperty("element", e.id);
@@ -582,7 +625,7 @@ public final class PlayerGuiScreen extends Screen {
         }
         if (popup != null) {
             if (popup.keyPressed(event)) return true;
-            if (event.isEscape()) popup = null;
+            if (event.isEscape()) cancelPopup();
             return true;
         }
         return super.keyPressed(event);

@@ -105,6 +105,7 @@ public class MyGuiE2E implements FabricClientGameTest {
 
         actions(ctx);
         inputReachesTheCommand(ctx);
+        toggleRevertsWhenItsClickDoesNotGoOut(ctx);
         fadingImage(ctx);
         brokenTexture(ctx);
         lookSurvivesPreview(ctx);
@@ -219,6 +220,74 @@ public class MyGuiE2E implements FabricClientGameTest {
         ctx.takeScreenshot("input_value_shown");
         mouseClick(ctx, g, 54, 34);
         ctx.waitTicks(20);
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.waitTicks(10);
+    }
+
+    /**
+     * A toggle whose own click does not go out flips back. Regression: the flip happened before the input
+     * check and before the confirmation, and neither a refused click nor a cancelled dialog undid it, so the
+     * toggle stayed flipped (and counted as unsaved input) although nothing was ever sent, and the next click
+     * sent a spurious click at the old value. Checked for Esc, for the dialog's cancel button and for an
+     * invalid field; confirming must still send the flipped value.
+     */
+    private void toggleRevertsWhenItsClickDoesNotGoOut(ClientGameTestContext ctx) {
+        GuiDefinition g = new GuiDefinition();
+        g.id = "e2e_toggle";
+        g.size = new GuiDefinition.Size(200, 80);
+        Element toggle = new Element("switch", ElementType.TOGGLE, new Rect(4, 4, 80, 16));
+        toggle.text = "Switch";
+        toggle.checked = false;
+        toggle.action = new Action(ActionType.RUN_PLAYER, null);
+        toggle.action.command = "say e2e-toggle-{input.amount}";
+        toggle.action.confirm = "Really switch? Amount {input.amount}";
+        g.elements.add(toggle);
+        Element amount = new Element("amount", ElementType.TEXT_INPUT, new Rect(4, 28, 100, 16));
+        amount.inputType = "integer";
+        amount.min = 0.0;
+        amount.max = 10.0;
+        amount.text = "5";
+        g.elements.add(amount);
+        upload(ctx, g);
+        ctx.runOnClient(mc -> mc.player.connection.sendCommand("mygui open e2e_toggle"));
+        ctx.waitFor(mc -> mc.gui.screen() instanceof PlayerGuiScreen, 200);
+        assertToggle(ctx, "false", false);
+
+        // Esc on the confirmation flips back.
+        mouseClick(ctx, g, 44, 12);
+        ctx.waitTicks(5);
+        assertConfirmDialog(ctx, true);
+        if (!"true".equals(fieldValue(ctx, "switch"))) throw new AssertionError("the confirmation did not see the flipped toggle");
+        key(ctx, InputConstants.KEY_ESCAPE, 27, 0);
+        assertConfirmDialog(ctx, false);
+        assertToggle(ctx, "false", false);
+
+        // The cancel button does the same.
+        mouseClick(ctx, g, 44, 12);
+        ctx.waitTicks(5);
+        assertConfirmDialog(ctx, true);
+        ctx.runOnClient(mc -> ((Runnable) readField(readPlayerField(mc.gui.screen(), "popup"), "close")).run());
+        ctx.waitTicks(3);
+        assertConfirmDialog(ctx, false);
+        assertToggle(ctx, "false", false);
+
+        // An invalid field refuses the click before any dialog: the flip is undone at once.
+        setInputValue(ctx, "amount", "");
+        mouseClick(ctx, g, 44, 12);
+        ctx.waitTicks(5);
+        assertConfirmDialog(ctx, false);
+        assertToggle(ctx, "false", false);
+        setInputValue(ctx, "amount", "5");
+
+        // Confirming sends the flipped value: it stands and is no longer unsaved.
+        mouseClick(ctx, g, 44, 12);
+        ctx.waitTicks(5);
+        assertConfirmDialog(ctx, true);
+        key(ctx, InputConstants.KEY_RETURN, 13, 0);
+        ctx.waitTicks(10);
+        assertConfirmDialog(ctx, false);
+        assertToggle(ctx, "true", false);
+
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.waitTicks(10);
     }
@@ -783,6 +852,53 @@ public class MyGuiE2E implements FabricClientGameTest {
                 throw new AssertionError(e);
             }
         });
+    }
+
+    private void assertToggle(ClientGameTestContext ctx, String value, boolean unsaved) {
+        String actual = fieldValue(ctx, "switch");
+        if (!value.equals(actual)) throw new AssertionError("toggle shows " + actual + ", expected " + value);
+        boolean unsavedActual = toggleUnsaved(ctx, "switch");
+        if (unsavedActual != unsaved) throw new AssertionError("toggle unsaved=" + unsavedActual + ", expected " + unsaved + " at value " + actual);
+    }
+
+    private boolean toggleUnsaved(ClientGameTestContext ctx, String id) {
+        return ctx.computeOnClient(mc -> {
+            try {
+                io.zfzfg.mygui.client.core.FieldEdits edits =
+                        (io.zfzfg.mygui.client.core.FieldEdits) readPlayerField(mc.gui.screen(), "edits");
+                io.zfzfg.mygui.client.render.GuiPainter.State state =
+                        (io.zfzfg.mygui.client.render.GuiPainter.State) readPlayerField(mc.gui.screen(), "state");
+                return edits.isUnsaved(id, state.value(shownGui0(mc).find(id).orElseThrow()));
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+    }
+
+    private void setInputValue(ClientGameTestContext ctx, String id, String value) {
+        ctx.runOnClient(mc -> {
+            io.zfzfg.mygui.client.render.GuiPainter.State state =
+                    (io.zfzfg.mygui.client.render.GuiPainter.State) readPlayerField(mc.gui.screen(), "state");
+            state.inputs.put(id, value);
+        });
+    }
+
+    private void assertConfirmDialog(ClientGameTestContext ctx, boolean open) {
+        boolean actual = ctx.computeOnClient(mc -> {
+            Object popup = readPlayerField(mc.gui.screen(), "popup");
+            return popup != null && popup.getClass().getSimpleName().equals("ConfirmDialog");
+        });
+        if (actual != open) throw new AssertionError("confirm dialog open=" + actual + ", expected " + open);
+    }
+
+    private static Object readPlayerField(Screen screen, String name) {
+        try {
+            var f = PlayerGuiScreen.class.getDeclaredField(name);
+            f.setAccessible(true);
+            return f.get(screen);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
     }
 
     /** The tinted blit is the one path of the fade that only a picture can check. */
