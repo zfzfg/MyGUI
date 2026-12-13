@@ -79,10 +79,12 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
     @Override
     protected void init() {
         EditorLook.enter(this);
-        refreshLibrary();
+        // A resize re-runs init on this screen: reload the files but keep the
+        // scrolled-to window; renderLibrary clamps it to the new window height.
+        refreshLibrary(false);
     }
 
-    private void refreshLibrary() {
+    private void refreshLibrary(boolean resetScroll) {
         Path dir = libraryDir();
         try {
             Files.createDirectories(dir);
@@ -95,8 +97,10 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
         } catch (IOException e) {
             library = List.of();
         }
-        // A refreshed list starts at the top instead of keeping a window into the old one.
-        libraryScroll = 0;
+        // Only the Refresh button returns to the top; a resize keeps the window,
+        // clamped to the (possibly shrunk) list with the last known row count.
+        // renderLibrary re-clamps with the new row count before drawing.
+        libraryScroll = resetScroll ? 0 : RowScroll.clamp(libraryScroll, library.size(), libRows);
     }
 
     @Override
@@ -234,7 +238,7 @@ public final class ImageConverterScreen extends Screen implements ClientSession.
         y += dropH + 8;
 
         ui.text(Tr.c("mygui.converter.library"), x, y, Theme.TEXT_MUTED);
-        ui.button(x + w - 30, y - 2, 14, 12, Component.literal("⟳"), Ui.Kind.GHOST, true, Tr.c("mygui.converter.refresh"), this::refreshLibrary);
+        ui.button(x + w - 30, y - 2, 14, 12, Component.literal("⟳"), Ui.Kind.GHOST, true, Tr.c("mygui.converter.refresh"), () -> refreshLibrary(true));
         ui.button(x + w - 14, y - 2, 14, 12, Component.literal("📁"), Ui.Kind.GHOST, true, Tr.c("mygui.converter.open_folder"), this::openFolder);
         y += 12;
         int listH = h - (dropH + 8 + 12);
