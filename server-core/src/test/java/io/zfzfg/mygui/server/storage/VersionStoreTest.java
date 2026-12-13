@@ -446,6 +446,50 @@ class VersionStoreTest {
         assertEquals("two", GuiCodec.fromJson(Files.readString(folder().resolve("2.json"))).title);
     }
 
+    /** next=1000000000 would allocate a 10-digit file name that no restart can read back. */
+    @Test
+    void indexWithNextPastTheLargestVersionNumberIsRebuilt() throws Exception {
+        release("one");
+        String index = Files.readString(folder().resolve("index.json")).replaceAll("\"next\":\\d+", "\"next\":1000000000");
+        Files.writeString(folder().resolve("index.json"), index);
+
+        assertTrue(restart().contains("shop/index.json"));
+        assertEquals(1, versions.versionCount("shop"), "no spurious adopt version");
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertFalse(Files.exists(folder().resolve("1000000000.json")));
+
+        assertEquals(2, versions.save(gui("two"), null, "u", "n", false, null, guis::save).version());
+        restart();
+        assertEquals(2, versions.versionCount("shop"));
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertEquals("one", versions.get("shop", 1).orElseThrow().title);
+        assertEquals("two", versions.get("shop", 2).orElseThrow().title);
+        assertFalse(Files.exists(folder().resolve("1000000000.json")));
+    }
+
+    /** The largest 9-digit number still saves and loads; the save after it refuses instead of writing a 10-digit file. */
+    @Test
+    void saveAtTheLargestVersionNumberStillLoadsAndTheNextOneRefuses() throws Exception {
+        release("one");
+        String index = Files.readString(folder().resolve("index.json")).replaceAll("\"next\":\\d+", "\"next\":999999999");
+        Files.writeString(folder().resolve("index.json"), index);
+        assertTrue(restart().isEmpty());
+        assertEquals(1, versions.versionCount("shop"));
+
+        assertEquals(999999999, versions.save(gui("two"), null, "u", "n", false, null, guis::save).version());
+        assertTrue(Files.exists(folder().resolve("999999999.json")));
+        assertTrue(restart().isEmpty());
+        assertEquals(List.of(999999999, 1), versions.history("shop").stream().map(m -> m.v).toList());
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+        assertEquals("two", versions.get("shop", 999999999).orElseThrow().title);
+
+        assertEquals(VersionStore.Status.TOO_MANY, versions.save(gui("three"), null, "u", "n", false, null, guis::save).status());
+        assertFalse(Files.exists(folder().resolve("1000000000.json")));
+        assertTrue(restart().isEmpty());
+        assertEquals(2, versions.versionCount("shop"));
+        assertEquals(Integer.valueOf(1), versions.releasedNumber("shop"));
+    }
+
     /** A missing versions field must count as broken like an explicit null, not as an empty history. */
     @Test
     void indexWithoutVersionsFieldIsRebuiltNotTrusted() throws Exception {

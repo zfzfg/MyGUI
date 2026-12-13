@@ -170,6 +170,10 @@ public final class VersionStore {
             if (meta.v < 1 || meta.v > MAX_VERSION_NUMBER || !seen.add(meta.v)) throw new IOException("index");
         }
         if (index.next > MAX_VERSION_NUMBER + 1) throw new IOException("index");
+        // One past the largest version is only the past-the-end marker of a history that already
+        // holds that largest version. With any smaller highest version the next save would
+        // allocate a 10-digit number whose file name no restart can read back.
+        if (index.next == MAX_VERSION_NUMBER + 1 && highest(index) < MAX_VERSION_NUMBER) throw new IOException("index");
         index.next = Math.max(Math.max(index.next, 1), highest(index) + 1);
         // A crash can land a version file before its index update. That number stays taken, as in rebuild,
         // so the next save cannot overwrite the only copy the crashed write left behind.
@@ -474,6 +478,8 @@ public final class VersionStore {
             }
             return new Outcome(Status.UNCHANGED, latest.v, index.released != null && index.released == latest.v);
         }
+        // The next number must still fit the 9-digit file name; refuse instead of writing a file no restart can read back.
+        if (index.next > MAX_VERSION_NUMBER) return new Outcome(Status.TOO_MANY, highest(index), false);
         List<VersionMeta> dropped = makeRoom(index);
         if (dropped == null) return new Outcome(Status.TOO_MANY, highest(index), false);
         int version = index.next++;
