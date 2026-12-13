@@ -2,12 +2,15 @@ package io.zfzfg.mygui.client.core;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.Ids;
 import io.zfzfg.mygui.common.model.Element;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -83,6 +86,7 @@ public final class BlockStore {
             if (!(JsonParser.parseString(Files.readString(file(name), StandardCharsets.UTF_8)) instanceof JsonArray array)) return out;
             for (JsonElement item : array) {
                 try {
+                    if (!hasUsableFieldTypes(item)) continue;
                     Element e = GuiCodec.GSON.fromJson(item, Element.class);
                     if (e != null && e.id != null && e.type != null && e.rect != null) out.add(e);
                 } catch (RuntimeException e) {
@@ -93,6 +97,51 @@ public final class BlockStore {
             return out;
         }
         return out;
+    }
+
+    // Gson adapters parse "10" as 10, truncate 1.9 to 1, wrap overflowing numbers and read any other
+    // string as false, so a hand-edited block would load silently reinterpreted. GuiCodec rejects the
+    // same fields in GUI files; a block entry with a wrong-typed integer or boolean is left out instead.
+    // Missing and null fields keep loading as before.
+    private static boolean hasUsableFieldTypes(JsonElement item) {
+        if (!(item instanceof JsonObject e)) return false;
+        if (!intsUsable(e, "step", "maxLength", "rowIndex")) return false;
+        if (!booleansUsable(e, "checked", "persist", "disabled", "selected", "hidden")) return false;
+        if (e.get("rect") instanceof JsonObject rect && !intsUsable(rect, "x", "y", "w", "h")) return false;
+        if (e.get("style") instanceof JsonObject style
+                && (!intsUsable(style, "scale") || !booleansUsable(style, "shadow", "highlightDirty"))) return false;
+        if (e.get("action") instanceof JsonObject action
+                && (!intsUsable(action, "cooldown") || !booleansUsable(action, "closeAfter", "confirmDanger"))) return false;
+        if (e.get("list") instanceof JsonObject list
+                && !intsUsable(list, "limit", "rowHeight", "columns", "columnWidth", "slots")) return false;
+        if (e.get("stack") instanceof JsonObject stack && !intsUsable(stack, "gap", "padding")) return false;
+        if (e.get("anim") instanceof JsonObject anim && !intsUsable(anim, "duration", "delay")) return false;
+        return true;
+    }
+
+    private static boolean intsUsable(JsonObject obj, String... fields) {
+        for (String field : fields) {
+            JsonElement value = obj.get(field);
+            if (value == null || value.isJsonNull()) continue;
+            if (!(value instanceof JsonPrimitive p) || !p.isNumber()) return false;
+            try {
+                var number = new BigDecimal(p.getAsNumber().toString());
+                if (number.stripTrailingZeros().scale() > 0) return false;
+                number.intValueExact();
+            } catch (NumberFormatException | ArithmeticException ex) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean booleansUsable(JsonObject obj, String... fields) {
+        for (String field : fields) {
+            JsonElement value = obj.get(field);
+            if (value == null || value.isJsonNull()) continue;
+            if (!(value instanceof JsonPrimitive p) || !p.isBoolean()) return false;
+        }
+        return true;
     }
 
     public void delete(String name) throws IOException {

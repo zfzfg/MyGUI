@@ -287,4 +287,20 @@ class ValueCatalogTest {
         List<Element> loaded = store.load("mixed");
         assertEquals(List.of("first", "second"), loaded.stream().map(e -> e.id).toList());
     }
+
+    @Test
+    void wrongTypedNumberAndBooleanBlockEntriesAreSkipped(@TempDir Path dir) throws Exception {
+        BlockStore store = new BlockStore(dir);
+        String valid = "{\"id\":\"%s\",\"type\":\"label\",\"rect\":{\"x\":0,\"y\":0,\"w\":1,\"h\":1}}";
+        String stringStep = "{\"id\":\"stringstep\",\"type\":\"slider\",\"rect\":{\"x\":0,\"y\":0,\"w\":1,\"h\":1},\"step\":\"10\"}";
+        String stringChecked = "{\"id\":\"stringchecked\",\"type\":\"toggle\",\"rect\":{\"x\":0,\"y\":0,\"w\":1,\"h\":1},\"checked\":\"yes\"}";
+        String fractionalRect = "{\"id\":\"fractionalrect\",\"type\":\"label\",\"rect\":{\"x\":1.9,\"y\":0,\"w\":1,\"h\":1}}";
+        String overflowRect = "{\"id\":\"overflowrect\",\"type\":\"label\",\"rect\":{\"x\":9999999999,\"y\":0,\"w\":1,\"h\":1}}";
+        String fractionalCooldown = "{\"id\":\"fractionalcooldown\",\"type\":\"button\",\"rect\":{\"x\":0,\"y\":0,\"w\":1,\"h\":1},\"action\":{\"cooldown\":2.9}}";
+        Files.writeString(dir.resolve("mixed.json"),
+                "[" + valid.formatted("first") + "," + stringStep + "," + stringChecked + "," + fractionalRect + ","
+                        + overflowRect + "," + fractionalCooldown + "," + valid.formatted("second") + "]");
+        List<Element> loaded = store.load("mixed");
+        assertEquals(List.of("first", "second"), loaded.stream().map(e -> e.id).toList());
+    }
 }
