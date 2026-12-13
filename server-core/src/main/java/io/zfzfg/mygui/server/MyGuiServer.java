@@ -1520,9 +1520,13 @@ public final class MyGuiServer {
         Optional<Element> element = gui.flatMap(g -> g.find(env.str("element")));
         String path = env.str("path");
         String value = env.str("value");
+        // A missing or explicit null value resets; a wrong-typed one must not act as that reset
+        JsonElement rawValue = env.body().get("value");
+        boolean wrongTypedValue = rawValue != null && !rawValue.isJsonNull()
+                && !(rawValue.isJsonPrimitive() && rawValue.getAsJsonPrimitive().isString());
         if (element.isEmpty() || path == null || element.get().playerEditable == null
                 || !element.get().playerEditable.contains(path) || !Style.PLAYER_EDITABLE.contains(path)
-                || (value != null && !Colors.isValid(value))) {
+                || wrongTypedValue || (value != null && !Colors.isValid(value))) {
             error(session.player, env, "mygui.error.not_editable");
             return;
         }

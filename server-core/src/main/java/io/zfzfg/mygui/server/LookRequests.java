@@ -1,6 +1,7 @@
 package io.zfzfg.mygui.server;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.zfzfg.mygui.common.CommandText;
 import io.zfzfg.mygui.common.Ids;
@@ -93,8 +94,12 @@ final class LookRequests {
             return;
         }
         String skin = env.str("skin");
-        if (skin != null && !Skins.isValid(skin)) {
+        if (wrongType(env.body(), "skin") || (skin != null && !Skins.isValid(skin))) {
             server.error(session.player, env, "mygui.look.bad_skin");
+            return;
+        }
+        if (wrongType(env.body(), "scope")) {
+            server.error(session.player, env, "mygui.look.usage");
             return;
         }
         String scope = env.str("scope");
@@ -280,6 +285,13 @@ final class LookRequests {
         sendLookList(session, env);
     }
 
+    /** Present but neither a string nor the explicit null clear; {@code Envelope.str} alone would read both as null. */
+    private static boolean wrongType(JsonObject body, String key) {
+        JsonElement value = body.get(key);
+        return value != null && !value.isJsonNull()
+                && !(value.isJsonPrimitive() && value.getAsJsonPrimitive().isString());
+    }
+
     private void editAlias(Session session, Envelope env) throws IOException {
         if (!env.body().has("gui") || !env.body().has("alias")) {
             server.error(session.player, env, "mygui.look.usage");
@@ -288,6 +300,10 @@ final class LookRequests {
         String gui = env.str("gui");
         if (!Ids.isValid(gui)) {
             server.error(session.player, env, "mygui.error.gui_not_found", gui);
+            return;
+        }
+        if (wrongType(env.body(), "alias")) {
+            server.error(session.player, env, "mygui.look.usage");
             return;
         }
         MyGuiServer.CallResult result = server.assignAlias(session.player, false, gui, env.str("alias"));

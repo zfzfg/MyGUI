@@ -452,6 +452,64 @@ class LookTest {
     }
 
     @Test
+    void wrongTypedSkinScopeAliasAndColourAreRefusedAndNullStillClears() throws Exception {
+        TestServer t = ready();
+        GuiDefinition gui = shop("nether");
+        gui.elements.getFirst().playerEditable.add("style.color");
+        save(t, gui);
+        set(t, "shop", "stone", "self");
+        JsonObject numericSkin = skin("shop", "oak", "self");
+        numericSkin.addProperty("skin", 123);
+        t.receive(Protocol.LOOK_SET, numericSkin);
+        assertEquals("mygui.look.bad_skin", t.last().str("key"));
+        assertEquals("stone", t.server.playerData().skin(TestServer.PLAYER, "shop"));
+        JsonObject numericScope = skin("shop", "oak", "self");
+        numericScope.addProperty("scope", 42);
+        t.receive(Protocol.LOOK_SET, numericScope);
+        assertEquals("mygui.look.usage", t.last().str("key"));
+        assertEquals("stone", t.server.playerData().skin(TestServer.PLAYER, "shop"));
+        set(t, "shop", null, "self");
+        assertNull(t.server.playerData().skin(TestServer.PLAYER, "shop"));
+        JsonObject alias = new JsonObject();
+        alias.addProperty("gui", "shop");
+        alias.addProperty("alias", "store");
+        t.receive(Protocol.LOOK_ALIAS, alias);
+        assertEquals("shop", t.server.resolveGuiId("store"));
+        alias.addProperty("alias", 42);
+        t.receive(Protocol.LOOK_ALIAS, alias);
+        assertEquals("mygui.look.usage", t.last().str("key"));
+        assertEquals("shop", t.server.resolveGuiId("store"));
+        alias.add("alias", JsonNull.INSTANCE);
+        t.receive(Protocol.LOOK_ALIAS, alias);
+        assertEquals(Protocol.LOOK_LIST_RESULT, t.last().type());
+        assertNull(t.server.resolveGuiId("store"));
+        t.server.openGui(TestServer.PLAYER, "shop", true);
+        JsonObject custom = new JsonObject();
+        custom.addProperty("gui", "shop");
+        custom.addProperty("element", "buy");
+        custom.addProperty("path", "style.color");
+        custom.addProperty("value", "#FF00FF00");
+        t.receive(Protocol.GUI_CUSTOM, custom);
+        assertEquals(Protocol.GUI_CUSTOM_RESULT, t.last().type());
+        assertEquals("#FF00FF00", customColour(t));
+        custom.addProperty("value", 123);
+        t.receive(Protocol.GUI_CUSTOM, custom);
+        assertEquals("mygui.error.not_editable", t.last().str("key"));
+        assertEquals("#FF00FF00", customColour(t));
+        custom.add("value", JsonNull.INSTANCE);
+        t.receive(Protocol.GUI_CUSTOM, custom);
+        assertEquals(Protocol.GUI_CUSTOM_RESULT, t.last().type());
+        assertNull(customColour(t));
+        custom.addProperty("value", "#FF00FF00");
+        t.receive(Protocol.GUI_CUSTOM, custom);
+        assertEquals("#FF00FF00", customColour(t));
+        custom.remove("value");
+        t.receive(Protocol.GUI_CUSTOM, custom);
+        assertEquals(Protocol.GUI_CUSTOM_RESULT, t.last().type());
+        assertNull(customColour(t));
+    }
+
+    @Test
     void anOpenGuiGetsTheNewDesignRightAway() throws Exception {
         TestServer t = ready();
         save(t, shop("nether"));
@@ -698,6 +756,12 @@ class LookTest {
                     && "oak".equals(GuiCodec.fromTree(sentEnv.obj("gui")).background.skin)) return true;
         }
         return false;
+    }
+
+    private static String customColour(TestServer t) {
+        JsonObject gui = t.server.playerData().forGui(TestServer.PLAYER, "shop");
+        if (!gui.has("buy") || !gui.getAsJsonObject("buy").has("style.color")) return null;
+        return gui.getAsJsonObject("buy").get("style.color").getAsString();
     }
 
     private static String skinOf(TestServer t, String id) throws Exception {
