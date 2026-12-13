@@ -28,6 +28,21 @@ public final class SuggestPopup implements Popup {
         this.pick = pick;
     }
 
+    /** Popup height for {@code optionCount} options, as drawn in {@link #render(Ui)}. */
+    public static int popupHeight(int optionCount) {
+        return Math.max(1, Math.min(MAX_ROWS, optionCount)) * ROW + 4;
+    }
+
+    /**
+     * Top edge for a popup anchored at a field: just below it at {@code belowY}, unless that
+     * would leave the screen, then just above the field at {@code fieldY} — like {@link ListPopup}
+     * flips. Both positions keep a 2px margin to the screen edges.
+     */
+    public static int topFor(int fieldY, int belowY, int screenH, int optionCount) {
+        int h = popupHeight(optionCount);
+        return belowY + h > screenH - 2 ? Math.max(2, fieldY - h - 1) : belowY;
+    }
+
     public void setOptions(List<String> options) {
         this.options = options == null ? List.of() : new ArrayList<>(options);
         cursor = 0;
@@ -41,7 +56,7 @@ public final class SuggestPopup implements Popup {
     @Override
     public void render(Ui ui) {
         int rows = Math.max(1, Math.min(MAX_ROWS, options.size()));
-        int h = rows * ROW + 4;
+        int h = popupHeight(options.size());
         var g = ui.g;
         g.fill(x, y, x + w, y + h, Theme.POPUP_BG);
         g.outline(x, y, w, h, Theme.LINE_STRONG);

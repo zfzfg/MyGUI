@@ -1526,7 +1526,8 @@ public final class EditorScreen extends Screen implements ClientSession.Listener
         // Commands never read parameters, everywhere else any name can be one
         List<String> matches = command ? typing.matches(keys) : typing.matchesOrParam(keys);
         if (matches.isEmpty()) return;
-        SuggestPopup suggest = new SuggestPopup(box.getX(), box.getY() + box.getHeight() + 1, box.getWidth(), this::closeValueSuggest,
+        int top = SuggestPopup.topFor(box.getY(), box.getY() + box.getHeight() + 1, height, matches.size());
+        SuggestPopup suggest = new SuggestPopup(box.getX(), top, box.getWidth(), this::closeValueSuggest,
                 chosen -> applyValueSuggest(box, chosen.substring(1, chosen.length() - 1)));
         suggest.setOptions(matches.stream().map(key -> "{" + key + "}").toList());
         valueSuggest = suggest;

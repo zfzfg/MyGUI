@@ -21,6 +21,7 @@ import io.zfzfg.mygui.client.screen.PlayerGuiScreen;
 import io.zfzfg.mygui.client.screen.VersionsScreen;
 import io.zfzfg.mygui.client.ui.EditorLook;
 import io.zfzfg.mygui.client.ui.ListPopup;
+import io.zfzfg.mygui.client.ui.SuggestPopup;
 import io.zfzfg.mygui.client.ui.Ui;
 import io.zfzfg.mygui.common.GuiCodec;
 import io.zfzfg.mygui.common.model.Action;
@@ -104,6 +105,7 @@ public class MyGuiE2E implements FabricClientGameTest {
         lookSurvivesPreview(ctx);
         shortcuts(ctx);
         listPopupStartsOnTheSelectedOption(ctx);
+        suggestPopupStaysOnScreen(ctx);
         fieldEditsUndoApart(ctx);
         invalidFieldEditLeavesNoUndoStep(ctx);
         paintedElementsLookTheSame(ctx);
@@ -444,6 +446,55 @@ public class MyGuiE2E implements FabricClientGameTest {
             if (((Number) readField(popup4, "cursor")).intValue() != 1) throw new AssertionError("cursor stuck on a disabled selected row");
             popup4.keyPressed(enter);
             if (!picked4.equals(List.of("a"))) throw new AssertionError("Enter from a disabled selection picked: " + picked4);
+        });
+        ctx.waitTicks(3);
+    }
+
+    /**
+     * Value suggestions flip above a bottom inspector field instead of running off the screen
+     * bottom. Regression: the popup always opened below the field, so typing "{" in the lowest
+     * field left rows (up to 8 rows, 108px) offscreen and unclickable.
+     */
+    private void suggestPopupStaysOnScreen(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> {
+            int screenH = 300;
+            // Height as drawn: 13px per row plus 4px, at least one row, at most eight.
+            if (SuggestPopup.popupHeight(0) != 17 || SuggestPopup.popupHeight(1) != 17
+                    || SuggestPopup.popupHeight(3) != 43 || SuggestPopup.popupHeight(8) != 108
+                    || SuggestPopup.popupHeight(20) != 108)
+                throw new AssertionError("unexpected popup heights: " + SuggestPopup.popupHeight(0) + ", "
+                        + SuggestPopup.popupHeight(1) + ", " + SuggestPopup.popupHeight(3) + ", "
+                        + SuggestPopup.popupHeight(8) + ", " + SuggestPopup.popupHeight(20));
+
+            // A field high enough up keeps the popup below it, for every row count.
+            for (int count : new int[]{1, 3, 8, 20}) {
+                int top = SuggestPopup.topFor(40, 61, screenH, count);
+                if (top != 61)
+                    throw new AssertionError("high field popup moved: count=" + count + ", top=" + top);
+            }
+
+            // Bottom exactly at screenH - 2 still fits below; one pixel more flips above.
+            if (SuggestPopup.topFor(234, 255, screenH, 3) != 255)
+                throw new AssertionError("popup ending at screenH-2 must stay below the field");
+            int flipped = SuggestPopup.topFor(235, 256, screenH, 3);
+            if (flipped + SuggestPopup.popupHeight(3) > screenH - 2 || flipped + SuggestPopup.popupHeight(3) + 1 != 235)
+                throw new AssertionError("popup one pixel past screenH-2 did not flip just above the field: top=" + flipped);
+
+            // The lowest field: every row count sits just above the field, fully on screen.
+            for (int count = 1; count <= 8; count++) {
+                int top = SuggestPopup.topFor(270, 291, screenH, count);
+                int h = SuggestPopup.popupHeight(count);
+                if (top < 2 || top + h > screenH - 2 || top + h + 1 != 270)
+                    throw new AssertionError("lowest field popup not fully on screen above the field: count=" + count
+                            + ", top=" + top + ", h=" + h);
+            }
+            int eight = SuggestPopup.topFor(270, 291, screenH, 20);
+            if (eight + SuggestPopup.popupHeight(20) + 1 != 270)
+                throw new AssertionError("8-row popup above the lowest field is not fully on screen: top=" + eight);
+
+            // A screen too small for the flipped popup clamps to the 2px top margin, never above it.
+            if (SuggestPopup.topFor(20, 41, 100, 8) != 2)
+                throw new AssertionError("flipped popup on a tiny screen must clamp to 2");
         });
         ctx.waitTicks(3);
     }
