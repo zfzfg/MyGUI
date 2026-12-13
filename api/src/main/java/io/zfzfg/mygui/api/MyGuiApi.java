@@ -37,7 +37,9 @@ public interface MyGuiApi {
      *               A null map counts as empty.
      * @return an {@link OpenResult} saying whether the GUI opened and, when it did not, why.
      *         This call sends no chat message for any non-{@code OK} result, so telling the player is the caller's job
-     * @throws IllegalArgumentException when keys or values break the limits
+     * @throws IllegalArgumentException when keys or values break the limits. Parameters are validated
+     *         first, so this throws before any {@link OpenResult} is returned, also when the result
+     *         would otherwise be {@code NO_MOD}, {@code NOT_FOUND}, {@code NOT_RELEASED} or {@code NO_PERMISSION}
      */
     OpenResult open(UUID player, String guiId, Map<String, String> params);
 
