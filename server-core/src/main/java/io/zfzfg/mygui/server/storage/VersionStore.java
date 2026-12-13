@@ -98,6 +98,21 @@ public final class VersionStore {
     }
 
     /**
+     * True only for a real folder, never for a symlink to one: a history must stay inside
+     * the store, so a linked folder is handled like the regular file that blocks it.
+     */
+    private static boolean isRealDirectory(Path folder) {
+        return Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /** Fails before a write when a non-folder entry (regular file, symlink, ...) blocks the history folder. */
+    private void requireRealHistoryFolder(String id) throws IOException {
+        Path folder = dir.resolve(id);
+        if (Files.exists(folder, LinkOption.NOFOLLOW_LINKS) && !isRealDirectory(folder))
+            throw new IOException("Refusing to write version history through non-directory entry: " + folder);
+    }
+
+    /**
      * Loads every index. A GUI that has no history becomes version 1, already released.
      * A released file that no longer matches its hash becomes a new released version.
      */
@@ -106,15 +121,16 @@ public final class VersionStore {
         // Grouped by root entry name so adopt problems join the folder phase in folder order,
         // not after it; problems of one entry keep their order (index before versions).
         Map<String, List<String>> problems = new TreeMap<>();
-        // Names of regular files in the root: already reported by name below, so adoption
-        // must not report the same entry again when it fails on the file blocking its folder.
+        // Names of non-folder entries in the root (regular files, symlinks): already reported
+        // by name below, so adoption must not report the same entry again when it fails on the
+        // entry blocking its folder.
         Set<String> blockedByFile = new HashSet<>();
         try (Stream<Path> stream = Files.list(dir)) {
             List<Path> entries = stream.sorted().toList();
             indexes.clear();
             for (Path folder : entries) {
                 String id = folder.getFileName().toString();
-                if (!Files.isDirectory(folder)) {
+                if (!isRealDirectory(folder)) {
                     addProblem(problems, id, id);
                     blockedByFile.add(id);
                     continue;
@@ -157,6 +173,9 @@ public final class VersionStore {
     }
 
     private void adopt(String id, GuiStore guis, Map<String, List<String>> problems) throws IOException {
+        // Blocked entries never reach here from loadAndAdopt; this keeps a folder swapped
+        // for a link between the folder phase and adoption from being read or written through.
+        requireRealHistoryFolder(id);
         Optional<GuiDefinition> disk = guis.get(id);
         if (disk.isEmpty()) return;
         String hash = hash(disk.get());
@@ -164,7 +183,7 @@ public final class VersionStore {
         keepingIndexOnFailure(id, () -> {
             if (index == null) {
                 Path folder = dir.resolve(id);
-                if (Files.isDirectory(folder) && !versionNumbers(folder).isEmpty()) {
+                if (isRealDirectory(folder) && !versionNumbers(folder).isEmpty()) {
                     // The rebuild could not write its index, so the history on disk is unknown here.
                     // Storing now would have to guess a number; leave every file untouched instead
                     // and let the next start rebuild the index.
@@ -481,7 +500,7 @@ public final class VersionStore {
         if (!Ids.isValid(id)) return false;
         boolean had = indexes.containsKey(id);
         Path folder = dir.resolve(id);
-        if (Files.isDirectory(folder)) {
+        if (isRealDirectory(folder)) {
             List<Path> paths;
             try (Stream<Path> walk = Files.walk(folder)) {
                 paths = walk.sorted(Comparator.reverseOrder()).toList();
@@ -514,8 +533,10 @@ public final class VersionStore {
             }
             for (Path path : ordered) Files.deleteIfExists(path);
         } else if (Files.exists(folder, LinkOption.NOFOLLOW_LINKS)) {
-            // A regular file or other non-directory entry there blocks every later save for this id,
-            // so it goes like the folder. The parent check fails before anything is removed, as above.
+            // A regular file, symlink or other non-directory entry there blocks every later save
+            // for this id, so it goes like the folder; deleting a symlink removes only the link
+            // and leaves its target untouched. The parent check fails before anything is
+            // removed, as above.
             Path parent = folder.getParent();
             if (parent != null && !Files.isWritable(parent)) throw new AccessDeniedException(parent.toString());
             Files.deleteIfExists(folder);
@@ -554,7 +575,7 @@ public final class VersionStore {
                 Index failed = indexes.get(id);
                 if (failed != null) restored.next = Math.max(restored.next, failed.next);
                 Path folder = dir.resolve(id);
-                if (Files.isDirectory(folder)) {
+                if (isRealDirectory(folder)) {
                     try {
                         for (int number : versionNumbers(folder))
                             restored.next = Math.max(restored.next, number + 1);
@@ -571,6 +592,9 @@ public final class VersionStore {
     private Outcome writeNew(GuiDefinition gui, String message, String by, String byName, boolean release,
                              GuiDefinition baseline, Publisher publish) throws IOException {
         String id = gui.id;
+        // Before any read: a blocked folder (regular file or symlink, as after loadAndAdopt
+        // reported it) must fail the save without touching what is behind or at that path.
+        requireRealHistoryFolder(id);
         String hash = hash(gui);
         Index index = indexes.get(id);
         if (index == null) {
@@ -580,7 +604,7 @@ public final class VersionStore {
             // not write its index. Every version file on disk keeps its number, as in readIndex
             // and rebuild, so this save cannot overwrite the only copy of a stored version.
             Path folder = dir.resolve(id);
-            if (Files.isDirectory(folder)) {
+            if (isRealDirectory(folder)) {
                 for (int number : versionNumbers(folder))
                     index.next = Math.max(index.next, number + 1);
             }
@@ -661,6 +685,7 @@ public final class VersionStore {
     }
 
     private void writeIndex(String id, Index index) throws IOException {
+        requireRealHistoryFolder(id);
         index.schema = 1;
         AtomicFiles.write(dir.resolve(id).resolve("index.json"), GuiCodec.GSON.toJson(index));
     }

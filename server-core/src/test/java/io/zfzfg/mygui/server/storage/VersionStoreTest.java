@@ -515,6 +515,51 @@ class VersionStoreTest {
         assertEquals("one", versions.released("shop").orElseThrow().title);
     }
 
+    /** A symlink at the per-GUI folder is blocked like a regular file: its target is never read or written through. */
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aSymlinkAtTheVersionsFolderIsBlockedAndNeverWrittenThrough() throws Exception {
+        Path external = root.resolve("external");
+        Files.createDirectory(external);
+        byte[] externalIndex = "{\"schema\":1,\"next\":1,\"released\":null,\"versions\":[]}".getBytes(StandardCharsets.UTF_8);
+        byte[] keep = "keep me".getBytes(StandardCharsets.UTF_8);
+        Files.write(external.resolve("index.json"), externalIndex);
+        Files.write(external.resolve("keep.txt"), keep);
+        guis.save(gui("shop title"));
+
+        Path link = folder();
+        Files.createSymbolicLink(link, external);
+
+        assertEquals(List.of("shop"), restart());
+        assertFalse(versions.has("shop"));
+        assertArrayEquals(externalIndex, Files.readAllBytes(external.resolve("index.json")));
+        assertArrayEquals(keep, Files.readAllBytes(external.resolve("keep.txt")));
+        assertFalse(Files.exists(external.resolve("1.json")), "adopt must not write into the linked folder");
+
+        assertThrows(IOException.class, () -> versions.save(gui("changed"), null, "u", "n", true, null, guis::save));
+        assertFalse(versions.has("shop"));
+        assertArrayEquals(externalIndex, Files.readAllBytes(external.resolve("index.json")));
+        assertArrayEquals(keep, Files.readAllBytes(external.resolve("keep.txt")));
+        assertFalse(Files.exists(external.resolve("1.json")), "save must not write into the linked folder");
+
+        assertFalse(versions.deleteGui("shop"), "no history was loaded for shop");
+        assertFalse(Files.exists(link, LinkOption.NOFOLLOW_LINKS), "deleteGui removes the link itself");
+        assertArrayEquals(externalIndex, Files.readAllBytes(external.resolve("index.json")));
+        assertArrayEquals(keep, Files.readAllBytes(external.resolve("keep.txt")));
+        assertFalse(Files.exists(external.resolve("1.json")), "deleteGui leaves the linked folder untouched");
+
+        assertEquals(VersionStore.Status.SAVED,
+                versions.save(gui("new"), null, "u", "n", true, null, guis::save).status(), "the same id can be created again");
+        assertEquals("new", versions.released("shop").orElseThrow().title);
+        assertArrayEquals(externalIndex, Files.readAllBytes(external.resolve("index.json")));
+        assertArrayEquals(keep, Files.readAllBytes(external.resolve("keep.txt")));
+        assertFalse(Files.exists(external.resolve("1.json")), "the new history lives in the store, not the former target");
+        try (var files = Files.list(external)) {
+            assertEquals(List.of("index.json", "keep.txt"),
+                    files.map(f -> f.getFileName().toString()).sorted().toList(), "no further entry appears in the linked folder");
+        }
+    }
+
     /** An admin `mkdir` accident at the index path rebuilds and preserves like every broken index. */
     @Test
     void directoryAtIndexJsonIsRebuiltAndPreservedLikeABrokenIndex() throws Exception {
