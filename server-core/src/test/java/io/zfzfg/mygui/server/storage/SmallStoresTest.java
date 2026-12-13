@@ -14,6 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -896,6 +897,59 @@ class SmallStoresTest {
         assertEquals(List.of("bbb"), store.members("grp"), "no other member is skipped and none is cleared twice");
 
         unblock(blocked);
+    }
+
+    @Test
+    void twoBlockedMembersDoNotStopClearGroupAndTheSecondFailureIsSuppressed() throws Exception {
+        Path lookDir = dir.resolve("look");
+        LookStore store = new LookStore(lookDir, Logger.getAnonymousLogger());
+        store.loadAll();
+        store.save("aaa", new LookStore.Look(null, "grp", null));
+        store.save("bbb", new LookStore.Look(null, "grp", null));
+        store.save("ccc", new LookStore.Look(null, "grp", null));
+        store.save("ddd", new LookStore.Look(null, "grp", null));
+        store.save("eee", new LookStore.Look(null, "grp", null));
+        Path firstBlocked = lookDir.resolve("bbb.json");
+        Path secondBlocked = lookDir.resolve("ddd.json");
+        block(firstBlocked);
+        block(secondBlocked);
+
+        IOException failure = assertThrows(IOException.class, () -> store.clearGroup("grp"),
+                "the failures are thrown only after every member was attempted");
+        assertEquals(DirectoryNotEmptyException.class, failure.getClass(),
+                "the first blocked member in id order is the thrown failure");
+        assertTrue(String.valueOf(failure.getMessage()).contains(firstBlocked.toString()),
+                "the thrown failure names the first blocked member: " + failure.getMessage());
+        assertFalse(String.valueOf(failure.getMessage()).contains(secondBlocked.toString()),
+                "the thrown failure does not name the second blocked member: " + failure.getMessage());
+        assertEquals(1, failure.getSuppressed().length,
+                "the second blocked member's failure is the only suppressed exception");
+        Throwable suppressed = failure.getSuppressed()[0];
+        assertEquals(DirectoryNotEmptyException.class, suppressed.getClass(),
+                "the suppressed exception is the second blocked member's failure");
+        assertTrue(String.valueOf(suppressed.getMessage()).contains(secondBlocked.toString()),
+                "the suppressed exception names the second blocked member: " + suppressed.getMessage());
+
+        assertNull(store.get("aaa").group(), "the member before both blocked ones is cleared");
+        assertFalse(Files.exists(lookDir.resolve("aaa.json")));
+        assertNull(store.get("ccc").group(), "the member between the blocked ones is cleared");
+        assertFalse(Files.exists(lookDir.resolve("ccc.json")));
+        assertNull(store.get("eee").group(), "the member after both blocked ones is cleared");
+        assertFalse(Files.exists(lookDir.resolve("eee.json")));
+        assertEquals("grp", store.get("bbb").group(), "the first blocked member keeps its group");
+        assertEquals("grp", store.get("ddd").group(), "the second blocked member keeps its group");
+        assertTrue(Files.isDirectory(firstBlocked));
+        assertTrue(Files.isDirectory(secondBlocked));
+        assertEquals(List.of("bbb", "ddd"), store.members("grp"), "only the blocked members keep the group");
+
+        unblock(firstBlocked);
+        unblock(secondBlocked);
+        store.clearGroup("grp");
+        assertEquals(List.of(), store.members("grp"), "a retry after unblocking clears the rest");
+        assertTrue(store.get("bbb").empty(), "the first blocked member is cleared on the retry");
+        assertTrue(store.get("ddd").empty(), "the second blocked member is cleared on the retry");
+        assertFalse(Files.exists(firstBlocked));
+        assertFalse(Files.exists(secondBlocked));
     }
 
     @Test
